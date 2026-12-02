@@ -864,13 +864,23 @@ const CrmDashboardView = () => {
   });
   const [whatsappPhone, setWhatsappPhone] = useState('+503 6090-6926');
 
-  // Estado del Motor y Modal de Envío Real de Correos Electrónicos (Resend / SendGrid / SMTP + mailto:)
+  // Estado del Motor y Modal de Envío Real de Correos Electrónicos (Resend / SendGrid / SMTP + mailto:) y Recepción IMAP
   const [emailServerStatus, setEmailServerStatus] = useState({
     loading: true,
     configured: false,
     provider: 'mailto',
-    fromEmail: 'NyTEX CRM <no-reply@nytex-erp.com>'
+    fromEmail: 'NyTEX CRM <no-reply@nytex-erp.com>',
+    replyTo: null,
+    imap: {
+      configured: false,
+      host: null,
+      user: null,
+      lastSyncAt: null,
+      inboundCount: 0,
+      lastError: null
+    }
   });
+  const [isSyncingImap, setIsSyncingImap] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [showEmailSetupGuide, setShowEmailSetupGuide] = useState(false);
@@ -1034,7 +1044,7 @@ const CrmDashboardView = () => {
         // Fallback predeterminado ya asignado
       });
 
-    // Consultar estado real del motor de correo del backend (Resend / SendGrid / SMTP)
+    // Consultar estado real del motor de correo del backend (Resend / SendGrid / SMTP + IMAP)
     fetch('/api/crm/email/status')
       .then(res => res.json())
       .then(data => {
@@ -1043,7 +1053,16 @@ const CrmDashboardView = () => {
             loading: false,
             configured: Boolean(data.configured),
             provider: data.provider || 'mailto',
-            fromEmail: data.fromEmail || 'NyTEX CRM <no-reply@nytex-erp.com>'
+            fromEmail: data.fromEmail || 'NyTEX CRM <no-reply@nytex-erp.com>',
+            replyTo: data.replyTo || null,
+            imap: data.imap || {
+              configured: false,
+              host: null,
+              user: null,
+              lastSyncAt: null,
+              inboundCount: 0,
+              lastError: null
+            }
           });
         } else {
           setEmailServerStatus(prev => ({ ...prev, loading: false }));
@@ -1981,6 +2000,231 @@ const CrmDashboardView = () => {
       setIsSendingEmail(false);
     }
   };
+
+  // =========================================================
+  // RECEPCIÓN Y SINCRONIZACIÓN AUTOMÁTICA DE RESPUESTAS VÍA IMAP
+  // =========================================================
+  const normalizeSubjectFrontend = (s) =>
+    String(s || '')
+      .replace(/^(\s*(re|rv|fwd|fw|res|enc)\s*:\s*)+/i, '')
+      .trim()
+      .toLowerCase();
+
+  const mergeInboundEmailsIntoDeals = (inboundEmails = []) => {
+    if (!Array.isArray(inboundEmails) || inboundEmails.length === 0) return 0;
+
+    let addedCount = 0;
+    const latestChatUpdates = new Map();
+    const latestDetailUpdates = new Map();
+
+    setDeals(prevDeals => {
+      const existingRfcIds = new Set();
+      prevDeals.forEach(d => {
+        (d.messages || []).forEach(m => {
+          if (m.inboundRfcId) existingRfcIds.add(m.inboundRfcId);
+        });
+      });
+
+      const updatedDeals = prevDeals.map(d => ({
+        ...d,
+        messages: [...(d.messages || [])],
+        activities: [...(d.activities || [])]
+      }));
+      const newDealsToPrepend = [];
+
+      inboundEmails.forEach(em => {
+        const rfcId = em.rfcMessageId || `imap-id-${em.id}`;
+        if (existingRfcIds.has(rfcId)) return;
+        existingRfcIds.add(rfcId);
+
+        const fromLower = String(em.fromEmail || '').trim().toLowerCase();
+        const normSubj = em.normalizedSubject || normalizeSubjectFrontend(em.subject);
+        const recDate = em.receivedAt ? new Date(em.receivedAt) : new Date();
+        const timeStr = isNaN(recDate.getTime())
+          ? new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : recDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const dateIso = isNaN(recDate.getTime())
+          ? new Date().toISOString().split('T')[0]
+          : recDate.toISOString().split('T')[0];
+
+        const inboundMsg = {
+          id: Date.now() + Math.floor(Math.random() * 100000),
+          sender: 'client',
+          channel: 'email',
+          subject: em.subject || '(Sin asunto)',
+          fromEmail: em.fromEmail,
+          deliveryProvider: 'Recibido vía IMAP',
+          inboundRfcId: rfcId,
+          text: em.body || '',
+          attachment: em.attachmentName ? { name: em.attachmentName, size: 'Adjunto IMAP' } : null,
+          timestamp: timeStr
+        };
+
+        // 1. Buscar deal coincidente por dealId, email del remitente o asunto del hilo
+        let targetDeal = null;
+        if (em.matchedDealId) {
+          targetDeal = updatedDeals.find(d => String(d.id) === String(em.matchedDealId));
+        }
+        if (!targetDeal && normSubj) {
+          targetDeal = updatedDeals.find(d => {
+            if (normalizeSubjectFrontend(d.title) === normSubj) return true;
+            return (d.messages || []).some(m => m.subject && normalizeSubjectFrontend(m.subject) === normSubj);
+          });
+        }
+        if (!targetDeal && fromLower) {
+          targetDeal = updatedDeals.find(d => d.email && String(d.email).trim().toLowerCase() === fromLower);
+        }
+
+        if (targetDeal) {
+          targetDeal.messages.push(inboundMsg);
+          targetDeal.resolutionStatus = 'pendiente';
+          targetDeal.activities.unshift({
+            id: Date.now() + Math.floor(Math.random() * 100000),
+            contactType: 'Correo',
+            notes: `📥 Respuesta recibida de ${em.fromName || em.fromEmail} (${em.fromEmail}) [IMAP]\nAsunto: ${em.subject}\n${String(em.body || '').slice(0, 260)}`,
+            nextTask: 'Responder correo entrante del cliente',
+            nextTaskDate: dateIso,
+            registeredAt: new Date().toLocaleString('es-SV', { dateStyle: 'short', timeStyle: 'short' }),
+            registeredBy: 'Sincronización IMAP NyTEX'
+          });
+          latestChatUpdates.set(targetDeal.id, targetDeal);
+          latestDetailUpdates.set(targetDeal.id, targetDeal);
+        } else {
+          const lowerSubjBody = `${em.subject || ''} ${em.body || ''}`.toLowerCase();
+          const detectedType = /reclamo|queja|dañ|dañad|problema|error|urgente/i.test(lowerSubjBody)
+            ? 'reclamo'
+            : /cotiz|precio|propuesta|oferta|compra/i.test(lowerSubjBody)
+              ? 'cotizacion'
+              : 'consulta';
+
+          newDealsToPrepend.push({
+            id: Date.now() + Math.floor(Math.random() * 100000),
+            title: em.subject || `Correo entrante de ${em.fromName || em.fromEmail}`,
+            company: em.fromName || em.fromEmail,
+            contact: em.fromName || em.fromEmail,
+            email: em.fromEmail,
+            phone: '',
+            channel: 'email',
+            requestType: detectedType,
+            stage: 'Nuevo',
+            value: '$0',
+            date: 'Hoy',
+            createdDate: dateIso,
+            branch: 'Sucursal Central (San Salvador)',
+            priority: detectedType === 'reclamo' ? 'Alta' : 'Media',
+            assignedTo: 'María Asesora',
+            resolutionStatus: 'pendiente',
+            resolutionNotes: '',
+            resolvedAt: null,
+            resolvedBy: null,
+            slaMinutes: 15,
+            messages: [inboundMsg],
+            activities: [],
+            quote: { paymentTerms: 'Contado', deliveryMode: 'Entrega en Sucursal', deliveryAddress: '', items: [] }
+          });
+        }
+        addedCount += 1;
+      });
+
+      if (addedCount === 0) return prevDeals;
+      return [...newDealsToPrepend, ...updatedDeals];
+    });
+
+    // Sincronizar modales abiertos (Ver Chat / Detalle)
+    if (activeChatDeal && latestChatUpdates.has(activeChatDeal.id)) {
+      setActiveChatDeal({ ...latestChatUpdates.get(activeChatDeal.id) });
+    }
+    if (selectedDeal && latestDetailUpdates.has(selectedDeal.id)) {
+      setSelectedDeal({ ...latestDetailUpdates.get(selectedDeal.id) });
+    }
+
+    return addedCount;
+  };
+
+  const handleSyncImapEmails = async ({ silent = false } = {}) => {
+    if (isSyncingImap) return;
+
+    if (!emailServerStatus.imap?.configured && !silent) {
+      handleOpenEmailModal();
+      setShowEmailSetupGuide(true);
+      showToast('ℹ️ Configura IMAP_HOST, IMAP_USER e IMAP_PASS en Render para recibir respuestas automáticamente.');
+      return;
+    }
+
+    setIsSyncingImap(true);
+    try {
+      const knownEmails = Array.from(new Set(deals.map(d => d.email).filter(Boolean)));
+      const knownSubjects = Array.from(new Set([
+        ...deals.map(d => d.title).filter(Boolean),
+        ...deals.flatMap(d => (d.messages || []).map(m => m.subject).filter(Boolean))
+      ]));
+
+      const res = await fetch('/api/crm/email/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ knownEmails, knownSubjects })
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (data.configured === false) {
+        if (!silent) {
+          handleOpenEmailModal();
+          setShowEmailSetupGuide(true);
+          showToast('ℹ️ IMAP aún no está configurado en Render. Revisa la guía en "Configurar Render".');
+        }
+        return;
+      }
+
+      if (res.ok && data.success) {
+        const merged = mergeInboundEmailsIntoDeals(data.inboundEmails || []);
+        setEmailServerStatus(prev => ({
+          ...prev,
+          imap: {
+            ...(prev.imap || {}),
+            configured: true,
+            lastSyncAt: data.lastSyncAt || new Date().toISOString(),
+            inboundCount: (data.inboundEmails || []).length,
+            lastError: null
+          }
+        }));
+        if (merged > 0) {
+          showToast(`📩 ¡${merged} respuesta(s) de correo recibida(s) e integrada(s) al CRM!`);
+        } else if (!silent) {
+          showToast(`✓ Buzón sincronizado (${data.checkedCount || 0} correos revisados). Sin respuestas nuevas.`);
+        }
+      } else if (!silent) {
+        showToast(`⚠️ Error sincronizando IMAP: ${data.error || 'Verifica credenciales en Render.'}`);
+      }
+    } catch (err) {
+      if (!silent) {
+        showToast(`⚠️ No se pudo conectar al servidor para sincronizar correos: ${err.message}`);
+      }
+    } finally {
+      setIsSyncingImap(false);
+    }
+  };
+
+  // Cargar y sondear automáticamente respuestas IMAP mientras el usuario está en el CRM
+  useEffect(() => {
+    if (!emailServerStatus.imap?.configured) return;
+
+    const pullInbound = async () => {
+      try {
+        const res = await fetch('/api/crm/email/inbound');
+        const data = await res.json().catch(() => ({}));
+        if (data && data.success && Array.isArray(data.emails) && data.emails.length > 0) {
+          const merged = mergeInboundEmailsIntoDeals(data.emails);
+          if (merged > 0) {
+            showToast(`📩 ¡${merged} nueva(s) respuesta(s) de correo recibida(s) vía IMAP!`);
+          }
+        }
+      } catch (e) {}
+    };
+
+    pullInbound();
+    const timer = setInterval(pullInbound, 45000);
+    return () => clearInterval(timer);
+  }, [emailServerStatus.imap?.configured]);
 
   const handleOpenResolveModal = (deal) => {
     setDealToResolve(deal);
@@ -3407,6 +3651,33 @@ const CrmDashboardView = () => {
                           : 'bg-blue-200/30 text-blue-100'
                       }`}>
                         {emailServerStatus.configured ? emailServerStatus.provider : 'mailto'}
+                      </span>
+                    </button>
+
+                    {/* Botón Sincronizar Respuestas de Correo (IMAP) */}
+                    <button
+                      type="button"
+                      disabled={isSyncingImap}
+                      onClick={() => handleSyncImapEmails({ silent: false })}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black transition shadow-xs flex items-center space-x-1.5 border ${
+                        emailServerStatus.imap?.configured
+                          ? 'bg-blue-50 text-[#006EAD] border-blue-300 hover:bg-blue-100'
+                          : 'bg-slate-50 text-gray-700 border-gray-300 hover:bg-gray-100'
+                      } disabled:opacity-60`}
+                      title={
+                        emailServerStatus.imap?.configured
+                          ? `Sincronización IMAP activa (${emailServerStatus.imap.user}). Haz clic para buscar respuestas ahora.`
+                          : 'Configurar recepción automática de respuestas vía IMAP en Render'
+                      }
+                    >
+                      <i className={`fas fa-sync-alt text-xs ${isSyncingImap ? 'fa-spin text-[#006EAD]' : ''}`}></i>
+                      <span>{isSyncingImap ? 'Sincronizando...' : 'Sincronizar Correos'}</span>
+                      <span className={`text-[9px] font-black px-1.5 py-0.2 rounded-full uppercase ${
+                        emailServerStatus.imap?.configured
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-amber-200 text-amber-900'
+                      }`}>
+                        {emailServerStatus.imap?.configured ? 'IMAP ON' : 'IMAP'}
                       </span>
                     </button>
 
@@ -5176,6 +5447,18 @@ const CrmDashboardView = () => {
               </div>
 
               <div className="flex items-center space-x-2">
+                {(activeChatDeal.channel === 'email' || activeChatDeal.email) && (
+                  <button
+                    type="button"
+                    disabled={isSyncingImap}
+                    onClick={() => handleSyncImapEmails({ silent: false })}
+                    className="bg-white/15 hover:bg-white/25 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg transition flex items-center space-x-1.5 disabled:opacity-50"
+                    title="Buscar nuevas respuestas del cliente en el buzón IMAP"
+                  >
+                    <i className={`fas fa-sync-alt text-xs ${isSyncingImap ? 'fa-spin' : ''}`}></i>
+                    <span>Sincronizar</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleOpenEmailModal({
@@ -6245,10 +6528,14 @@ const CrmDashboardView = () => {
 
                 {showEmailSetupGuide && (
                   <div className="mt-3 pt-3 border-t border-amber-200/80 text-[11px] space-y-1.5 text-slate-700 bg-white/80 p-3 rounded-lg">
-                    <p className="font-bold text-slate-900">Variables de entorno soportadas en Render (Environment):</p>
-                    <p>• <strong>Resend (Recomendado en Render):</strong> <code>RESEND_API_KEY</code> + <code>EMAIL_FROM="NyTEX CRM &lt;ventas@tudominio.com&gt;"</code></p>
+                    <p className="font-bold text-slate-900">1. Envío Saliente (Variables en Render → Environment):</p>
+                    <p>• <strong>Resend (Recomendado):</strong> <code>RESEND_API_KEY</code> + <code>EMAIL_FROM="NyTEX CRM &lt;ventas@tudominio.com&gt;"</code></p>
                     <p>• <strong>SendGrid:</strong> <code>SENDGRID_API_KEY</code> + <code>EMAIL_FROM</code></p>
-                    <p>• <strong>SMTP (Gmail / Outlook / Corporativo):</strong> <code>SMTP_HOST</code>, <code>SMTP_PORT=587</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>EMAIL_FROM</code></p>
+                    <p>• <strong>SMTP:</strong> <code>SMTP_HOST</code>, <code>SMTP_PORT=587</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>EMAIL_FROM</code></p>
+                    <p className="font-bold text-slate-900 pt-1.5 border-t border-slate-200">
+                      2. Recepción Automática de Respuestas (IMAP) {emailServerStatus.imap?.configured ? `— ✅ Activo (${emailServerStatus.imap.user})` : '— Pendiente'}:
+                    </p>
+                    <p>• <strong>Gmail / Correo Corporativo:</strong> <code>IMAP_HOST=imap.gmail.com</code>, <code>IMAP_PORT=993</code>, <code>IMAP_USER=tu-correo@gmail.com</code>, <code>IMAP_PASS=contraseña-de-aplicación</code> y <code>EMAIL_REPLY_TO=tu-correo@gmail.com</code></p>
                   </div>
                 )}
               </div>

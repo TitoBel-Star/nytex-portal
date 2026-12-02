@@ -536,6 +536,23 @@ const CrmEmailLog = sequelize.define('CrmEmailLog', {
   sentBy: { type: DataTypes.STRING, defaultValue: 'Asesor NyTEX CRM' }
 });
 
+// [1] NyTEX CRM: Correos Entrantes Sincronizados vía IMAP
+const CrmInboundEmail = sequelize.define('CrmInboundEmail', {
+  rfcMessageId: { type: DataTypes.STRING, unique: true, allowNull: false },
+  imapUid: { type: DataTypes.INTEGER, allowNull: true },
+  fromEmail: { type: DataTypes.STRING, allowNull: false },
+  fromName: { type: DataTypes.STRING, allowNull: true },
+  toEmail: { type: DataTypes.STRING, allowNull: true },
+  subject: { type: DataTypes.STRING, allowNull: false },
+  normalizedSubject: { type: DataTypes.STRING, allowNull: true },
+  body: { type: DataTypes.TEXT, allowNull: false },
+  receivedAt: { type: DataTypes.STRING, allowNull: false },
+  attachmentName: { type: DataTypes.STRING, allowNull: true },
+  matchedDealId: { type: DataTypes.STRING, allowNull: true },
+  isReply: { type: DataTypes.BOOLEAN, defaultValue: false },
+  source: { type: DataTypes.STRING, defaultValue: 'imap' }
+});
+
 // ==========================================
 // --- ENDPOINTS COMUNES Y DE AUTENTICACIÓN ---
 // ==========================================
@@ -715,7 +732,10 @@ function getEmailTransportConfig() {
     (provider === 'smtp' ? process.env.SMTP_USER : null) ||
     'NyTEX CRM <no-reply@nytex-erp.com>';
 
-  const replyTo = process.env.EMAIL_REPLY_TO || null;
+  const replyTo =
+    (process.env.EMAIL_REPLY_TO && process.env.EMAIL_REPLY_TO.trim()) ||
+    (process.env.IMAP_USER && process.env.IMAP_USER.trim()) ||
+    null;
 
   return {
     configured: Boolean(provider),
@@ -906,17 +926,375 @@ async function dispatchCrmEmail({ to, cc, subject, text, html, attachment, confi
   throw new Error('No hay proveedor de correo configurado en el servidor.');
 }
 
+// =========================================================
+// MÓDULO 1: RECEPCIÓN AUTOMÁTICA DE CORREOS VÍA IMAP
+// =========================================================
+const imapSyncState = {
+  isRunning: false,
+  lastSyncAt: null,
+  lastImportedCount: 0,
+  lastCheckedCount: 0,
+  lastError: null
+};
+
+function getImapConfig() {
+  const host = (process.env.IMAP_HOST || '').trim();
+  const user = (process.env.IMAP_USER || '').trim();
+  const pass = (process.env.IMAP_PASS || '').trim();
+  const port = parseInt(process.env.IMAP_PORT || '993', 10);
+  const secure = process.env.IMAP_SECURE
+    ? String(process.env.IMAP_SECURE).toLowerCase() === 'true'
+    : port === 993;
+  const mailbox = (process.env.IMAP_MAILBOX || 'INBOX').trim();
+  const filterMode = (process.env.IMAP_FILTER_MODE || 'crm_related').trim().toLowerCase(); // 'crm_related' | 'all'
+  const lookbackDays = Math.max(1, parseInt(process.env.IMAP_LOOKBACK_DAYS || '7', 10));
+  const maxFetch = Math.min(60, Math.max(5, parseInt(process.env.IMAP_MAX_FETCH || '25', 10)));
+  const pollSeconds = Math.max(30, parseInt(process.env.IMAP_POLL_SECONDS || '90', 10));
+
+  return {
+    configured: Boolean(host && user && pass),
+    host,
+    port,
+    secure,
+    user,
+    pass,
+    mailbox,
+    filterMode,
+    lookbackDays,
+    maxFetch,
+    pollSeconds
+  };
+}
+
+function normalizeEmailSubject(subj) {
+  return String(subj || '')
+    .replace(/^(\s*(re|rv|fwd|fw|res|enc)\s*:\s*)+/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+function stripQuotedEmailReply(rawText) {
+  const text = String(rawText || '').replace(/\r\n/g, '\n').trim();
+  if (!text) return '';
+  const lines = text.split('\n');
+  const cleanLines = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    // Detener en separadores comunes de historial citado (Gmail / Outlook / Apple Mail en ES/EN)
+    if (
+      /^el\s.+escribi[oó]:?$/i.test(trimmed) ||
+      /^on\s.+wrote:?$/i.test(trimmed) ||
+      /^-{2,}\s*(mensaje original|original message|forwarded message)/i.test(trimmed) ||
+      /^de:\s.+/i.test(trimmed) && i > 0 && cleanLines.length > 0 ||
+      /^from:\s.+/i.test(trimmed) && i > 0 && cleanLines.length > 0 ||
+      trimmed === '--'
+    ) {
+      break;
+    }
+    if (trimmed.startsWith('>')) {
+      continue;
+    }
+    cleanLines.push(line);
+  }
+
+  const result = cleanLines.join('\n').trim();
+  return result || text.slice(0, 1500);
+}
+
+async function syncImapInbox({ knownEmails = [], knownSubjects = [] } = {}) {
+  const cfg = getImapConfig();
+  if (!cfg.configured) {
+    return {
+      success: false,
+      configured: false,
+      importedCount: 0,
+      checkedCount: 0,
+      newEmails: [],
+      error: 'IMAP no configurado en el servidor (faltan IMAP_HOST, IMAP_USER e IMAP_PASS).'
+    };
+  }
+
+  if (imapSyncState.isRunning) {
+    return {
+      success: true,
+      configured: true,
+      alreadyRunning: true,
+      importedCount: 0,
+      checkedCount: 0,
+      newEmails: []
+    };
+  }
+
+  imapSyncState.isRunning = true;
+  let client = null;
+
+  try {
+    let ImapFlow, simpleParser;
+    try {
+      ({ ImapFlow } = require('imapflow'));
+      ({ simpleParser } = require('mailparser'));
+    } catch (depErr) {
+      throw new Error('Dependencias imapflow/mailparser no instaladas en portal-backend.');
+    }
+
+    // Recopilar correos y asuntos conocidos del CRM (BD + Frontend)
+    const [sentLogs, partners] = await Promise.all([
+      CrmEmailLog.findAll({ order: [['id', 'DESC']], limit: 200 }),
+      BusinessPartner.findAll({ attributes: ['email'] })
+    ]);
+
+    const emailSet = new Set();
+    const subjectToDealMap = new Map();
+    const emailToDealMap = new Map();
+
+    sentLogs.forEach(log => {
+      if (log.toEmail) {
+        const em = String(log.toEmail).trim().toLowerCase();
+        emailSet.add(em);
+        if (log.dealId && !emailToDealMap.has(em)) emailToDealMap.set(em, String(log.dealId));
+      }
+      if (log.subject) {
+        const ns = normalizeEmailSubject(log.subject);
+        if (ns && !subjectToDealMap.has(ns)) subjectToDealMap.set(ns, log.dealId ? String(log.dealId) : null);
+      }
+    });
+    partners.forEach(p => {
+      if (p.email) emailSet.add(String(p.email).trim().toLowerCase());
+    });
+    (Array.isArray(knownEmails) ? knownEmails : []).forEach(e => {
+      if (e) emailSet.add(String(e).trim().toLowerCase());
+    });
+    (Array.isArray(knownSubjects) ? knownSubjects : []).forEach(s => {
+      const ns = normalizeEmailSubject(s);
+      if (ns && !subjectToDealMap.has(ns)) subjectToDealMap.set(ns, null);
+    });
+
+    client = new ImapFlow({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      auth: { user: cfg.user, pass: cfg.pass },
+      logger: false,
+      socketTimeout: 25000
+    });
+
+    await client.connect();
+    const lock = await client.getMailboxLock(cfg.mailbox);
+
+    const newEmails = [];
+    let checkedCount = 0;
+
+    try {
+      const sinceDate = new Date(Date.now() - cfg.lookbackDays * 86400000);
+      const uids = await client.search({ since: sinceDate }, { uid: true });
+      const recentUids = (uids || []).slice(-cfg.maxFetch);
+
+      for (const uid of recentUids) {
+        const msg = await client.fetchOne(uid, { source: true, uid: true, envelope: true }, { uid: true });
+        if (!msg || !msg.source) continue;
+        checkedCount += 1;
+
+        const parsed = await simpleParser(msg.source);
+        const rfcId = (parsed.messageId || `imap-${cfg.mailbox}-${uid}`).trim();
+
+        // Evitar duplicados
+        const exists = await CrmInboundEmail.findOne({ where: { rfcMessageId: rfcId } });
+        if (exists) continue;
+
+        const fromAddrObj = parsed.from?.value?.[0] || {};
+        const fromEmail = String(fromAddrObj.address || '').trim().toLowerCase();
+        const fromName = String(fromAddrObj.name || fromEmail || 'Cliente').trim();
+        const toAddrObj = parsed.to?.value?.[0] || {};
+        const toEmail = String(toAddrObj.address || cfg.user).trim().toLowerCase();
+        const rawSubject = String(parsed.subject || '(Sin asunto)').trim();
+        const normSubject = normalizeEmailSubject(rawSubject);
+
+        if (!fromEmail) continue;
+
+        // Ignorar rebotes o correos automáticos del propio servidor NyTEX (evitar eco)
+        const isBounce = /mailer-daemon|postmaster|no-reply|noreply/i.test(fromEmail);
+        const isFromResendOnboarding = fromEmail === 'onboarding@resend.dev';
+        const isSelfGeneratedCopy =
+          String(parsed.text || '').includes('Enviado por') &&
+          String(parsed.text || '').includes('desde NyTEX CRM') &&
+          !/^(re|rv)\s*:/i.test(rawSubject);
+
+        if (isBounce || isFromResendOnboarding || isSelfGeneratedCopy) {
+          continue;
+        }
+
+        const isReply = /^(re|rv)\s*:/i.test(rawSubject) || Boolean(parsed.inReplyTo);
+        const matchesKnownEmail = emailSet.has(fromEmail);
+        const matchesKnownSubject = Boolean(normSubject && subjectToDealMap.has(normSubject));
+        const matchesCrmKeywords = /(nytex|cotizaci[oó]n|propuesta|reclamo|consulta comercial|pedido)/i.test(rawSubject);
+
+        // Si el correo viene de la propia cuenta IMAP, solo importarlo si es una respuesta a un hilo CRM (para soportar pruebas propias)
+        const isOwnInboxAccount = fromEmail === cfg.user.toLowerCase();
+        if (isOwnInboxAccount && !(isReply && (matchesKnownSubject || matchesCrmKeywords))) {
+          continue;
+        }
+
+        const shouldImport =
+          cfg.filterMode === 'all' ||
+          matchesKnownEmail ||
+          matchesKnownSubject ||
+          matchesCrmKeywords;
+
+        if (!shouldImport) continue;
+
+        const cleanBody = stripQuotedEmailReply(parsed.text || parsed.html?.replace(/<[^>]+>/g, ' ') || '');
+        if (!cleanBody) continue;
+
+        const matchedDealId =
+          subjectToDealMap.get(normSubject) ||
+          emailToDealMap.get(fromEmail) ||
+          null;
+
+        const firstAttachment = Array.isArray(parsed.attachments) && parsed.attachments.length > 0
+          ? parsed.attachments[0].filename || 'adjunto'
+          : null;
+
+        const saved = await CrmInboundEmail.create({
+          rfcMessageId: rfcId,
+          imapUid: uid,
+          fromEmail,
+          fromName,
+          toEmail,
+          subject: rawSubject,
+          normalizedSubject: normSubject,
+          body: cleanBody,
+          receivedAt: (parsed.date ? new Date(parsed.date) : new Date()).toISOString(),
+          attachmentName: firstAttachment,
+          matchedDealId,
+          isReply,
+          source: 'imap'
+        });
+
+        newEmails.push(saved);
+      }
+    } finally {
+      lock.release();
+    }
+
+    await client.logout().catch(() => {});
+
+    imapSyncState.lastSyncAt = new Date().toISOString();
+    imapSyncState.lastImportedCount = newEmails.length;
+    imapSyncState.lastCheckedCount = checkedCount;
+    imapSyncState.lastError = null;
+
+    if (newEmails.length > 0) {
+      console.log(`[CRM IMAP] ${newEmails.length} correo(s) nuevo(s) importado(s) desde ${cfg.user}.`);
+      try {
+        await AuditLog.create({
+          timestamp: new Date().toISOString(),
+          action: 'CRM_IMAP_INBOUND_SYNCED',
+          module: 'CRM',
+          user: cfg.user,
+          details: `Sincronización IMAP completada: ${newEmails.length} respuesta(s)/correo(s) nuevo(s) integrados al CRM.`,
+          severity: 'INFO'
+        });
+      } catch (e) {}
+    }
+
+    return {
+      success: true,
+      configured: true,
+      importedCount: newEmails.length,
+      checkedCount,
+      newEmails
+    };
+  } catch (error) {
+    imapSyncState.lastSyncAt = new Date().toISOString();
+    imapSyncState.lastError = error.message;
+    console.error('[CRM IMAP] Error en sincronización:', error.message);
+    if (client) {
+      try { client.close(); } catch (e) {}
+    }
+    return {
+      success: false,
+      configured: true,
+      importedCount: 0,
+      checkedCount: 0,
+      newEmails: [],
+      error: error.message
+    };
+  } finally {
+    imapSyncState.isRunning = false;
+  }
+}
+
 app.get('/api/crm/email/status', async (req, res) => {
   try {
     const config = getEmailTransportConfig();
-    const totalLogged = await CrmEmailLog.count();
+    const imapCfg = getImapConfig();
+    const [totalLogged, inboundCount] = await Promise.all([
+      CrmEmailLog.count(),
+      CrmInboundEmail.count()
+    ]);
     res.json({
       success: true,
       configured: config.configured,
       provider: config.provider,
       fromEmail: config.fromEmail,
+      replyTo: config.replyTo,
       availableProviders: config.availableProviders,
-      totalLogged
+      totalLogged,
+      imap: {
+        configured: imapCfg.configured,
+        host: imapCfg.configured ? imapCfg.host : null,
+        user: imapCfg.configured ? imapCfg.user : null,
+        filterMode: imapCfg.filterMode,
+        pollSeconds: imapCfg.pollSeconds,
+        lastSyncAt: imapSyncState.lastSyncAt,
+        lastImportedCount: imapSyncState.lastImportedCount,
+        lastCheckedCount: imapSyncState.lastCheckedCount,
+        lastError: imapSyncState.lastError,
+        inboundCount
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.get('/api/crm/email/inbound', async (req, res) => {
+  try {
+    const { since, limit = 60 } = req.query;
+    const where = {};
+    if (since) {
+      where.receivedAt = { [Op.gte]: String(since) };
+    }
+    const emails = await CrmInboundEmail.findAll({
+      where,
+      order: [['receivedAt', 'ASC'], ['id', 'ASC']],
+      limit: Math.min(200, Math.max(1, parseInt(limit, 10) || 60))
+    });
+    res.json({
+      success: true,
+      configured: getImapConfig().configured,
+      lastSyncAt: imapSyncState.lastSyncAt,
+      emails
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/crm/email/sync', async (req, res) => {
+  try {
+    const { knownEmails = [], knownSubjects = [] } = req.body || {};
+    const result = await syncImapInbox({ knownEmails, knownSubjects });
+    const allInbound = await CrmInboundEmail.findAll({
+      order: [['receivedAt', 'ASC'], ['id', 'ASC']],
+      limit: 100
+    });
+    res.status(result.success || !result.configured ? 200 : 502).json({
+      ...result,
+      inboundEmails: allInbound,
+      lastSyncAt: imapSyncState.lastSyncAt
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -6511,6 +6889,12 @@ async function startServer() {
     
     app.listen(PORT, () => {
       console.log(`🚀 NyTEX Backend Server corriendo en http://localhost:${PORT}`);
+      const imapCfg = getImapConfig();
+      if (imapCfg.configured) {
+        console.log(`📥 [CRM IMAP] Sincronización automática activa para ${imapCfg.user} (${imapCfg.host}) cada ${imapCfg.pollSeconds}s.`);
+        setTimeout(() => { syncImapInbox().catch(() => {}); }, 8000);
+        setInterval(() => { syncImapInbox().catch(() => {}); }, imapCfg.pollSeconds * 1000);
+      }
     });
   } catch (error) {
     console.error('Error al conectar la base de datos:', error);
