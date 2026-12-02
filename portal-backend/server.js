@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const { Sequelize, DataTypes, Op } = require('sequelize');
@@ -6,7 +7,7 @@ const crypto = require('crypto');
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 
 // 1. Configurar Base de Datos SQLite
 const sequelize = new Sequelize({
@@ -518,6 +519,23 @@ const AuditLog = sequelize.define('AuditLog', {
   severity: { type: DataTypes.STRING, defaultValue: 'INFO' } // 'INFO', 'WARNING', 'CRITICAL'
 });
 
+// [1] NyTEX CRM: Historial de Correos Electrónicos Enviados / Registrados
+const CrmEmailLog = sequelize.define('CrmEmailLog', {
+  dealId: { type: DataTypes.STRING, allowNull: true },
+  company: { type: DataTypes.STRING, allowNull: true },
+  recipientName: { type: DataTypes.STRING, allowNull: true },
+  toEmail: { type: DataTypes.STRING, allowNull: false },
+  ccEmail: { type: DataTypes.STRING, allowNull: true },
+  subject: { type: DataTypes.STRING, allowNull: false },
+  body: { type: DataTypes.TEXT, allowNull: false },
+  attachmentName: { type: DataTypes.STRING, allowNull: true },
+  provider: { type: DataTypes.STRING, defaultValue: 'mailto' }, // 'resend' | 'sendgrid' | 'smtp' | 'mailto'
+  status: { type: DataTypes.STRING, defaultValue: 'sent' }, // 'sent' | 'logged_mailto' | 'failed'
+  providerMessageId: { type: DataTypes.STRING, allowNull: true },
+  errorMessage: { type: DataTypes.TEXT, allowNull: true },
+  sentBy: { type: DataTypes.STRING, defaultValue: 'Asesor NyTEX CRM' }
+});
+
 // ==========================================
 // --- ENDPOINTS COMUNES Y DE AUTENTICACIÓN ---
 // ==========================================
@@ -666,6 +684,421 @@ app.post('/api/crm/messages/send', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// =========================================================
+// MÓDULO 1: MOTOR REAL DE CORREO ELECTRÓNICO (Resend / SendGrid / SMTP + mailto:)
+// =========================================================
+function getEmailTransportConfig() {
+  const preferred = (process.env.EMAIL_PROVIDER || '').trim().toLowerCase();
+  const hasResend = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_API_KEY.trim());
+  const hasSendGrid = Boolean(process.env.SENDGRID_API_KEY && process.env.SENDGRID_API_KEY.trim());
+  const hasSmtp = Boolean(
+    process.env.SMTP_HOST && process.env.SMTP_HOST.trim() &&
+    process.env.SMTP_USER && process.env.SMTP_USER.trim() &&
+    process.env.SMTP_PASS && process.env.SMTP_PASS.trim()
+  );
+
+  let provider = null;
+  if (preferred === 'resend' && hasResend) provider = 'resend';
+  else if (preferred === 'sendgrid' && hasSendGrid) provider = 'sendgrid';
+  else if (preferred === 'smtp' && hasSmtp) provider = 'smtp';
+  else if (hasResend) provider = 'resend';
+  else if (hasSendGrid) provider = 'sendgrid';
+  else if (hasSmtp) provider = 'smtp';
+
+  const fromEmail =
+    process.env.EMAIL_FROM ||
+    (provider === 'resend' ? (process.env.RESEND_FROM || 'NyTEX CRM <onboarding@resend.dev>') : null) ||
+    (provider === 'sendgrid' ? process.env.SENDGRID_FROM : null) ||
+    (provider === 'smtp' ? process.env.SMTP_USER : null) ||
+    'NyTEX CRM <no-reply@nytex-erp.com>';
+
+  const replyTo = process.env.EMAIL_REPLY_TO || null;
+
+  return {
+    configured: Boolean(provider),
+    provider: provider || 'mailto',
+    fromEmail,
+    replyTo,
+    availableProviders: {
+      resend: hasResend,
+      sendgrid: hasSendGrid,
+      smtp: hasSmtp
+    }
+  };
+}
+
+function escapeHtmlEmail(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function buildNytexEmailHtml({ recipientName, company, subject, text, sentBy }) {
+  const safeBody = escapeHtmlEmail(text).replace(/\r?\n/g, '<br/>');
+  const safeSubject = escapeHtmlEmail(subject);
+  const safeRecipient = escapeHtmlEmail(recipientName || company || 'Cliente');
+  const safeSender = escapeHtmlEmail(sentBy || 'Equipo Comercial NyTEX');
+
+  return `
+  <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 640px; margin: 0 auto; background: #f8fafc; padding: 24px;">
+    <div style="background: #0A2540; color: #ffffff; padding: 20px 24px; border-radius: 12px 12px 0 0;">
+      <div style="font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #7dd3fc; font-weight: 700;">NyTEX ERP · Módulo CRM</div>
+      <h2 style="margin: 6px 0 0; font-size: 18px; font-weight: 800;">${safeSubject}</h2>
+    </div>
+    <div style="background: #ffffff; border: 1px solid #e2e8f0; border-top: none; padding: 24px; border-radius: 0 0 12px 12px; color: #1e293b; font-size: 14px; line-height: 1.65;">
+      <p style="margin: 0 0 12px; color: #475569; font-size: 12px;">Para: <strong>${safeRecipient}</strong>${company && company !== recipientName ? ` (${escapeHtmlEmail(company)})` : ''}</p>
+      <div style="padding: 16px; background: #f8fafc; border-left: 4px solid #006EAD; border-radius: 6px; margin-bottom: 18px;">
+        ${safeBody}
+      </div>
+      <div style="border-top: 1px solid #e2e8f0; padding-top: 12px; font-size: 12px; color: #64748b;">
+        Enviado por <strong>${safeSender}</strong> desde <strong>NyTEX CRM</strong>.
+      </div>
+    </div>
+  </div>`;
+}
+
+function parseDataUrlAttachment(attachment) {
+  if (!attachment || !attachment.name || !attachment.dataUrl) return null;
+  const match = String(attachment.dataUrl).match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  return {
+    filename: attachment.name,
+    contentType: attachment.type || match[1] || 'application/octet-stream',
+    contentBase64: match[2]
+  };
+}
+
+async function dispatchCrmEmail({ to, cc, subject, text, html, attachment, config }) {
+  const parsedAttachment = parseDataUrlAttachment(attachment);
+  const ccList = cc
+    ? String(cc).split(/[,;]/).map(s => s.trim()).filter(Boolean)
+    : [];
+
+  if (config.provider === 'resend') {
+    const payload = {
+      from: config.fromEmail,
+      to: [to],
+      subject,
+      text,
+      html
+    };
+    if (ccList.length > 0) payload.cc = ccList;
+    if (config.replyTo) payload.reply_to = config.replyTo;
+    if (parsedAttachment) {
+      payload.attachments = [{
+        filename: parsedAttachment.filename,
+        content: parsedAttachment.contentBase64
+      }];
+    }
+
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.RESEND_API_KEY.trim()}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.message || data.error || `Resend respondió con HTTP ${response.status}`);
+    }
+    return { provider: 'resend', messageId: data.id || null };
+  }
+
+  if (config.provider === 'sendgrid') {
+    const fromMatch = String(config.fromEmail).match(/^(.*)<([^>]+)>$/);
+    const fromObj = fromMatch
+      ? { name: fromMatch[1].trim(), email: fromMatch[2].trim() }
+      : { email: config.fromEmail.trim() };
+
+    const personalization = { to: [{ email: to }] };
+    if (ccList.length > 0) {
+      personalization.cc = ccList.map(email => ({ email }));
+    }
+
+    const payload = {
+      personalizations: [personalization],
+      from: fromObj,
+      subject,
+      content: [
+        { type: 'text/plain', value: text },
+        { type: 'text/html', value: html }
+      ]
+    };
+    if (config.replyTo) {
+      payload.reply_to = { email: config.replyTo };
+    }
+    if (parsedAttachment) {
+      payload.attachments = [{
+        content: parsedAttachment.contentBase64,
+        filename: parsedAttachment.filename,
+        type: parsedAttachment.contentType,
+        disposition: 'attachment'
+      }];
+    }
+
+    const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.SENDGRID_API_KEY.trim()}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+      const errText = await response.text().catch(() => '');
+      throw new Error(`SendGrid HTTP ${response.status}: ${errText || 'Error enviando correo'}`);
+    }
+    return { provider: 'sendgrid', messageId: response.headers.get('x-message-id') || null };
+  }
+
+  if (config.provider === 'smtp') {
+    let nodemailer;
+    try {
+      nodemailer = require('nodemailer');
+    } catch (e) {
+      throw new Error('Dependencia nodemailer no instalada en portal-backend. Ejecuta npm install en portal-backend.');
+    }
+
+    const port = parseInt(process.env.SMTP_PORT || '587', 10);
+    const secure = process.env.SMTP_SECURE
+      ? String(process.env.SMTP_SECURE).toLowerCase() === 'true'
+      : port === 465;
+
+    const transporter = nodemailer.createTransport({
+      host: process.env.SMTP_HOST.trim(),
+      port,
+      secure,
+      auth: {
+        user: process.env.SMTP_USER.trim(),
+        pass: process.env.SMTP_PASS.trim()
+      }
+    });
+
+    const mailOptions = {
+      from: config.fromEmail,
+      to,
+      subject,
+      text,
+      html
+    };
+    if (ccList.length > 0) mailOptions.cc = ccList.join(', ');
+    if (config.replyTo) mailOptions.replyTo = config.replyTo;
+    if (parsedAttachment) {
+      mailOptions.attachments = [{
+        filename: parsedAttachment.filename,
+        content: Buffer.from(parsedAttachment.contentBase64, 'base64'),
+        contentType: parsedAttachment.contentType
+      }];
+    }
+
+    const info = await transporter.sendMail(mailOptions);
+    return { provider: 'smtp', messageId: info.messageId || null };
+  }
+
+  throw new Error('No hay proveedor de correo configurado en el servidor.');
+}
+
+app.get('/api/crm/email/status', async (req, res) => {
+  try {
+    const config = getEmailTransportConfig();
+    const totalLogged = await CrmEmailLog.count();
+    res.json({
+      success: true,
+      configured: config.configured,
+      provider: config.provider,
+      fromEmail: config.fromEmail,
+      availableProviders: config.availableProviders,
+      totalLogged
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.get('/api/crm/email/logs', async (req, res) => {
+  try {
+    const { dealId, to } = req.query;
+    const where = {};
+    if (dealId) where.dealId = String(dealId);
+    if (to) where.toEmail = String(to);
+    const logs = await CrmEmailLog.findAll({
+      where,
+      order: [['id', 'DESC']],
+      limit: 50
+    });
+    res.json({ success: true, logs });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/crm/email/send', async (req, res) => {
+  try {
+    const {
+      dealId = null,
+      company = '',
+      recipientName = '',
+      to = '',
+      cc = '',
+      subject = '',
+      text = '',
+      html = null,
+      attachment = null,
+      sentBy = 'Asesor NyTEX CRM',
+      mode = 'auto' // 'auto' | 'mailto'
+    } = req.body || {};
+
+    const cleanTo = String(to).trim();
+    const cleanSubject = String(subject).trim();
+    const cleanText = String(text).trim();
+
+    if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+      return res.status(400).json({ success: false, error: 'Ingresa un correo electrónico de destino válido.' });
+    }
+    if (!cleanSubject) {
+      return res.status(400).json({ success: false, error: 'El asunto del correo es obligatorio.' });
+    }
+    if (!cleanText) {
+      return res.status(400).json({ success: false, error: 'El contenido del correo no puede estar vacío.' });
+    }
+
+    // Modo mailto: registra el envío en la base de datos y auditoría del CRM
+    if (mode === 'mailto') {
+      const log = await CrmEmailLog.create({
+        dealId: dealId !== null && dealId !== undefined ? String(dealId) : null,
+        company,
+        recipientName,
+        toEmail: cleanTo,
+        ccEmail: cc || null,
+        subject: cleanSubject,
+        body: cleanText,
+        attachmentName: attachment?.name || null,
+        provider: 'mailto',
+        status: 'logged_mailto',
+        sentBy
+      });
+
+      try {
+        await AuditLog.create({
+          timestamp: new Date().toISOString(),
+          action: 'CRM_EMAIL_MAILTO_LOGGED',
+          module: 'CRM',
+          user: sentBy,
+          details: `Correo abierto vía cliente local (mailto:) para ${cleanTo} — Asunto: "${cleanSubject}"`,
+          severity: 'INFO'
+        });
+      } catch (e) {}
+
+      return res.status(200).json({
+        success: true,
+        configured: getEmailTransportConfig().configured,
+        provider: 'mailto',
+        mode: 'mailto',
+        message: `Correo registrado en NyTEX CRM para ${cleanTo} (vía cliente local mailto:).`,
+        log
+      });
+    }
+
+    const config = getEmailTransportConfig();
+    if (!config.configured) {
+      return res.status(200).json({
+        success: false,
+        configured: false,
+        fallbackSuggested: true,
+        provider: 'mailto',
+        error: 'No hay proveedor de correo configurado en el servidor (RESEND_API_KEY, SENDGRID_API_KEY o SMTP_HOST/SMTP_USER/SMTP_PASS). Configúralo en las variables de entorno de Render o utiliza "Abrir en mi Correo (mailto:)".'
+      });
+    }
+
+    const htmlBody = html || buildNytexEmailHtml({
+      recipientName,
+      company,
+      subject: cleanSubject,
+      text: cleanText,
+      sentBy
+    });
+
+    try {
+      const dispatchResult = await dispatchCrmEmail({
+        to: cleanTo,
+        cc,
+        subject: cleanSubject,
+        text: cleanText,
+        html: htmlBody,
+        attachment,
+        config
+      });
+
+      const log = await CrmEmailLog.create({
+        dealId: dealId !== null && dealId !== undefined ? String(dealId) : null,
+        company,
+        recipientName,
+        toEmail: cleanTo,
+        ccEmail: cc || null,
+        subject: cleanSubject,
+        body: cleanText,
+        attachmentName: attachment?.name || null,
+        provider: dispatchResult.provider,
+        status: 'sent',
+        providerMessageId: dispatchResult.messageId,
+        sentBy
+      });
+
+      try {
+        await AuditLog.create({
+          timestamp: new Date().toISOString(),
+          action: 'CRM_EMAIL_SENT',
+          module: 'CRM',
+          user: sentBy,
+          details: `Correo enviado vía ${dispatchResult.provider.toUpperCase()} a ${cleanTo} — Asunto: "${cleanSubject}"`,
+          severity: 'INFO'
+        });
+      } catch (e) {}
+
+      console.log(`[CRM Email] Enviado vía ${dispatchResult.provider} a ${cleanTo} (${cleanSubject})`);
+      return res.status(200).json({
+        success: true,
+        configured: true,
+        provider: dispatchResult.provider,
+        messageId: dispatchResult.messageId,
+        message: `Correo enviado exitosamente a ${cleanTo} vía ${dispatchResult.provider.toUpperCase()}.`,
+        log
+      });
+    } catch (sendErr) {
+      await CrmEmailLog.create({
+        dealId: dealId !== null && dealId !== undefined ? String(dealId) : null,
+        company,
+        recipientName,
+        toEmail: cleanTo,
+        ccEmail: cc || null,
+        subject: cleanSubject,
+        body: cleanText,
+        attachmentName: attachment?.name || null,
+        provider: config.provider,
+        status: 'failed',
+        errorMessage: sendErr.message,
+        sentBy
+      }).catch(() => {});
+
+      console.error('[CRM Email] Error enviando correo:', sendErr.message);
+      return res.status(502).json({
+        success: false,
+        configured: true,
+        provider: config.provider,
+        fallbackSuggested: true,
+        error: `Error enviando vía ${config.provider.toUpperCase()}: ${sendErr.message}`
+      });
+    }
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 

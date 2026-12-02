@@ -863,6 +863,29 @@ const CrmDashboardView = () => {
     return localStorage.getItem('nytex_wa_status') || 'connected';
   });
   const [whatsappPhone, setWhatsappPhone] = useState('+503 6090-6926');
+
+  // Estado del Motor y Modal de Envío Real de Correos Electrónicos (Resend / SendGrid / SMTP + mailto:)
+  const [emailServerStatus, setEmailServerStatus] = useState({
+    loading: true,
+    configured: false,
+    provider: 'mailto',
+    fromEmail: 'NyTEX CRM <no-reply@nytex-erp.com>'
+  });
+  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+  const [showEmailSetupGuide, setShowEmailSetupGuide] = useState(false);
+  const [emailSendError, setEmailSendError] = useState('');
+  const [emailAttachment, setEmailAttachment] = useState(null);
+  const emailFileInputRef = useRef(null);
+  const [emailForm, setEmailForm] = useState({
+    dealId: null,
+    company: '',
+    recipientName: '',
+    to: '',
+    cc: '',
+    subject: '',
+    body: ''
+  });
   const [simulatorForm, setSimulatorForm] = useState({
     channel: 'whatsapp',
     requestType: 'cotizacion',
@@ -1009,6 +1032,25 @@ const CrmDashboardView = () => {
       })
       .catch(() => {
         // Fallback predeterminado ya asignado
+      });
+
+    // Consultar estado real del motor de correo del backend (Resend / SendGrid / SMTP)
+    fetch('/api/crm/email/status')
+      .then(res => res.json())
+      .then(data => {
+        if (data && data.success) {
+          setEmailServerStatus({
+            loading: false,
+            configured: Boolean(data.configured),
+            provider: data.provider || 'mailto',
+            fromEmail: data.fromEmail || 'NyTEX CRM <no-reply@nytex-erp.com>'
+          });
+        } else {
+          setEmailServerStatus(prev => ({ ...prev, loading: false }));
+        }
+      })
+      .catch(() => {
+        setEmailServerStatus(prev => ({ ...prev, loading: false, configured: false, provider: 'mailto' }));
       });
   }, []);
 
@@ -1581,6 +1623,362 @@ const CrmDashboardView = () => {
       });
     } catch (e) {
       // Offline fallback
+    }
+  };
+
+  // =========================================================
+  // FUNCIONES DEL MOTOR DE CORREO ELECTRÓNICO (Resend / SendGrid / SMTP + mailto:)
+  // =========================================================
+  const buildMailtoHref = ({ to, cc, subject, body }) => {
+    const params = [];
+    if (cc && cc.trim()) params.push(`cc=${encodeURIComponent(cc.trim())}`);
+    if (subject && subject.trim()) params.push(`subject=${encodeURIComponent(subject.trim())}`);
+    if (body && body.trim()) params.push(`body=${encodeURIComponent(body.trim())}`);
+    return `mailto:${encodeURIComponent((to || '').trim())}${params.length ? `?${params.join('&')}` : ''}`;
+  };
+
+  const buildQuoteSummaryText = (deal) => {
+    if (!deal) return '';
+    const items = deal.quote?.items || [];
+    const activeItems = items.filter(it => it.status !== 'perdido');
+    if (activeItems.length === 0) {
+      return `Estimado/a ${deal.contact || deal.company || 'cliente'},\n\nLe saludamos cordialmente de NyTEX respecto a su solicitud "${deal.title}".\n\nQuedamos a su disposición para ampliar detalles y coordinar los siguientes pasos.\n\nSaludos cordiales,\n${deal.assignedTo || 'Equipo Comercial NyTEX'}`;
+    }
+    const lines = activeItems.map((it, idx) => {
+      const sub = (Number(it.unitPrice) || 0) * (Number(it.quantity) || 1);
+      return `${idx + 1}. [${it.sku}] ${it.name} — Cant: ${it.quantity} x $${Number(it.unitPrice).toLocaleString()} = $${sub.toLocaleString()} USD`;
+    });
+    const total = activeItems.reduce((sum, it) => sum + ((Number(it.unitPrice) || 0) * (Number(it.quantity) || 1)), 0);
+    return `Estimado/a ${deal.contact || deal.company || 'cliente'},\n\nCompartimos el detalle de su cotización "${deal.title}":\n\n${lines.join('\n')}\n\n• Total Estimado: $${total.toLocaleString()} USD\n• Condición de Pago: ${deal.quote?.paymentTerms || 'Contado'}\n• Modalidad de Entrega: ${deal.quote?.deliveryMode || 'Entrega en Sucursal'}${deal.quote?.deliveryAddress ? ` (${deal.quote.deliveryAddress})` : ''}\n\nPor favor confírmenos si desea aprobar esta cotización para proceder con la emisión del pedido.\n\nSaludos cordiales,\n${deal.assignedTo || 'Equipo Comercial NyTEX'}`;
+  };
+
+  const handleOpenEmailModal = ({ deal = null, presetBody = '', includeQuote = false, attachment = null } = {}) => {
+    setEmailSendError('');
+    setShowEmailSetupGuide(false);
+    setEmailAttachment(attachment || null);
+
+    if (deal) {
+      const bodyText = presetBody
+        ? presetBody
+        : includeQuote
+          ? buildQuoteSummaryText(deal)
+          : `Estimado/a ${deal.contact || deal.company || 'cliente'},\n\nLe saludamos de NyTEX respecto a su solicitud "${deal.title}".\n\nQuedamos atentos a sus comentarios.\n\nSaludos cordiales,\n${deal.assignedTo || 'Equipo Comercial NyTEX'}`;
+
+      setEmailForm({
+        dealId: deal.id,
+        company: deal.company || '',
+        recipientName: deal.contact || deal.company || '',
+        to: deal.email || '',
+        cc: '',
+        subject: includeQuote ? `Cotización NyTEX: ${deal.title}` : `Seguimiento NyTEX: ${deal.title}`,
+        body: bodyText
+      });
+    } else {
+      setEmailForm({
+        dealId: null,
+        company: '',
+        recipientName: '',
+        to: '',
+        cc: '',
+        subject: 'Propuesta Comercial — NyTEX',
+        body: 'Estimado/a cliente,\n\nLe saludamos cordialmente de NyTEX. Nos comunicamos para compartirle la información solicitada.\n\nSaludos cordiales,\nEquipo Comercial NyTEX'
+      });
+    }
+    setIsEmailModalOpen(true);
+  };
+
+  const handleEmailFileSelected = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      showToast('⚠️ El archivo adjunto no debe superar los 8 MB.');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      setEmailAttachment({
+        name: file.name,
+        size: (file.size / 1024).toFixed(1) + ' KB',
+        type: file.type,
+        dataUrl: event.target?.result
+      });
+      showToast(`📎 Archivo "${file.name}" listo para enviar por correo.`);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const registerEmailInCrmState = ({ dealId, to, cc, subject, text, attachment, company, recipientName, providerLabel }) => {
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const nowFull = new Date().toLocaleString('es-SV', { dateStyle: 'short', timeStyle: 'short' });
+    const nowDateStr = new Date().toISOString().split('T')[0];
+
+    const emailMsg = {
+      id: Date.now(),
+      sender: 'agent',
+      channel: 'email',
+      subject,
+      toEmail: to,
+      ccEmail: cc || '',
+      deliveryProvider: providerLabel,
+      text,
+      attachment: attachment || null,
+      timestamp: nowTime
+    };
+
+    const emailActivity = {
+      id: Date.now() + 1,
+      contactType: 'Correo',
+      notes: `📧 Correo enviado a ${to}${cc ? ` (CC: ${cc})` : ''} [${providerLabel}]\nAsunto: ${subject}\n${text.slice(0, 260)}${text.length > 260 ? '...' : ''}`,
+      nextTask: 'Dar seguimiento a respuesta de correo electrónico',
+      nextTaskDate: nowDateStr,
+      registeredAt: nowFull,
+      registeredBy: 'Asesor NyTEX CRM'
+    };
+
+    const targetId = dealId || (deals.find(d => d.email && d.email.toLowerCase() === to.toLowerCase())?.id ?? null);
+
+    if (targetId) {
+      setDeals(prev => prev.map(d => {
+        if (d.id !== targetId) return d;
+        const updated = {
+          ...d,
+          email: d.email || to,
+          messages: [...(d.messages || []), emailMsg],
+          activities: [emailActivity, ...(d.activities || [])]
+        };
+        if (activeChatDeal && activeChatDeal.id === targetId) setActiveChatDeal(updated);
+        if (selectedDeal && selectedDeal.id === targetId) setSelectedDeal(updated);
+        return updated;
+      }));
+    } else {
+      const newDeal = {
+        id: Date.now() + 2,
+        title: subject || `Correo enviado a ${company || recipientName || to}`,
+        company: company || recipientName || to,
+        contact: recipientName || company || to,
+        email: to,
+        phone: '',
+        channel: 'email',
+        requestType: 'consulta',
+        stage: 'Contactado',
+        value: '$0',
+        date: 'Hoy',
+        createdDate: nowDateStr,
+        branch: 'Sucursal Central (San Salvador)',
+        priority: 'Media',
+        assignedTo: 'María Asesora',
+        resolutionStatus: 'pendiente',
+        resolutionNotes: '',
+        resolvedAt: null,
+        resolvedBy: null,
+        slaMinutes: 15,
+        messages: [emailMsg],
+        activities: [emailActivity],
+        quote: { paymentTerms: 'Contado', deliveryMode: 'Entrega en Sucursal', deliveryAddress: '', items: [] }
+      };
+      setDeals(prev => [newDeal, ...prev]);
+    }
+  };
+
+  const handleSubmitEmailModal = async (mode = 'auto') => {
+    const cleanTo = (emailForm.to || '').trim();
+    const cleanSubject = (emailForm.subject || '').trim();
+    const cleanBody = (emailForm.body || '').trim();
+
+    if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+      setEmailSendError('Por favor ingresa una dirección de correo válida en el campo "Para".');
+      return;
+    }
+    if (!cleanSubject) {
+      setEmailSendError('Por favor ingresa un asunto para el correo.');
+      return;
+    }
+    if (!cleanBody) {
+      setEmailSendError('Por favor escribe el contenido del mensaje.');
+      return;
+    }
+
+    setEmailSendError('');
+    setIsSendingEmail(true);
+
+    try {
+      if (mode === 'mailto') {
+        const mailtoUrl = buildMailtoHref({
+          to: cleanTo,
+          cc: emailForm.cc,
+          subject: cleanSubject,
+          body: cleanBody
+        });
+        window.location.href = mailtoUrl;
+
+        await fetch('/api/crm/email/send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dealId: emailForm.dealId,
+            company: emailForm.company,
+            recipientName: emailForm.recipientName,
+            to: cleanTo,
+            cc: emailForm.cc,
+            subject: cleanSubject,
+            text: cleanBody,
+            attachment: emailAttachment ? { name: emailAttachment.name } : null,
+            mode: 'mailto'
+          })
+        }).catch(() => {});
+
+        registerEmailInCrmState({
+          dealId: emailForm.dealId,
+          to: cleanTo,
+          cc: emailForm.cc,
+          subject: cleanSubject,
+          text: cleanBody,
+          attachment: emailAttachment,
+          company: emailForm.company,
+          recipientName: emailForm.recipientName,
+          providerLabel: 'Cliente local (mailto:)'
+        });
+
+        setIsEmailModalOpen(false);
+        setEmailAttachment(null);
+        showToast(`✉️ Abriendo tu cliente de correo para ${cleanTo} y registrado en NyTEX CRM.`);
+        return;
+      }
+
+      const res = await fetch('/api/crm/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dealId: emailForm.dealId,
+          company: emailForm.company,
+          recipientName: emailForm.recipientName,
+          to: cleanTo,
+          cc: emailForm.cc,
+          subject: cleanSubject,
+          text: cleanBody,
+          attachment: emailAttachment || null,
+          mode: 'auto'
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data.success) {
+        const providerUpper = (data.provider || 'SERVER').toUpperCase();
+        registerEmailInCrmState({
+          dealId: emailForm.dealId,
+          to: cleanTo,
+          cc: emailForm.cc,
+          subject: cleanSubject,
+          text: cleanBody,
+          attachment: emailAttachment,
+          company: emailForm.company,
+          recipientName: emailForm.recipientName,
+          providerLabel: `Enviado vía ${providerUpper}`
+        });
+        setIsEmailModalOpen(false);
+        setEmailAttachment(null);
+        showToast(`✅ Correo enviado exitosamente a ${cleanTo} vía ${providerUpper} y registrado en el CRM.`);
+      } else {
+        setEmailSendError(data.error || 'No se pudo enviar el correo desde el servidor. Puedes usar "Abrir en mi Correo (mailto:)".');
+        if (data.configured === false) {
+          setShowEmailSetupGuide(true);
+        }
+      }
+    } catch (err) {
+      setEmailSendError(`Error de conexión con el servidor: ${err.message}. Puedes usar "Abrir en mi Correo (mailto:)".`);
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  const handleSendChatEmailReply = async () => {
+    if ((!newChatReplyText.trim() && !chatAttachment) || !activeChatDeal) return;
+    if (!activeChatDeal.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(activeChatDeal.email.trim())) {
+      // Si la solicitud no tiene email válido, abrimos el modal de correo prellenado para que lo ingrese
+      handleOpenEmailModal({
+        deal: activeChatDeal,
+        presetBody: newChatReplyText.trim(),
+        attachment: chatAttachment
+      });
+      return;
+    }
+
+    const msgText = newChatReplyText.trim() || (chatAttachment ? `Adjunto archivo: ${chatAttachment.name}` : '');
+    const subject = `Re: ${activeChatDeal.title || 'Solicitud NyTEX CRM'}`;
+    const to = activeChatDeal.email.trim();
+
+    setIsSendingEmail(true);
+    try {
+      const res = await fetch('/api/crm/email/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dealId: activeChatDeal.id,
+          company: activeChatDeal.company,
+          recipientName: activeChatDeal.contact || activeChatDeal.company,
+          to,
+          subject,
+          text: msgText,
+          attachment: chatAttachment || null,
+          sentBy: activeChatDeal.assignedTo || 'Asesor NyTEX CRM',
+          mode: emailServerStatus.configured ? 'auto' : 'mailto'
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok && data.success && data.provider !== 'mailto') {
+        registerEmailInCrmState({
+          dealId: activeChatDeal.id,
+          to,
+          cc: '',
+          subject,
+          text: msgText,
+          attachment: chatAttachment,
+          company: activeChatDeal.company,
+          recipientName: activeChatDeal.contact || activeChatDeal.company,
+          providerLabel: `Enviado vía ${(data.provider || 'SERVER').toUpperCase()}`
+        });
+        setNewChatReplyText('');
+        setChatAttachment(null);
+        showToast(`✅ Respuesta enviada por correo a ${to} vía ${(data.provider || '').toUpperCase()}.`);
+      } else {
+        // Fallback inmediato a mailto: + registro en CRM
+        window.location.href = buildMailtoHref({ to, subject, body: msgText });
+        registerEmailInCrmState({
+          dealId: activeChatDeal.id,
+          to,
+          cc: '',
+          subject,
+          text: msgText,
+          attachment: chatAttachment,
+          company: activeChatDeal.company,
+          recipientName: activeChatDeal.contact || activeChatDeal.company,
+          providerLabel: 'Cliente local (mailto:)'
+        });
+        setNewChatReplyText('');
+        setChatAttachment(null);
+        showToast(`✉️ Abriendo cliente de correo para ${to} y respuesta registrada en el CRM.`);
+      }
+    } catch (e) {
+      window.location.href = buildMailtoHref({ to, subject, body: msgText });
+      registerEmailInCrmState({
+        dealId: activeChatDeal.id,
+        to,
+        cc: '',
+        subject,
+        text: msgText,
+        attachment: chatAttachment,
+        company: activeChatDeal.company,
+        recipientName: activeChatDeal.contact || activeChatDeal.company,
+        providerLabel: 'Cliente local (mailto:)'
+      });
+      setNewChatReplyText('');
+      setChatAttachment(null);
+      showToast(`✉️ Abriendo cliente de correo para ${to} y respuesta registrada en el CRM.`);
+    } finally {
+      setIsSendingEmail(false);
     }
   };
 
@@ -2988,6 +3386,28 @@ const CrmDashboardView = () => {
                     >
                       <i className="fab fa-whatsapp text-sm"></i>
                       <span>Enviar a WhatsApp</span>
+                    </button>
+
+                    {/* Botón Enviar Correo Electrónico */}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEmailModal()}
+                      className="px-3.5 py-2 rounded-xl bg-[#006EAD] hover:bg-[#005587] text-white text-xs font-black transition shadow-xs flex items-center space-x-1.5"
+                      title={
+                        emailServerStatus.configured
+                          ? `Motor de correo real activo (${emailServerStatus.provider.toUpperCase()})`
+                          : 'Enviar correo electrónico (API/SMTP o cliente local mailto: con registro en CRM)'
+                      }
+                    >
+                      <i className="fas fa-envelope text-sm"></i>
+                      <span>Enviar Correo</span>
+                      <span className={`text-[9px] font-black px-1.5 py-0.2 rounded-full uppercase ${
+                        emailServerStatus.configured
+                          ? 'bg-emerald-400 text-slate-900'
+                          : 'bg-blue-200/30 text-blue-100'
+                      }`}>
+                        {emailServerStatus.configured ? emailServerStatus.provider : 'mailto'}
+                      </span>
                     </button>
 
                     <button
@@ -4756,6 +5176,19 @@ const CrmDashboardView = () => {
               </div>
 
               <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenEmailModal({
+                    deal: activeChatDeal,
+                    presetBody: newChatReplyText.trim(),
+                    attachment: chatAttachment
+                  })}
+                  className="bg-blue-500 hover:bg-blue-600 text-white text-xs font-black px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5 shadow-xs"
+                  title="Redactar y enviar correo electrónico a este cliente"
+                >
+                  <i className="fas fa-envelope text-xs"></i>
+                  <span>Enviar Correo</span>
+                </button>
                 {activeChatDeal.phone && (
                   <a
                     href={`https://web.whatsapp.com/send?phone=${formatWaPhone(activeChatDeal.phone)}&text=${encodeURIComponent('Hola ' + (activeChatDeal.contact || activeChatDeal.company) + ', le saludamos de NyTEX respecto a su solicitud.')}`}
@@ -4835,6 +5268,20 @@ const CrmDashboardView = () => {
                           </span>
                           <span>{msg.timestamp || ''}</span>
                         </div>
+                        {(msg.subject || msg.deliveryProvider) && (
+                          <div className={`text-[10px] px-2 py-1 rounded-lg mb-1 flex flex-wrap items-center justify-between gap-1 ${
+                            isAgent ? 'bg-black/20 text-blue-100' : 'bg-blue-50 text-blue-900 border border-blue-100'
+                          }`}>
+                            {msg.subject && (
+                              <span className="font-bold truncate">📧 Asunto: {msg.subject}</span>
+                            )}
+                            {msg.deliveryProvider && (
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.2 rounded bg-white/20">
+                                ✓ {msg.deliveryProvider}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {msg.text && <p className="leading-relaxed whitespace-pre-wrap">{msg.text}</p>}
                         {msg.attachment && (
                           <div className={`mt-2 p-2.5 rounded-xl flex items-center justify-between gap-2 border ${
@@ -4947,7 +5394,11 @@ const CrmDashboardView = () => {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
-                      handleSendChatReply(activeChatDeal.channel === 'whatsapp' || !!activeChatDeal.phone);
+                      if (activeChatDeal.channel === 'email') {
+                        handleSendChatEmailReply();
+                      } else {
+                        handleSendChatReply(activeChatDeal.channel === 'whatsapp' || !!activeChatDeal.phone);
+                      }
                     }
                   }}
                   placeholder={`Escribe tu mensaje para ${activeChatDeal.contact || 'el cliente'}...`}
@@ -4955,6 +5406,28 @@ const CrmDashboardView = () => {
                 />
 
                 <div className="flex flex-col sm:flex-row gap-1.5 shrink-0">
+                  {/* Botón principal para Correo: Enviar directamente por Email */}
+                  {(activeChatDeal.channel === 'email' || activeChatDeal.email) && (
+                    <button
+                      type="button"
+                      onClick={handleSendChatEmailReply}
+                      disabled={isSendingEmail || (!newChatReplyText.trim() && !chatAttachment)}
+                      className={`px-3.5 py-2.5 rounded-xl text-xs font-black text-white transition flex items-center justify-center space-x-1.5 h-[42px] ${
+                        (!isSendingEmail && (newChatReplyText.trim() || chatAttachment))
+                          ? 'bg-blue-600 hover:bg-blue-700 shadow-md active:scale-95'
+                          : 'bg-blue-300 opacity-60 cursor-not-allowed'
+                      }`}
+                      title={
+                        emailServerStatus.configured
+                          ? `Enviar correo real a ${activeChatDeal.email || 'cliente'} vía ${emailServerStatus.provider.toUpperCase()} y registrar en CRM`
+                          : `Enviar correo a ${activeChatDeal.email || 'cliente'} (mailto:) y registrar en CRM`
+                      }
+                    >
+                      <i className={`fas ${isSendingEmail ? 'fa-spinner fa-spin' : 'fa-envelope'} text-sm`}></i>
+                      <span>{isSendingEmail ? 'Enviando...' : 'Enviar Correo'}</span>
+                    </button>
+                  )}
+
                   {/* Botón principal: Enviar directamente por WhatsApp */}
                   {(activeChatDeal.channel === 'whatsapp' || activeChatDeal.phone) && (
                     <button
@@ -5184,6 +5657,28 @@ const CrmDashboardView = () => {
                     type="text"
                     value={simulatorForm.contact}
                     onChange={(e) => setSimulatorForm(prev => ({ ...prev, contact: e.target.value }))}
+                    className="w-full p-2 text-xs border border-gray-300 rounded-lg"
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                    {simulatorForm.channel === 'email'
+                      ? 'Correo Electrónico del Cliente *'
+                      : simulatorForm.channel === 'instagram'
+                        ? 'Usuario de Instagram (@cuenta)'
+                        : 'Teléfono / WhatsApp del Cliente'}
+                  </label>
+                  <input
+                    type={simulatorForm.channel === 'email' ? 'email' : 'text'}
+                    value={simulatorForm.contactHandle}
+                    onChange={(e) => setSimulatorForm(prev => ({ ...prev, contactHandle: e.target.value }))}
+                    placeholder={
+                      simulatorForm.channel === 'email'
+                        ? 'cliente@empresa.com'
+                        : simulatorForm.channel === 'instagram'
+                          ? '@empresa_sv'
+                          : '+503 7XXX-XXXX'
+                    }
                     className="w-full p-2 text-xs border border-gray-300 rounded-lg"
                   />
                 </div>
@@ -5670,6 +6165,351 @@ const CrmDashboardView = () => {
                   >
                     <i className="fas fa-inbox text-xs"></i>
                     <span>Registrar en CRM</span>
+                  </button>
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL: ENVIAR CORREO ELECTRÓNICO REAL (Resend / SendGrid / SMTP + mailto:) */}
+      {/* ========================================================= */}
+      {isEmailModalOpen && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fadeIn">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col max-h-[92vh] overflow-hidden border border-blue-100 animate-scaleUp">
+            
+            {/* Header */}
+            <div className="px-6 py-4 bg-gradient-to-r from-[#0A2540] via-[#004E7C] to-[#006EAD] text-white flex justify-between items-center shrink-0">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-white text-xl shadow-md">
+                  <i className="fas fa-envelope-open-text"></i>
+                </div>
+                <div>
+                  <div className="flex items-center space-x-2">
+                    <h3 className="text-base font-black">Enviar Correo Electrónico</h3>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase ${
+                      emailServerStatus.configured
+                        ? 'bg-emerald-400 text-slate-900'
+                        : 'bg-amber-300 text-slate-900'
+                    }`}>
+                      {emailServerStatus.configured
+                        ? `Servidor Activo: ${emailServerStatus.provider}`
+                        : 'Modo mailto: / Sin API'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-blue-100">
+                    Remitente configurado: <strong className="text-white">{emailServerStatus.fromEmail}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEmailModalOpen(false)}
+                className="text-blue-200 hover:text-white text-xl font-bold p-1 leading-none"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-6 overflow-y-auto space-y-4">
+
+              {/* Banner Estado del Motor de Correo + Guía rápida Render */}
+              <div className={`rounded-xl p-3 border text-xs ${
+                emailServerStatus.configured
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-950'
+              }`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center space-x-2">
+                    <i className={`fas ${emailServerStatus.configured ? 'fa-check-circle text-emerald-600' : 'fa-info-circle text-amber-600'} text-sm`}></i>
+                    <span>
+                      {emailServerStatus.configured ? (
+                        <><strong>Envío directo habilitado ({emailServerStatus.provider.toUpperCase()}):</strong> El correo saldrá directamente desde el servidor de NyTEX y quedará registrado en el expediente del CRM.</>
+                      ) : (
+                        <><strong>Sin API/SMTP en Render aún:</strong> Puedes enviar de inmediato abriendo tu correo local (<strong>mailto:</strong>) con registro automático en el CRM, o activar envío directo agregando <code>RESEND_API_KEY</code>, <code>SENDGRID_API_KEY</code> o <code>SMTP_HOST</code> en Render.</>
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmailSetupGuide(prev => !prev)}
+                    className="text-[11px] font-black underline shrink-0 text-[#006EAD]"
+                  >
+                    {showEmailSetupGuide ? 'Ocultar guía' : 'Configurar Render'}
+                  </button>
+                </div>
+
+                {showEmailSetupGuide && (
+                  <div className="mt-3 pt-3 border-t border-amber-200/80 text-[11px] space-y-1.5 text-slate-700 bg-white/80 p-3 rounded-lg">
+                    <p className="font-bold text-slate-900">Variables de entorno soportadas en Render (Environment):</p>
+                    <p>• <strong>Resend (Recomendado en Render):</strong> <code>RESEND_API_KEY</code> + <code>EMAIL_FROM="NyTEX CRM &lt;ventas@tudominio.com&gt;"</code></p>
+                    <p>• <strong>SendGrid:</strong> <code>SENDGRID_API_KEY</code> + <code>EMAIL_FROM</code></p>
+                    <p>• <strong>SMTP (Gmail / Outlook / Corporativo):</strong> <code>SMTP_HOST</code>, <code>SMTP_PORT=587</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code>, <code>EMAIL_FROM</code></p>
+                  </div>
+                )}
+              </div>
+
+              {/* Selector rápido de Oportunidad / Business Partner si no viene vinculado */}
+              {!emailForm.dealId && (
+                <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-2">
+                  <label className="block text-[11px] font-black text-gray-700 uppercase">
+                    Seleccionar Destinatario desde CRM o Business Partners (Opcional)
+                  </label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      if (val.startsWith('deal:')) {
+                        const idNum = Number(val.replace('deal:', ''));
+                        const d = deals.find(x => x.id === idNum);
+                        if (d) {
+                          setEmailForm(prev => ({
+                            ...prev,
+                            dealId: d.id,
+                            company: d.company || '',
+                            recipientName: d.contact || d.company || '',
+                            to: d.email || prev.to,
+                            subject: `Seguimiento NyTEX: ${d.title}`
+                          }));
+                        }
+                      } else if (val.startsWith('bp:')) {
+                        const code = val.replace('bp:', '');
+                        const bp = businessPartners.find(x => x.code === code);
+                        if (bp) {
+                          setEmailForm(prev => ({
+                            ...prev,
+                            company: bp.name || '',
+                            recipientName: bp.contactName || bp.name || '',
+                            to: bp.email || prev.to
+                          }));
+                        }
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg bg-white font-medium focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
+                  >
+                    <option value="">-- Elegir cliente existente para autocompletar correo --</option>
+                    <optgroup label="Oportunidades Activas en CRM">
+                      {deals.filter(d => d.email).map(d => (
+                        <option key={`deal-${d.id}`} value={`deal:${d.id}`}>
+                          {d.company} ({d.contact || 'Contacto'}) — {d.email}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Catálogo Business Partners">
+                      {businessPartners.filter(bp => bp.email).map(bp => (
+                        <option key={`bp-${bp.code}`} value={`bp:${bp.code}`}>
+                          [{bp.code}] {bp.name} — {bp.email}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </div>
+              )}
+
+              {/* Destinatario y CC */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 uppercase mb-1">
+                    Para (Correo Electrónico) <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={emailForm.to}
+                    onChange={(e) => setEmailForm(prev => ({ ...prev, to: e.target.value }))}
+                    placeholder="cliente@empresa.com"
+                    className="w-full text-xs border border-gray-300 rounded-lg p-2.5 font-semibold text-[#0A2540] focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 uppercase mb-1">
+                    CC (Opcional, separados por coma)
+                  </label>
+                  <input
+                    type="text"
+                    value={emailForm.cc}
+                    onChange={(e) => setEmailForm(prev => ({ ...prev, cc: e.target.value }))}
+                    placeholder="gerencia@empresa.com"
+                    className="w-full text-xs border border-gray-300 rounded-lg p-2.5 focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 uppercase mb-1">
+                    Nombre de Contacto
+                  </label>
+                  <input
+                    type="text"
+                    value={emailForm.recipientName}
+                    onChange={(e) => setEmailForm(prev => ({ ...prev, recipientName: e.target.value }))}
+                    placeholder="Ej: Roberto Silva"
+                    className="w-full text-xs border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 uppercase mb-1">
+                    Empresa / Cuenta
+                  </label>
+                  <input
+                    type="text"
+                    value={emailForm.company}
+                    onChange={(e) => setEmailForm(prev => ({ ...prev, company: e.target.value }))}
+                    placeholder="Ej: Industrias Apex"
+                    className="w-full text-xs border border-gray-300 rounded-lg p-2 focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Asunto */}
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 uppercase mb-1">
+                  Asunto <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={emailForm.subject}
+                  onChange={(e) => setEmailForm(prev => ({ ...prev, subject: e.target.value }))}
+                  placeholder="Ej: Cotización formal NyTEX ERP"
+                  className="w-full text-xs border border-gray-300 rounded-lg p-2.5 font-bold focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
+                />
+              </div>
+
+              {/* Plantillas Rápidas de Correo */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-[10px] font-bold text-gray-400 uppercase mr-1">Plantillas:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const linkedDeal = deals.find(d => d.id === emailForm.dealId);
+                    setEmailForm(prev => ({
+                      ...prev,
+                      subject: linkedDeal ? `Cotización NyTEX: ${linkedDeal.title}` : 'Cotización Oficial — NyTEX',
+                      body: linkedDeal ? buildQuoteSummaryText(linkedDeal) : `Estimado/a ${prev.recipientName || 'cliente'},\n\nAdjuntamos nuestra propuesta comercial con precios y condiciones de entrega vigentes.\n\nQuedamos a sus órdenes.\nEquipo Comercial NyTEX`
+                    }));
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-[#006EAD] border border-blue-200 font-bold transition"
+                >
+                  📄 Cotización / Resumen SKUs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEmailForm(prev => ({
+                    ...prev,
+                    subject: `Seguimiento Comercial — ${prev.company || 'NyTEX'}`,
+                    body: `Estimado/a ${prev.recipientName || 'cliente'},\n\nEsperamos que se encuentre muy bien. Le escribimos para dar seguimiento a nuestra conversación anterior y confirmar si requiere algún ajuste en la propuesta.\n\nSaludos cordiales,\nEquipo Comercial NyTEX`
+                  }))}
+                  className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-gray-700 border border-gray-200 font-semibold transition"
+                >
+                  🤝 Seguimiento
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEmailForm(prev => ({
+                    ...prev,
+                    subject: `Atención a su solicitud — NyTEX`,
+                    body: `Estimado/a ${prev.recipientName || 'cliente'},\n\nHemos recibido su solicitud y nuestro equipo ya se encuentra atendiéndola. En breve le confirmaremos la resolución definitiva.\n\nAtentamente,\nAtención al Cliente NyTEX`
+                  }))}
+                  className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-gray-700 border border-gray-200 font-semibold transition"
+                >
+                  ✅ Confirmación / Soporte
+                </button>
+              </div>
+
+              {/* Cuerpo del Mensaje */}
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 uppercase mb-1">
+                  Mensaje <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  rows={6}
+                  value={emailForm.body}
+                  onChange={(e) => setEmailForm(prev => ({ ...prev, body: e.target.value }))}
+                  placeholder="Redacte aquí el contenido del correo para el cliente..."
+                  className="w-full text-xs border border-gray-300 rounded-xl p-3 leading-relaxed focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
+                />
+              </div>
+
+              {/* Adjunto opcional */}
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <input
+                  type="file"
+                  ref={emailFileInputRef}
+                  onChange={handleEmailFileSelected}
+                  className="hidden"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.txt,.csv"
+                />
+                {emailAttachment ? (
+                  <div className="flex items-center space-x-2 text-xs text-[#0A2540]">
+                    <i className="fas fa-paperclip text-[#006EAD]"></i>
+                    <span className="font-bold">{emailAttachment.name}</span>
+                    <span className="text-[10px] text-gray-500">({emailAttachment.size})</span>
+                    <button
+                      type="button"
+                      onClick={() => setEmailAttachment(null)}
+                      className="text-red-500 hover:text-red-700 font-bold ml-1"
+                    >
+                      ✕ Quitar
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-gray-500">
+                    Opcional: adjunta cotización PDF, catálogo o imagen (máx. 8 MB; soportado en envío por servidor).
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => emailFileInputRef.current?.click()}
+                  className="px-3 py-1.5 bg-white hover:bg-gray-100 border border-gray-300 rounded-lg text-xs font-bold text-gray-700 transition flex items-center space-x-1.5"
+                >
+                  <i className="fas fa-paperclip text-[#006EAD]"></i>
+                  <span>{emailAttachment ? 'Cambiar Adjunto' : 'Adjuntar Archivo'}</span>
+                </button>
+              </div>
+
+              {/* Error de envío si existe */}
+              {emailSendError && (
+                <div className="bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs flex items-start space-x-2">
+                  <i className="fas fa-exclamation-triangle text-red-600 mt-0.5"></i>
+                  <span>{emailSendError}</span>
+                </div>
+              )}
+
+              {/* Botones de Acción */}
+              <div className="pt-3 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsEmailModalOpen(false)}
+                  className="px-4 py-2 border border-gray-300 rounded-lg text-xs font-bold text-gray-600 hover:bg-gray-100 transition w-full sm:w-auto"
+                >
+                  Cancelar
+                </button>
+
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                  {/* Opción 1: Abrir en cliente local (mailto:) + Registrar en CRM */}
+                  <button
+                    type="button"
+                    disabled={isSendingEmail}
+                    onClick={() => handleSubmitEmailModal('mailto')}
+                    className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1.5 w-full sm:w-auto disabled:opacity-50"
+                    title="Abre Gmail/Outlook/Apple Mail prellenado y deja constancia automática en NyTEX CRM"
+                  >
+                    <i className="fas fa-external-link-alt text-[11px]"></i>
+                    <span>Abrir en mi Correo (mailto:) + Registrar</span>
+                  </button>
+
+                  {/* Opción 2: Envío Real vía Servidor Backend (Resend / SendGrid / SMTP) */}
+                  <button
+                    type="button"
+                    disabled={isSendingEmail}
+                    onClick={() => handleSubmitEmailModal('auto')}
+                    className="px-4 py-2 bg-[#006EAD] hover:bg-[#005587] text-white rounded-lg text-xs font-black transition shadow-md flex items-center justify-center space-x-1.5 w-full sm:w-auto disabled:opacity-50"
+                    title="Envía el correo directamente desde el servidor de NyTEX usando Resend, SendGrid o SMTP"
+                  >
+                    <i className={`fas ${isSendingEmail ? 'fa-spinner fa-spin' : 'fa-paper-plane'} text-xs`}></i>
+                    <span>{isSendingEmail ? 'Enviando...' : 'Enviar Correo Real'}</span>
                   </button>
                 </div>
               </div>
@@ -6396,12 +7236,23 @@ const CrmDashboardView = () => {
                   </p>
                 </div>
               </div>
-              <button 
-                onClick={() => setIsDetailOpen(false)}
-                className="text-gray-300 hover:text-white text-xl font-bold p-1 leading-none transition"
-              >
-                ✕
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenEmailModal({ deal: selectedDeal })}
+                  className="bg-blue-500 hover:bg-blue-600 text-white text-xs font-black px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5 shadow-xs"
+                  title="Enviar correo electrónico a este cliente y registrar en bitácora"
+                >
+                  <i className="fas fa-envelope text-xs"></i>
+                  <span>Enviar Correo</span>
+                </button>
+                <button 
+                  onClick={() => setIsDetailOpen(false)}
+                  className="text-gray-300 hover:text-white text-xl font-bold p-1 leading-none transition"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             {/* Barra Superior de Resumen y Control de Etapa */}
@@ -6597,6 +7448,27 @@ const CrmDashboardView = () => {
                           );
                         })}
                       </div>
+                      {activityForm.contactType === 'Correo' && (
+                        <div className="mt-2.5 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-900">
+                          <span className="flex items-center space-x-1.5">
+                            <i className="fas fa-paper-plane text-[#006EAD]"></i>
+                            <span>
+                              ¿Deseas <strong>enviar el correo realmente</strong> a <strong>{selectedDeal.email || 'este cliente'}</strong> y registrarlo automáticamente?
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEmailModal({
+                              deal: selectedDeal,
+                              presetBody: activityForm.notes.trim()
+                            })}
+                            className="px-3 py-1 bg-[#006EAD] hover:bg-[#005587] text-white rounded-md font-bold text-[11px] transition flex items-center space-x-1 shadow-2xs"
+                          >
+                            <i className="fas fa-envelope text-[10px]"></i>
+                            <span>Redactar y Enviar Correo ➔</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Paso 3: Redactar Minuta de Acuerdos */}
@@ -7071,6 +7943,15 @@ const CrmDashboardView = () => {
                       
                       {/* Acciones Masivas y Puente con Módulo 2 Ventas */}
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEmailModal({ deal: selectedDeal, includeQuote: true })}
+                          className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center space-x-1"
+                          title="Enviar el resumen completo de esta cotización por correo electrónico al cliente"
+                        >
+                          <i className="fas fa-envelope text-[10px]"></i>
+                          <span>Enviar Cotización por Correo</span>
+                        </button>
                         {selectedDeal.salesOrderCode ? (
                           <div className="flex items-center space-x-2">
                             <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center">
@@ -7404,7 +8285,17 @@ const CrmDashboardView = () => {
                     </div>
                     <div>
                       <span className="text-gray-400 font-bold uppercase text-[10px] block">Correo Electrónico</span>
-                      <p className="font-medium text-gray-700 mt-0.5">{selectedDeal.email || 'No registrado'}</p>
+                      <div className="flex items-center space-x-2 mt-0.5">
+                        <p className="font-medium text-gray-700">{selectedDeal.email || 'No registrado'}</p>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEmailModal({ deal: selectedDeal })}
+                          className="text-[10px] bg-blue-50 hover:bg-blue-100 text-[#006EAD] border border-blue-200 font-bold px-2 py-0.5 rounded-md transition flex items-center space-x-1"
+                        >
+                          <i className="fas fa-paper-plane text-[9px]"></i>
+                          <span>Enviar correo</span>
+                        </button>
+                      </div>
                     </div>
                     <div>
                       <span className="text-gray-400 font-bold uppercase text-[10px] block">Teléfono / WhatsApp</span>
