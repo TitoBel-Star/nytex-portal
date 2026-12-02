@@ -982,13 +982,17 @@ function stripQuotedEmailReply(rawText) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
-    // Detener en separadores comunes de historial citado (Gmail / Outlook / Apple Mail en ES/EN)
+    const nextTrimmed = (lines[i + 1] || '').trim();
+    const combinedTwoLines = `${trimmed} ${nextTrimmed}`.trim();
+    // Detener en separadores comunes de historial citado (Gmail / Outlook / Apple Mail en ES/EN, 1 o 2 líneas)
     if (
       /^el\s.+escribi[oó]:?$/i.test(trimmed) ||
+      /^el\s.+escribi[oó]:?$/i.test(combinedTwoLines) ||
       /^on\s.+wrote:?$/i.test(trimmed) ||
+      /^on\s.+wrote:?$/i.test(combinedTwoLines) ||
       /^-{2,}\s*(mensaje original|original message|forwarded message)/i.test(trimmed) ||
-      /^de:\s.+/i.test(trimmed) && i > 0 && cleanLines.length > 0 ||
-      /^from:\s.+/i.test(trimmed) && i > 0 && cleanLines.length > 0 ||
+      (/^de:\s.+/i.test(trimmed) && i > 0 && cleanLines.length > 0) ||
+      (/^from:\s.+/i.test(trimmed) && i > 0 && cleanLines.length > 0) ||
       trimmed === '--'
     ) {
       break;

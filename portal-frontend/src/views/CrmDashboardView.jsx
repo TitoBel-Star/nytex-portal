@@ -702,6 +702,7 @@ const calculateQuoteActiveValue = (quote, stage, fallbackValue) => {
 };
 
 const stages = ['Nuevo', 'Contactado', 'Calificado', 'Cotizado', 'Ganado'];
+const normalizeDealStage = (st) => (stages.includes(st) ? st : 'Nuevo');
 
 const CrmDashboardView = () => {
   const navigate = useNavigate();
@@ -713,7 +714,8 @@ const CrmDashboardView = () => {
         if (Array.isArray(parsed)) {
           return parsed.map(d => ({
             ...d,
-            value: calculateQuoteActiveValue(d.quote, d.stage, d.value)
+            stage: normalizeDealStage(d.stage),
+            value: calculateQuoteActiveValue(d.quote, normalizeDealStage(d.stage), d.value)
           }));
         }
       }
@@ -722,7 +724,8 @@ const CrmDashboardView = () => {
     }
     return initialDeals.map(d => ({
       ...d,
-      value: calculateQuoteActiveValue(d.quote, d.stage, d.value)
+      stage: normalizeDealStage(d.stage),
+      value: calculateQuoteActiveValue(d.quote, normalizeDealStage(d.stage), d.value)
     }));
   });
 
@@ -3408,7 +3411,7 @@ const CrmDashboardView = () => {
             {/* Pipeline Kanban Board */}
             <div className="flex space-x-4 min-w-[1200px] h-[calc(100%-190px)]">
               {stages.map(stage => {
-                const stageDeals = filteredDeals.filter(d => d.stage === stage);
+                const stageDeals = filteredDeals.filter(d => normalizeDealStage(d.stage) === stage);
                 
                 // Calculate total value of the stage
                 const stageValue = stageDeals.reduce((acc, deal) => {
@@ -3446,9 +3449,35 @@ const CrmDashboardView = () => {
                           className="bg-white p-3 rounded-lg shadow-sm border border-gray-200 hover:shadow-md hover:border-[#006EAD] transition-all cursor-pointer group"
                         >
                           <div className="flex justify-between items-start mb-2">
-                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${getPriorityColor(deal.priority)}`}>
-                              {deal.priority}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${getPriorityColor(deal.priority)}`}>
+                                {deal.priority}
+                              </span>
+                              {deal.channel === 'email' && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-[#006EAD] border border-blue-200 flex items-center space-x-1">
+                                  <i className="fas fa-envelope text-[9px]"></i>
+                                  <span>Correo</span>
+                                </span>
+                              )}
+                              {deal.channel === 'whatsapp' && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center space-x-1">
+                                  <i className="fab fa-whatsapp text-[10px]"></i>
+                                  <span>WhatsApp</span>
+                                </span>
+                              )}
+                              {deal.channel === 'instagram' && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-pink-50 text-pink-700 border border-pink-200 flex items-center space-x-1">
+                                  <i className="fab fa-instagram text-[10px]"></i>
+                                  <span>IG</span>
+                                </span>
+                              )}
+                              {deal.channel === 'web' && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 flex items-center space-x-1">
+                                  <i className="fas fa-globe text-[9px]"></i>
+                                  <span>Web</span>
+                                </span>
+                              )}
+                            </div>
                             <button
                               type="button"
                               onClick={(e) => handleDeleteDealDirect(e, deal.id, deal.title)}
@@ -3460,15 +3489,31 @@ const CrmDashboardView = () => {
                           </div>
                           
                           <h4 className="font-bold text-[#0A2540] text-sm leading-tight mb-1 group-hover:text-[#006EAD] transition-colors">{deal.title}</h4>
-                          <p className="text-xs text-gray-500 mb-3 flex items-center">
+                          <p className="text-xs text-gray-500 mb-1 flex items-center">
                             <i className="far fa-building mr-1.5 text-gray-400"></i>
-                            <span>{deal.company}</span>
+                            <span className="truncate">{deal.company}</span>
                             {deal.partnerCode && (
-                              <span className="ml-1.5 bg-blue-50 text-[#006EAD] text-[9px] font-bold px-1.5 py-0.2 rounded border border-blue-200">
+                              <span className="ml-1.5 bg-blue-50 text-[#006EAD] text-[9px] font-bold px-1.5 py-0.2 rounded border border-blue-200 shrink-0">
                                 {deal.partnerCode}
                               </span>
                             )}
                           </p>
+                          {deal.email && (
+                            <p className="text-[11px] text-gray-400 mb-2 truncate flex items-center">
+                              <i className="far fa-envelope mr-1.5 text-blue-400"></i>
+                              <span className="truncate">{deal.email}</span>
+                            </p>
+                          )}
+                          {deal.messages && deal.messages.length > 0 && (
+                            <div className="mb-2.5 bg-slate-50 border border-slate-200 rounded-md px-2 py-1.5 text-[11px] text-gray-600">
+                              <span className="font-bold text-[#0A2540]">
+                                {deal.messages[deal.messages.length - 1].sender === 'client' ? '📥 Cliente: ' : '📤 NyTEX: '}
+                              </span>
+                              <span className="line-clamp-2">
+                                {deal.messages[deal.messages.length - 1].text}
+                              </span>
+                            </div>
+                          )}
                           
                           <div className="flex justify-between items-center pt-2 border-t border-gray-50">
                             <span className="font-extrabold text-[#006EAD] text-sm">
@@ -3480,9 +3525,23 @@ const CrmDashboardView = () => {
                             </div>
                           </div>
 
-                          {/* Chips indicadores: Actividades, Cotización y Venta Perdida */}
-                          {((deal.activities && deal.activities.length > 0) || (deal.quote && deal.quote.items && deal.quote.items.length > 0)) && (
-                            <div className="flex flex-wrap gap-1 mt-2 pt-2 border-t border-gray-100">
+                          {/* Chips indicadores: Mensajes/Correos, Actividades, Cotización y Venta Perdida */}
+                          {((deal.messages && deal.messages.length > 0) || (deal.activities && deal.activities.length > 0) || (deal.quote && deal.quote.items && deal.quote.items.length > 0)) && (
+                            <div className="flex flex-wrap items-center gap-1 mt-2 pt-2 border-t border-gray-100">
+                              {deal.messages && deal.messages.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenChat(deal);
+                                  }}
+                                  className="text-[10px] font-bold text-white bg-[#006EAD] hover:bg-[#005587] px-2 py-0.5 rounded flex items-center space-x-1 transition shadow-2xs"
+                                  title="Abrir conversación completa de correos / chat"
+                                >
+                                  <i className={`${deal.channel === 'email' ? 'fas fa-envelope' : 'fas fa-comments'} text-[9px]`}></i>
+                                  <span>Ver {deal.channel === 'email' ? 'Correos' : 'Chat'} ({deal.messages.length})</span>
+                                </button>
+                              )}
                               {deal.activities && deal.activities.length > 0 && (
                                 <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 flex items-center">
                                   <i className="fas fa-history mr-1 text-[9px]"></i>{deal.activities.length} act.
@@ -6204,7 +6263,7 @@ const CrmDashboardView = () => {
                         email: 'mrivas@confecciones-sa.com',
                         channel: 'whatsapp',
                         requestType: 'cotizacion',
-                        stage: 'Prospecto',
+                        stage: 'Nuevo',
                         value: '$4,200',
                         date: 'Hoy',
                         createdDate: new Date().toISOString().split('T')[0],
@@ -6408,7 +6467,7 @@ const CrmDashboardView = () => {
                         email: '',
                         channel: 'whatsapp',
                         requestType: 'consulta',
-                        stage: 'Prospecto',
+                        stage: 'Nuevo',
                         value: '$0',
                         date: 'Hoy',
                         createdDate: new Date().toISOString().split('T')[0],
@@ -7526,6 +7585,15 @@ const CrmDashboardView = () => {
               <div className="flex items-center space-x-2">
                 <button
                   type="button"
+                  onClick={() => handleOpenChat(selectedDeal)}
+                  className="bg-white/15 hover:bg-white/25 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5"
+                  title="Abrir ventana de conversación completa de correos / chat"
+                >
+                  <i className="fas fa-comments text-xs"></i>
+                  <span>Ver Chat ({selectedDeal.messages?.length || 0})</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleOpenEmailModal({ deal: selectedDeal })}
                   className="bg-blue-500 hover:bg-blue-600 text-white text-xs font-black px-3 py-1.5 rounded-lg transition flex items-center space-x-1.5 shadow-xs"
                   title="Enviar correo electrónico a este cliente y registrar en bitácora"
@@ -7656,6 +7724,24 @@ const CrmDashboardView = () => {
                     {quoteSummary.lostCount}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDetailTab('mensajes')}
+                className={`py-3 px-4 border-b-2 flex items-center space-x-2 transition ${
+                  detailTab === 'mensajes'
+                    ? 'border-[#006EAD] text-[#006EAD] bg-blue-50/50'
+                    : 'border-transparent text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                <i className="fas fa-envelope-open-text"></i>
+                <span>Correos & Chat</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  detailTab === 'mensajes' ? 'bg-[#006EAD] text-white' : 'bg-blue-100 text-[#006EAD]'
+                }`}>
+                  {selectedDeal.messages?.length || 0}
+                </span>
               </button>
 
               <button
@@ -8549,6 +8635,80 @@ const CrmDashboardView = () => {
                     )}
                   </div>
 
+                </div>
+              )}
+
+              {/* ======================================================== */}
+              {/* PESTAÑA: CORREOS & CHAT OMNICANAL DE LA OPORTUNIDAD      */}
+              {/* ======================================================== */}
+              {detailTab === 'mensajes' && (
+                <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                    <div>
+                      <h4 className="font-bold text-gray-800 text-xs uppercase tracking-wider flex items-center space-x-2">
+                        <i className="fas fa-envelope-open-text text-[#006EAD]"></i>
+                        <span>Historial de Correos y Mensajes ({selectedDeal.messages?.length || 0})</span>
+                      </h4>
+                      <p className="text-[11px] text-gray-500 mt-0.5">
+                        Cliente: <strong>{selectedDeal.contact || selectedDeal.company}</strong> {selectedDeal.email ? `(${selectedDeal.email})` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        type="button"
+                        disabled={isSyncingImap}
+                        onClick={() => handleSyncImapEmails({ silent: false })}
+                        className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-[#006EAD] border border-blue-200 rounded-lg text-xs font-bold transition flex items-center space-x-1.5 disabled:opacity-50"
+                      >
+                        <i className={`fas fa-sync-alt text-[11px] ${isSyncingImap ? 'fa-spin' : ''}`}></i>
+                        <span>{isSyncingImap ? 'Sincronizando...' : 'Sincronizar IMAP'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEmailModal({ deal: selectedDeal })}
+                        className="px-3 py-1.5 bg-[#006EAD] hover:bg-[#005587] text-white rounded-lg text-xs font-bold transition flex items-center space-x-1.5"
+                      >
+                        <i className="fas fa-paper-plane text-[11px]"></i>
+                        <span>Responder por Correo</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {(!selectedDeal.messages || selectedDeal.messages.length === 0) ? (
+                    <div className="text-center py-8 text-gray-400 text-xs">
+                      <i className="fas fa-inbox text-3xl mb-2 block text-gray-300"></i>
+                      Aún no hay correos ni mensajes registrados en esta oportunidad.
+                    </div>
+                  ) : (
+                    <div className="space-y-3 max-h-[380px] overflow-y-auto p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      {selectedDeal.messages.map((msg, idx) => {
+                        const isAgent = msg.sender === 'agent';
+                        return (
+                          <div key={msg.id || idx} className={`flex ${isAgent ? 'justify-end' : 'justify-start'}`}>
+                            <div className={`max-w-[82%] rounded-xl p-3 text-xs shadow-2xs space-y-1 ${
+                              isAgent ? 'bg-[#006EAD] text-white' : 'bg-white text-gray-800 border border-gray-200'
+                            }`}>
+                              <div className="flex items-center justify-between text-[10px] opacity-80 space-x-3">
+                                <span className="font-bold">
+                                  {isAgent ? `📤 ${selectedDeal.assignedTo || 'NyTEX'}` : `📥 ${selectedDeal.contact || 'Cliente'}`}
+                                </span>
+                                <span>{msg.timestamp || ''}</span>
+                              </div>
+                              {(msg.subject || msg.deliveryProvider) && (
+                                <div className={`text-[10px] px-2 py-0.5 rounded flex flex-wrap items-center justify-between gap-1 ${
+                                  isAgent ? 'bg-black/20 text-blue-100' : 'bg-blue-50 text-blue-900 border border-blue-100'
+                                }`}>
+                                  {msg.subject && <span className="font-bold">📧 {msg.subject}</span>}
+                                  {msg.deliveryProvider && <span className="text-[9px] font-black uppercase">✓ {msg.deliveryProvider}</span>}
+                                </div>
+                              )}
+                              <p className="whitespace-pre-wrap leading-relaxed">{msg.text}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
