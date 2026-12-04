@@ -925,6 +925,7 @@ const CrmDashboardView = () => {
   const [isSimulatorOpen, setIsSimulatorOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isNewWhatsAppModalOpen, setIsNewWhatsAppModalOpen] = useState(false);
+  const [newWaDealId, setNewWaDealId] = useState(null);
   const [newWaTargetPhone, setNewWaTargetPhone] = useState('+503 7831-7101');
   const [newWaClientName, setNewWaClientName] = useState('Mi Teléfono Personal (Prueba)');
   const [newWaMessage, setNewWaMessage] = useState('Hola, este es un mensaje de prueba enviado desde NyTEX CRM.');
@@ -1738,6 +1739,87 @@ const CrmDashboardView = () => {
     });
     const total = activeItems.reduce((sum, it) => sum + ((Number(it.unitPrice) || 0) * (Number(it.quantity) || 1)), 0);
     return `Estimado/a ${deal.contact || deal.company || 'cliente'},\n\nCompartimos el detalle de su cotización "${deal.title}":\n\n${lines.join('\n')}\n\n• Total Estimado: $${total.toLocaleString()} USD\n• Condición de Pago: ${deal.quote?.paymentTerms || 'Contado'}\n• Modalidad de Entrega: ${deal.quote?.deliveryMode || 'Entrega en Sucursal'}${deal.quote?.deliveryAddress ? ` (${deal.quote.deliveryAddress})` : ''}\n\nPor favor confírmenos si desea aprobar esta cotización para proceder con la emisión del pedido.\n\nSaludos cordiales,\n${deal.assignedTo || 'Equipo Comercial NyTEX'}`;
+  };
+
+  const handleOpenWhatsAppModal = (deal = null) => {
+    if (deal) {
+      setNewWaDealId(deal.id);
+      setNewWaClientName(deal.contact || deal.company || 'Cliente');
+      setNewWaTargetPhone(deal.phone ? deal.phone : '+503 ');
+      setNewWaMessage(buildQuoteSummaryText(deal));
+    } else {
+      setNewWaDealId(null);
+    }
+    setIsNewWhatsAppModalOpen(true);
+  };
+
+  const registerWhatsAppInDeal = ({ dealId, phone, clientName, messageText }) => {
+    const cleanPhone = String(phone || '').trim();
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const nowFull = new Date().toLocaleString('es-SV', { dateStyle: 'short', timeStyle: 'short' });
+    const nowDateStr = new Date().toISOString().split('T')[0];
+
+    const waMsg = {
+      id: Date.now() + 1,
+      sender: 'agent',
+      channel: 'whatsapp',
+      text: messageText,
+      timestamp: nowTime
+    };
+
+    const waActivity = {
+      id: Date.now() + 2,
+      contactType: 'Llamada',
+      notes: `💬 Mensaje de WhatsApp enviado a ${cleanPhone || clientName}:\n${String(messageText || '').slice(0, 260)}`,
+      nextTask: 'Dar seguimiento a respuesta por WhatsApp',
+      nextTaskDate: nowDateStr,
+      registeredAt: nowFull,
+      registeredBy: 'Asesor NyTEX CRM'
+    };
+
+    if (dealId) {
+      setDeals(prev => prev.map(d => {
+        if (d.id !== dealId) return d;
+        const updated = {
+          ...d,
+          phone: cleanPhone || d.phone || '',
+          channel: d.channel || 'whatsapp',
+          messages: [...(d.messages || []), waMsg],
+          activities: [waActivity, ...(d.activities || [])]
+        };
+        if (selectedDeal && selectedDeal.id === dealId) setSelectedDeal(updated);
+        if (activeChatDeal && activeChatDeal.id === dealId) setActiveChatDeal(updated);
+        return updated;
+      }));
+      return;
+    }
+
+    const newDeal = {
+      id: Date.now(),
+      title: `Conversación WhatsApp con ${clientName || cleanPhone}`,
+      company: clientName || cleanPhone,
+      contact: clientName || cleanPhone,
+      phone: cleanPhone,
+      email: '',
+      channel: 'whatsapp',
+      requestType: 'consulta',
+      stage: 'Nuevo',
+      value: '$0',
+      date: 'Hoy',
+      createdDate: nowDateStr,
+      branch: 'Sucursal Central (San Salvador)',
+      priority: 'Media',
+      assignedTo: 'Carlos Méndez',
+      resolutionStatus: 'pendiente',
+      resolutionNotes: '',
+      resolvedAt: null,
+      resolvedBy: null,
+      slaMinutes: 15,
+      messages: [waMsg],
+      activities: [waActivity],
+      quote: { paymentTerms: 'Contado', deliveryMode: 'Entrega en Sucursal', deliveryAddress: '', items: [] }
+    };
+    setDeals(prev => [newDeal, ...prev]);
   };
 
   const handleOpenEmailModal = ({ deal = null, presetBody = '', includeQuote = false, attachment = null } = {}) => {
@@ -2555,8 +2637,16 @@ const CrmDashboardView = () => {
       contact: formData.contact.trim(),
       email: formData.email.trim(),
       phone: formData.phone.trim(),
+      channel: formData.phone.trim() ? 'whatsapp' : (formData.email.trim() ? 'email' : 'direct'),
+      requestType: 'cotizacion',
+      resolutionStatus: 'pendiente',
+      resolutionNotes: '',
+      resolvedAt: null,
+      resolvedBy: null,
+      slaMinutes: 30,
       assignedTo: formData.assignedTo,
       notes: formData.notes.trim(),
+      messages: [],
       activities: [],
       quote: {
         paymentTerms: newDealQuote.paymentTerms,
@@ -3600,9 +3690,15 @@ const CrmDashboardView = () => {
                             )}
                           </p>
                           {deal.email && (
-                            <p className="text-[11px] text-gray-400 mb-2 truncate flex items-center">
+                            <p className="text-[11px] text-gray-400 mb-1 truncate flex items-center">
                               <i className="far fa-envelope mr-1.5 text-blue-400"></i>
                               <span className="truncate">{deal.email}</span>
+                            </p>
+                          )}
+                          {deal.phone && (
+                            <p className="text-[11px] text-emerald-700 mb-2 truncate flex items-center font-medium">
+                              <i className="fab fa-whatsapp mr-1.5 text-emerald-500"></i>
+                              <span className="truncate">{deal.phone}</span>
                             </p>
                           )}
                           {deal.messages && deal.messages.length > 0 && (
@@ -3626,9 +3722,23 @@ const CrmDashboardView = () => {
                             </div>
                           </div>
 
-                          {/* Chips indicadores: Mensajes/Correos, Actividades, Cotización y Venta Perdida */}
-                          {((deal.messages && deal.messages.length > 0) || (deal.activities && deal.activities.length > 0) || (deal.quote && deal.quote.items && deal.quote.items.length > 0)) && (
+                          {/* Chips indicadores: Mensajes/Correos, WhatsApp, Actividades, Cotización y Venta Perdida */}
+                          {((deal.phone && deal.phone.trim()) || (deal.messages && deal.messages.length > 0) || (deal.activities && deal.activities.length > 0) || (deal.quote && deal.quote.items && deal.quote.items.length > 0)) && (
                             <div className="flex flex-wrap items-center gap-1 mt-2 pt-2 border-t border-gray-100">
+                              {deal.phone && deal.phone.trim() && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenWhatsAppModal(deal);
+                                  }}
+                                  className="text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 rounded flex items-center space-x-1 transition shadow-2xs"
+                                  title={`Enviar WhatsApp a ${deal.phone}`}
+                                >
+                                  <i className="fab fa-whatsapp text-[10px]"></i>
+                                  <span>Enviar WhatsApp</span>
+                                </button>
+                              )}
                               {deal.messages && deal.messages.length > 0 && (
                                 <button
                                   type="button"
@@ -3785,7 +3895,7 @@ const CrmDashboardView = () => {
                     {/* Botón Enviar WhatsApp Directo */}
                     <button
                       type="button"
-                      onClick={() => setIsNewWhatsAppModalOpen(true)}
+                      onClick={() => handleOpenWhatsAppModal(null)}
                       className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition shadow-xs flex items-center space-x-1.5"
                     >
                       <i className="fab fa-whatsapp text-sm"></i>
@@ -6540,69 +6650,45 @@ const CrmDashboardView = () => {
 
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
                   {/* Opción 1: Abrir WhatsApp Web con el mensaje pre-cargado */}
-                  <a
-                    href={`https://web.whatsapp.com/send?phone=${formatWaPhone(newWaTargetPhone)}&text=${encodeURIComponent(newWaMessage)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
                     onClick={() => {
+                      const fullPhone = formatWaPhone(newWaTargetPhone);
+                      if (!fullPhone || fullPhone.length < 8) {
+                        showToast('⚠️ Ingresa un número de WhatsApp válido (mínimo 8 dígitos, ej. +503 7XXX-XXXX).');
+                        return;
+                      }
+                      const waUrl = `https://web.whatsapp.com/send?phone=${fullPhone}&text=${encodeURIComponent(newWaMessage)}`;
+                      window.open(waUrl, '_blank', 'noopener,noreferrer');
+                      if (newWaDealId) {
+                        registerWhatsAppInDeal({
+                          dealId: newWaDealId,
+                          phone: newWaTargetPhone,
+                          clientName: newWaClientName,
+                          messageText: newWaMessage
+                        });
+                      }
                       setIsNewWhatsAppModalOpen(false);
-                      showToast(`💬 Abriendo chat de WhatsApp para ${newWaTargetPhone}...`);
+                      showToast(`💬 Abriendo WhatsApp Web para ${newWaTargetPhone}...`);
                     }}
                     className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-black transition shadow-md flex items-center justify-center space-x-1.5 w-full sm:w-auto"
                   >
                     <i className="fab fa-whatsapp text-sm"></i>
                     <span>Abrir y Enviar en WhatsApp</span>
-                  </a>
+                  </button>
 
                   {/* Opción 2: Registrar en el CRM */}
                   <button
                     type="button"
                     onClick={() => {
-                      const cleanPhone = newWaTargetPhone.trim();
-                      const newDeal = {
-                        id: Date.now(),
-                        title: `Conversación WhatsApp con ${newWaClientName}`,
-                        company: newWaClientName,
-                        contact: newWaClientName,
-                        phone: cleanPhone,
-                        email: '',
-                        channel: 'whatsapp',
-                        requestType: 'consulta',
-                        stage: 'Nuevo',
-                        value: '$0',
-                        date: 'Hoy',
-                        createdDate: new Date().toISOString().split('T')[0],
-                        branch: 'Sucursal Central (San Salvador)',
-                        priority: 'Media',
-                        assignedTo: 'Carlos Méndez',
-                        resolutionStatus: 'pendiente',
-                        resolutionNotes: '',
-                        resolvedAt: null,
-                        resolvedBy: null,
-                        slaMinutes: 15,
-                        messages: [
-                          {
-                            id: Date.now() + 1,
-                            sender: 'agent',
-                            channel: 'whatsapp',
-                            text: newWaMessage,
-                            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                          }
-                        ],
-                        activities: [
-                          {
-                            id: 1,
-                            type: 'Mensaje Saliente WhatsApp',
-                            title: `Mensaje enviado al ${cleanPhone}`,
-                            date: 'Hoy',
-                            author: 'Carlos Méndez',
-                            note: newWaMessage
-                          }
-                        ]
-                      };
-                      setDeals(prev => [newDeal, ...prev]);
+                      registerWhatsAppInDeal({
+                        dealId: newWaDealId,
+                        phone: newWaTargetPhone,
+                        clientName: newWaClientName,
+                        messageText: newWaMessage
+                      });
                       setIsNewWhatsAppModalOpen(false);
-                      showToast(`✅ Conversación registrada en la Bandeja Omnicanal para seguimiento.`);
+                      showToast(`✅ Conversación de WhatsApp registrada en el CRM para seguimiento.`);
                     }}
                     className="px-3.5 py-2 bg-[#0A2540] hover:bg-[#006EAD] text-white rounded-lg text-xs font-bold transition flex items-center justify-center space-x-1 w-full sm:w-auto"
                   >
@@ -7234,6 +7320,20 @@ const CrmDashboardView = () => {
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#006EAD] text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1 flex items-center gap-1">
+                    <i className="fab fa-whatsapp text-emerald-600"></i>
+                    <span>Teléfono / WhatsApp</span>
+                  </label>
+                  <input
+                    type="tel"
+                    placeholder="+503 7XXX-XXXX"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-mono"
                   />
                 </div>
 
@@ -8766,6 +8866,14 @@ const CrmDashboardView = () => {
                       </button>
                       <button
                         type="button"
+                        onClick={() => handleOpenWhatsAppModal(selectedDeal)}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center space-x-1.5"
+                      >
+                        <i className="fab fa-whatsapp text-xs"></i>
+                        <span>Enviar WhatsApp</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleOpenEmailModal({ deal: selectedDeal })}
                         className="px-3 py-1.5 bg-[#006EAD] hover:bg-[#005587] text-white rounded-lg text-xs font-bold transition flex items-center space-x-1.5"
                       >
@@ -8847,7 +8955,28 @@ const CrmDashboardView = () => {
                     </div>
                     <div>
                       <span className="text-gray-400 font-bold uppercase text-[10px] block">Teléfono / WhatsApp</span>
-                      <p className="font-medium text-gray-700 mt-0.5">{selectedDeal.phone || 'No registrado'}</p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <input
+                          type="tel"
+                          placeholder="+503 7XXX-XXXX"
+                          value={selectedDeal.phone || ''}
+                          onChange={(e) => {
+                            const updatedPhone = e.target.value;
+                            const updatedDeal = { ...selectedDeal, phone: updatedPhone };
+                            setSelectedDeal(updatedDeal);
+                            setDeals(prev => prev.map(d => d.id === updatedDeal.id ? updatedDeal : d));
+                          }}
+                          className="px-2.5 py-1 border border-gray-300 rounded-md text-xs font-mono text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-40"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleOpenWhatsAppModal(selectedDeal)}
+                          className="text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-md transition flex items-center space-x-1 shadow-2xs"
+                        >
+                          <i className="fab fa-whatsapp text-xs"></i>
+                          <span>Enviar WhatsApp</span>
+                        </button>
+                      </div>
                     </div>
                     <div>
                       <span className="text-gray-400 font-bold uppercase text-[10px] block">Prioridad</span>
