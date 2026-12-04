@@ -2060,7 +2060,7 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
           const updatedDeals = boardDeals.map(d => {
             if (d && d.salesOrderCode === orderCode) {
               changed = true;
-              return { ...d, isInvoiced: true, invoiceCode };
+              return { ...d, stage: 'Facturado', isInvoiced: true, invoiceCode };
             }
             return d;
           });

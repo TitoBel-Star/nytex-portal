@@ -691,7 +691,7 @@ const calculateQuoteActiveValue = (quote, stage, fallbackValue) => {
     }
   });
 
-  if (stage === 'Ganado') {
+  if (stage === 'Ganado' || stage === 'Facturado') {
     const val = totalComprado > 0 ? totalComprado : totalCotizado;
     return `$${val.toLocaleString()}`;
   }
@@ -701,12 +701,16 @@ const calculateQuoteActiveValue = (quote, stage, fallbackValue) => {
   return `$${active.toLocaleString()}`;
 };
 
-const stages = ['Nuevo', 'Contactado', 'Calificado', 'Cotizado', 'Ganado'];
+const stages = ['Nuevo', 'Contactado', 'Calificado', 'Cotizado', 'Ganado', 'Facturado'];
+const isClosedWonStage = (st) => st === 'Ganado' || st === 'Facturado';
 const normalizeDealStage = (st) => (stages.includes(st) ? st : 'Nuevo');
 const normalizeDealsList = (list) => {
   if (!Array.isArray(list)) return [];
   return list.map(d => {
-    const st = normalizeDealStage(d.stage);
+    let st = normalizeDealStage(d.stage);
+    if ((d.isInvoiced || d.invoiceCode) && st === 'Ganado') {
+      st = 'Facturado';
+    }
     return {
       ...d,
       stage: st,
@@ -1317,17 +1321,29 @@ const CrmDashboardView = () => {
         });
         setSalesOrdersByCode(nextMap);
 
-        // Persistir isInvoiced/invoiceCode directamente en cada deal para que sobreviva a recargas y reinicios
+        // Persistir isInvoiced/invoiceCode y mover automáticamente a la columna "Facturado"
         setDeals(prev => {
           let changed = false;
           const updated = prev.map(d => {
-            if (!d || !d.salesOrderCode) return d;
-            const ord = nextMap[d.salesOrderCode];
-            if (!ord) return d;
-            const ordInvoiced = Boolean(ord.isInvoiced || ord.invoiceCode || /facturad/i.test(ord.status || ''));
-            if (ordInvoiced && (!d.isInvoiced || (ord.invoiceCode && d.invoiceCode !== ord.invoiceCode))) {
+            if (!d) return d;
+            const ord = d.salesOrderCode ? nextMap[d.salesOrderCode] : null;
+            const ordInvoiced = Boolean(
+              d.isInvoiced ||
+              d.invoiceCode ||
+              (ord && (ord.isInvoiced || ord.invoiceCode || /facturad/i.test(ord.status || '')))
+            );
+            if (!ordInvoiced) return d;
+
+            const nextInvoiceCode = ord?.invoiceCode || d.invoiceCode || null;
+            const needsMove = d.stage === 'Ganado';
+            if (!d.isInvoiced || nextInvoiceCode !== (d.invoiceCode || null) || needsMove) {
               changed = true;
-              return { ...d, isInvoiced: true, invoiceCode: ord.invoiceCode || d.invoiceCode || null };
+              return {
+                ...d,
+                stage: needsMove ? 'Facturado' : d.stage,
+                isInvoiced: true,
+                invoiceCode: nextInvoiceCode
+              };
             }
             return d;
           });
@@ -1461,8 +1477,8 @@ const CrmDashboardView = () => {
   // Cálculos dinámicos de KPIs
   const kpis = useMemo(() => {
     const parseVal = (v) => parseInt(String(v).replace(/[^0-9]/g, '') || 0, 10);
-    const openDeals = deals.filter(d => d.stage !== 'Ganado');
-    const wonDeals = deals.filter(d => d.stage === 'Ganado');
+    const openDeals = deals.filter(d => !isClosedWonStage(d.stage));
+    const wonDeals = deals.filter(d => isClosedWonStage(d.stage));
 
     const totalOpenVal = openDeals.reduce((sum, d) => {
       const v = calculateQuoteActiveValue(d.quote, d.stage, d.value);
@@ -1785,7 +1801,7 @@ const CrmDashboardView = () => {
       sellerMap[sName].lostAmount += dealLost;
       sellerMap[sName].openAmount += dealPending;
 
-      if (deal.stage === 'Ganado' || hasBought) {
+      if (isClosedWonStage(deal.stage) || hasBought) {
         totalWonQuotations += 1;
         branchMap[bName].wonCount += 1;
         sellerMap[sName].wonCount += 1;
@@ -3057,7 +3073,9 @@ const CrmDashboardView = () => {
     setDeals(prev => prev.map(d => d.id === selectedDeal.id ? updated : d));
     setSelectedDeal(updated);
     
-    if (targetStage === 'Ganado') {
+    if (targetStage === 'Facturado') {
+      showToast(`🧾 "${selectedDeal.title}" se movió a FACTURADO.`);
+    } else if (targetStage === 'Ganado') {
       showToast(`🎉 ¡Felicitaciones! "${selectedDeal.title}" se movió a GANADO.`);
     } else {
       showToast(`Etapa de "${selectedDeal.title}" actualizada a ${targetStage}.`);
@@ -3952,9 +3970,10 @@ const CrmDashboardView = () => {
             </div>
 
             {/* Pipeline Kanban Board */}
-            <div className="flex space-x-4 min-w-[1200px] h-[calc(100%-190px)]">
+            <div className="flex space-x-3.5 min-w-[1380px] h-[calc(100%-190px)]">
               {stages.map(stage => {
                 const stageDeals = filteredDeals.filter(d => normalizeDealStage(d.stage) === stage);
+                const isFacturadoCol = stage === 'Facturado';
                 
                 // Calculate total value of the stage
                 const stageValue = stageDeals.reduce((acc, deal) => {
@@ -3963,12 +3982,28 @@ const CrmDashboardView = () => {
                 }, 0);
 
                 return (
-                  <div key={stage} className="flex-1 bg-gray-100/50 rounded-xl border border-gray-200 flex flex-col overflow-hidden">
+                  <div
+                    key={stage}
+                    className={`flex-1 rounded-xl border flex flex-col overflow-hidden ${
+                      isFacturadoCol
+                        ? 'bg-emerald-50/40 border-emerald-200'
+                        : 'bg-gray-100/50 border-gray-200'
+                    }`}
+                  >
                     
                     {/* Stage Header */}
-                    <div className="p-3 border-b border-gray-200 bg-gray-100 flex justify-between items-center shrink-0">
+                    <div
+                      className={`p-3 border-b flex justify-between items-center shrink-0 ${
+                        isFacturadoCol
+                          ? 'border-emerald-200 bg-emerald-100/80'
+                          : 'border-gray-200 bg-gray-100'
+                      }`}
+                    >
                       <div className="flex items-center space-x-1.5">
-                        <h3 className="font-bold text-gray-700 text-sm">{stage} ({stageDeals.length})</h3>
+                        <h3 className={`font-bold text-sm flex items-center gap-1 ${isFacturadoCol ? 'text-emerald-800' : 'text-gray-700'}`}>
+                          {isFacturadoCol && <i className="fas fa-file-invoice-dollar text-emerald-600 text-xs"></i>}
+                          <span>{stage} ({stageDeals.length})</span>
+                        </h3>
                         {stageDeals.length > 0 && (
                           <button
                             type="button"
@@ -3980,7 +4015,7 @@ const CrmDashboardView = () => {
                           </button>
                         )}
                       </div>
-                      <span className="text-xs font-semibold text-gray-500">${stageValue.toLocaleString()}</span>
+                      <span className={`text-xs font-semibold ${isFacturadoCol ? 'text-emerald-700' : 'text-gray-500'}`}>${stageValue.toLocaleString()}</span>
                     </div>
                     
                     {/* Deals List */}
@@ -8280,7 +8315,7 @@ const CrmDashboardView = () => {
                 <span className="text-[11px] font-bold text-gray-600 uppercase tracking-wider shrink-0">
                   Avanzar Etapa:
                 </span>
-                <div className="grid grid-cols-5 gap-1.5 flex-1">
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 flex-1">
                   {stages.map(st => (
                     <button
                       key={st}
@@ -8288,7 +8323,7 @@ const CrmDashboardView = () => {
                       onClick={() => handleMoveStage(st)}
                       className={`px-2 py-1.5 rounded-lg text-xs font-bold transition text-center border ${
                         selectedDeal.stage === st 
-                          ? 'bg-[#006EAD] text-white border-[#006EAD] shadow-xs' 
+                          ? (st === 'Facturado' ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs' : 'bg-[#006EAD] text-white border-[#006EAD] shadow-xs')
                           : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                       }`}
                     >
