@@ -1278,17 +1278,19 @@ const CrmDashboardView = () => {
 
   const getDealInvoiceInfo = (deal) => {
     if (!deal || !deal.salesOrderCode) {
-      return { isInvoiced: false, invoiceCode: null, orderStatus: null };
+      return { isInvoiced: false, invoiceCode: null, orderStatus: null, existsInVentas: false };
     }
     const order = salesOrdersByCode[deal.salesOrderCode];
-    if (!order) {
-      return { isInvoiced: false, invoiceCode: null, orderStatus: null };
-    }
-    const isInvoiced = Boolean(order.isInvoiced || order.invoiceCode || /facturad/i.test(order.status || ''));
+    const isInvoiced = Boolean(
+      deal.isInvoiced ||
+      deal.invoiceCode ||
+      (order && (order.isInvoiced || order.invoiceCode || /facturad/i.test(order.status || '')))
+    );
     return {
       isInvoiced,
-      invoiceCode: order.invoiceCode || null,
-      orderStatus: order.status || null
+      invoiceCode: order?.invoiceCode || deal.invoiceCode || null,
+      orderStatus: order?.status || null,
+      existsInVentas: Boolean(order)
     };
   };
 
@@ -1314,6 +1316,23 @@ const CrmDashboardView = () => {
           }
         });
         setSalesOrdersByCode(nextMap);
+
+        // Persistir isInvoiced/invoiceCode directamente en cada deal para que sobreviva a recargas y reinicios
+        setDeals(prev => {
+          let changed = false;
+          const updated = prev.map(d => {
+            if (!d || !d.salesOrderCode) return d;
+            const ord = nextMap[d.salesOrderCode];
+            if (!ord) return d;
+            const ordInvoiced = Boolean(ord.isInvoiced || ord.invoiceCode || /facturad/i.test(ord.status || ''));
+            if (ordInvoiced && (!d.isInvoiced || (ord.invoiceCode && d.invoiceCode !== ord.invoiceCode))) {
+              changed = true;
+              return { ...d, isInvoiced: true, invoiceCode: ord.invoiceCode || d.invoiceCode || null };
+            }
+            return d;
+          });
+          return changed ? updated : prev;
+        });
       } catch (e) {}
     };
 
@@ -8954,6 +8973,18 @@ const CrmDashboardView = () => {
                                 <i className="fas fa-file-invoice-dollar text-[10px]"></i>
                                 <span>{invInfo.isInvoiced ? 'Ver Factura en Módulo 2 ➔' : 'Ir a Facturar en Módulo 2 ➔'}</span>
                               </button>
+                              {!invInfo.isInvoiced && !invInfo.existsInVentas && Object.keys(salesOrdersByCode).length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleTransferToVentas()}
+                                  disabled={isTransferringOrder}
+                                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center space-x-1 disabled:opacity-50"
+                                  title="El pedido anterior ya no está en el servidor de Ventas; regenerarlo ahora en Módulo 2"
+                                >
+                                  <i className="fas fa-sync-alt text-[10px]"></i>
+                                  <span>{isTransferringOrder ? 'Reenviando...' : 'Reenviar a Módulo 2'}</span>
+                                </button>
+                              )}
                             </div>
                           );
                         })() : (

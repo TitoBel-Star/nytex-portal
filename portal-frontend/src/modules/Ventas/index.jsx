@@ -386,6 +386,16 @@ export default function Ventas() {
       if (res.ok) {
         setActionMessage(result.message);
         setTimeout(() => setActionMessage(''), 6000);
+        try {
+          const channel = new BroadcastChannel('nytex_sales_sync');
+          channel.postMessage({
+            type: 'ORDER_INVOICED',
+            orderCode,
+            invoiceCode: result.invoiceCode || result.order?.invoiceCode || null,
+            time: Date.now()
+          });
+          channel.close();
+        } catch (e) {}
         fetchData();
       } else {
         alert(result.error || 'Error al facturar orden');

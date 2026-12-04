@@ -2050,6 +2050,33 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
     order.invoiceCode = invoiceCode;
     await order.save();
 
+    // Sincronizar automáticamente el estado "Facturada" en la tarjeta correspondiente del Tablero CRM
+    try {
+      const boardRow = await CrmBoardState.findOne({ where: { boardKey: 'default' } });
+      if (boardRow && boardRow.dealsJson) {
+        const boardDeals = JSON.parse(boardRow.dealsJson);
+        if (Array.isArray(boardDeals)) {
+          let changed = false;
+          const updatedDeals = boardDeals.map(d => {
+            if (d && d.salesOrderCode === orderCode) {
+              changed = true;
+              return { ...d, isInvoiced: true, invoiceCode };
+            }
+            return d;
+          });
+          if (changed) {
+            await boardRow.update({
+              dealsJson: JSON.stringify(updatedDeals),
+              version: boardRow.version + 1,
+              updatedAtIso: new Date().toISOString()
+            });
+          }
+        }
+      }
+    } catch (syncErr) {
+      console.error('[CRM Invoice Sync Warning]:', syncErr.message);
+    }
+
     const today = new Date();
     const dueDate = new Date();
     dueDate.setDate(today.getDate() + 30);
