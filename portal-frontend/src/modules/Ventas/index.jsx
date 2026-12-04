@@ -405,6 +405,37 @@ export default function Ventas() {
     }
   };
 
+  // Limpiar todas las ventas, facturas (CxC) y despachos
+  const handleClearAllOrders = async () => {
+    if (!window.confirm(`¿Está seguro de eliminar permanentemente TODAS las órdenes de venta (${orders.length}) y todas las facturaciones en CxC?\n\nEl módulo de Ventas y Facturación quedará completamente limpio en $0.`)) {
+      return;
+    }
+    try {
+      const res = await fetch('/api/ventas/orders/clear-all', {
+        method: 'POST'
+      });
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success) {
+        setOrders([]);
+        setSelectedOrder(null);
+        setPrintOrder(null);
+        setActionMessage(result.message || '🧹 Todas las ventas y facturaciones fueron eliminadas.');
+        setTimeout(() => setActionMessage(''), 6000);
+        try {
+          const channel = new BroadcastChannel('nytex_sales_sync');
+          channel.postMessage({ type: 'ORDERS_CLEARED', time: Date.now() });
+          channel.close();
+        } catch (e) {}
+        fetchData();
+      } else {
+        alert(result.error || 'Error al limpiar ventas y facturaciones');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error de conexión al intentar limpiar las ventas.');
+    }
+  };
+
   // Cancelar / Anular Orden (Liberación de inventario y cancelación de WMS)
   const handleCancelOrder = async (orderCode) => {
     if (!window.confirm(`¿Está seguro de que desea ANULAR la orden ${orderCode}?\n\nEsta acción cambiará el estado a 'Cancelada' y anulará automáticamente la tarea en WMS.`)) {
@@ -486,6 +517,15 @@ export default function Ventas() {
             >
               <i className={`fas fa-sync-alt ${loading ? 'animate-spin' : ''}`}></i>
               <span>Actualizar</span>
+            </button>
+            <button
+              onClick={handleClearAllOrders}
+              disabled={orders.length === 0}
+              className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-1.5 rounded-md text-xs font-bold shadow-xs transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Eliminar todas las órdenes de venta y facturas registradas para empezar en cero"
+            >
+              <i className="fas fa-trash-alt"></i>
+              <span>Limpiar Ventas y Facturas</span>
             </button>
             <button 
               onClick={() => navigate('/app/circuito-comercial')}

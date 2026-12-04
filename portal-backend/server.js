@@ -1851,6 +1851,60 @@ app.get('/api/ventas/orders', async (req, res) => {
   }
 });
 
+// Limpiar todas las órdenes de venta, facturas (CxC), tareas WMS y despachos asociados
+const handleClearAllVentas = async (req, res) => {
+  try {
+    const [deletedOrders, deletedInvoices, deletedWmsTasks, deletedShipments] = await Promise.all([
+      SaleOrder.destroy({ where: {} }),
+      AccountReceivable.destroy({ where: {} }),
+      WmsTask.destroy({ where: {} }),
+      Shipment.destroy({ where: {} })
+    ]);
+
+    try {
+      await JournalEntry.destroy({
+        where: {
+          [Op.or]: [
+            { originReference: { [Op.like]: 'FAC-%' } },
+            { originReference: { [Op.like]: 'SO-%' } },
+            { originReference: { [Op.like]: 'PED-%' } }
+          ]
+        }
+      });
+    } catch (e) {}
+
+    try {
+      await BusinessPartner.update({ balance: 0 }, { where: { type: 'Cliente' } });
+    } catch (e) {}
+
+    try {
+      await AuditLog.create({
+        timestamp: new Date().toISOString(),
+        action: 'VENTAS_CLEAR_ALL',
+        module: 'Ventas',
+        user: 'admin@consultores-nyt.com',
+        details: `Limpieza total de Ventas y Facturación: ${deletedOrders} órdenes, ${deletedInvoices} facturas CxC, ${deletedWmsTasks} tareas WMS y ${deletedShipments} despachos eliminados.`,
+        severity: 'WARNING'
+      });
+    } catch (e) {}
+
+    res.json({
+      success: true,
+      deletedOrders,
+      deletedInvoices,
+      deletedWmsTasks,
+      deletedShipments,
+      message: `🧹 Limpieza completada: se eliminaron ${deletedOrders} órdenes de venta y ${deletedInvoices} facturas en CxC. El módulo quedó en cero.`
+    });
+  } catch (error) {
+    console.error('[Ventas Clear All Error]:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+app.post('/api/ventas/orders/clear-all', handleClearAllVentas);
+app.delete('/api/ventas/orders/clear-all', handleClearAllVentas);
+
 app.post('/api/ventas/orders', async (req, res) => {
   try {
     const { 
