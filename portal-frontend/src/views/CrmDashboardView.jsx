@@ -738,13 +738,79 @@ const CrmDashboardView = () => {
     }
   }, [deals]);
 
+  const DISMISSED_EMAILS_STORAGE_KEY = 'nytex_crm_dismissed_rfc_ids';
+
+  const readDismissedRfcIds = () => {
+    try {
+      const raw = localStorage.getItem(DISMISSED_EMAILS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed.map(id => String(id || '').trim()).filter(Boolean) : []);
+    } catch (e) {
+      return new Set();
+    }
+  };
+
+  const saveDismissedRfcIds = (idSet) => {
+    try {
+      localStorage.setItem(DISMISSED_EMAILS_STORAGE_KEY, JSON.stringify(Array.from(idSet)));
+    } catch (e) {
+      console.error('Error guardando correos descartados en localStorage:', e);
+    }
+  };
+
+  const persistDismissedDealsEmails = (removedDeals = [], { dismissAll = false } = {}) => {
+    const rfcIds = [];
+    const dealIds = [];
+    (Array.isArray(removedDeals) ? removedDeals : []).forEach(d => {
+      if (!d) return;
+      if (d.id !== undefined && d.id !== null) dealIds.push(String(d.id));
+      (d.messages || []).forEach(m => {
+        if (m && m.inboundRfcId) {
+          const clean = String(m.inboundRfcId).trim();
+          if (clean) rfcIds.push(clean);
+        }
+      });
+    });
+
+    if (rfcIds.length > 0) {
+      const dismissedSet = readDismissedRfcIds();
+      rfcIds.forEach(id => dismissedSet.add(id));
+      saveDismissedRfcIds(dismissedSet);
+    }
+
+    if (rfcIds.length > 0 || dealIds.length > 0 || dismissAll) {
+      fetch('/api/crm/email/dismiss', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rfcIds, dealIds, dismissAll })
+      })
+        .then(res => res.json())
+        .then(data => {
+          if (data && data.success && Array.isArray(data.dismissedRfcIds) && data.dismissedRfcIds.length > 0) {
+            const dismissedSet = readDismissedRfcIds();
+            data.dismissedRfcIds.forEach(id => {
+              const clean = String(id || '').trim();
+              if (clean) dismissedSet.add(clean);
+            });
+            saveDismissedRfcIds(dismissedSet);
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
   // Vaciar completamente el tablero Kanban (todas las oportunidades)
   const handleClearAllBoardDeals = () => {
     if (deals.length === 0) return;
     if (window.confirm(`¿Está seguro de eliminar permanentemente TODAS las ${deals.length} oportunidades del tablero Kanban? El tablero quedará completamente en blanco.`)) {
+      persistDismissedDealsEmails(deals, { dismissAll: true });
       setDeals([]);
       if (selectedDeal) {
         setIsDetailOpen(false);
+        setSelectedDeal(null);
+      }
+      if (activeChatDeal) {
+        setActiveChatDeal(null);
       }
       showToast('🗑️ Tablero Kanban vaciado por completo. Estado guardado permanentemente.');
     }
@@ -2016,6 +2082,13 @@ const CrmDashboardView = () => {
   const mergeInboundEmailsIntoDeals = (inboundEmails = []) => {
     if (!Array.isArray(inboundEmails) || inboundEmails.length === 0) return 0;
 
+    const dismissedSet = readDismissedRfcIds();
+    const eligibleEmails = inboundEmails.filter(em => {
+      const rfcId = String(em.rfcMessageId || `imap-id-${em.id}`).trim();
+      return !dismissedSet.has(rfcId);
+    });
+    if (eligibleEmails.length === 0) return 0;
+
     let addedCount = 0;
     const latestChatUpdates = new Map();
     const latestDetailUpdates = new Map();
@@ -2024,7 +2097,7 @@ const CrmDashboardView = () => {
       const existingRfcIds = new Set();
       prevDeals.forEach(d => {
         (d.messages || []).forEach(m => {
-          if (m.inboundRfcId) existingRfcIds.add(m.inboundRfcId);
+          if (m.inboundRfcId) existingRfcIds.add(String(m.inboundRfcId).trim());
         });
       });
 
@@ -2035,9 +2108,9 @@ const CrmDashboardView = () => {
       }));
       const newDealsToPrepend = [];
 
-      inboundEmails.forEach(em => {
-        const rfcId = em.rfcMessageId || `imap-id-${em.id}`;
-        if (existingRfcIds.has(rfcId)) return;
+      eligibleEmails.forEach(em => {
+        const rfcId = String(em.rfcMessageId || `imap-id-${em.id}`).trim();
+        if (dismissedSet.has(rfcId) || existingRfcIds.has(rfcId)) return;
         existingRfcIds.add(rfcId);
 
         const fromLower = String(em.fromEmail || '').trim().toLowerCase();
@@ -2224,7 +2297,19 @@ const CrmDashboardView = () => {
       } catch (e) {}
     };
 
-    pullInbound();
+    const syncDismissedThenPull = async () => {
+      const localDismissed = Array.from(readDismissedRfcIds());
+      if (localDismissed.length > 0) {
+        await fetch('/api/crm/email/dismiss', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rfcIds: localDismissed })
+        }).catch(() => {});
+      }
+      await pullInbound();
+    };
+
+    syncDismissedThenPull();
     const timer = setInterval(pullInbound, 45000);
     return () => clearInterval(timer);
   }, [emailServerStatus.imap?.configured]);
@@ -2541,8 +2626,13 @@ const CrmDashboardView = () => {
   const handleDeleteDeal = () => {
     if (!selectedDeal) return;
     if (window.confirm(`¿Está seguro de descartar la oportunidad "${selectedDeal.title}"?`)) {
+      persistDismissedDealsEmails([selectedDeal]);
       setDeals(prev => prev.filter(d => d.id !== selectedDeal.id));
+      if (activeChatDeal && activeChatDeal.id === selectedDeal.id) {
+        setActiveChatDeal(null);
+      }
       setIsDetailOpen(false);
+      setSelectedDeal(null);
       showToast(`Oportunidad descartada del pipeline.`);
     }
   };
@@ -2551,9 +2641,15 @@ const CrmDashboardView = () => {
   const handleDeleteDealDirect = (e, dealId, dealTitle) => {
     e.stopPropagation();
     if (window.confirm(`¿Está seguro de eliminar el contacto / oportunidad "${dealTitle}" del tablero?`)) {
+      const targetDeal = deals.find(d => d.id === dealId);
+      persistDismissedDealsEmails(targetDeal ? [targetDeal] : [{ id: dealId }]);
       setDeals(prev => prev.filter(d => d.id !== dealId));
       if (selectedDeal && selectedDeal.id === dealId) {
         setIsDetailOpen(false);
+        setSelectedDeal(null);
+      }
+      if (activeChatDeal && activeChatDeal.id === dealId) {
+        setActiveChatDeal(null);
       }
       showToast(`🗑️ Contacto "${dealTitle}" eliminado del tablero Kanban.`);
     }
@@ -2564,9 +2660,14 @@ const CrmDashboardView = () => {
     const dealsInStage = deals.filter(d => d.stage === stageName);
     if (dealsInStage.length === 0) return;
     if (window.confirm(`¿Está seguro de eliminar TODOS los ${dealsInStage.length} contactos / oportunidades en la etapa "${stageName}"?`)) {
+      persistDismissedDealsEmails(dealsInStage);
       setDeals(prev => prev.filter(d => d.stage !== stageName));
       if (selectedDeal && selectedDeal.stage === stageName) {
         setIsDetailOpen(false);
+        setSelectedDeal(null);
+      }
+      if (activeChatDeal && activeChatDeal.stage === stageName) {
+        setActiveChatDeal(null);
       }
       showToast(`🗑️ Se eliminaron las ${dealsInStage.length} oportunidades de la etapa "${stageName}".`);
     }

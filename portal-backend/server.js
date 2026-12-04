@@ -550,7 +550,15 @@ const CrmInboundEmail = sequelize.define('CrmInboundEmail', {
   attachmentName: { type: DataTypes.STRING, allowNull: true },
   matchedDealId: { type: DataTypes.STRING, allowNull: true },
   isReply: { type: DataTypes.BOOLEAN, defaultValue: false },
-  source: { type: DataTypes.STRING, defaultValue: 'imap' }
+  source: { type: DataTypes.STRING, defaultValue: 'imap' },
+  isDismissed: { type: DataTypes.BOOLEAN, defaultValue: false },
+  dismissedAt: { type: DataTypes.STRING, allowNull: true }
+});
+
+// [1] NyTEX CRM: Registro persistente de correos descartados/eliminados por el usuario
+const CrmDismissedEmail = sequelize.define('CrmDismissedEmail', {
+  rfcMessageId: { type: DataTypes.STRING, unique: true, allowNull: false },
+  dismissedAt: { type: DataTypes.STRING, allowNull: false }
 });
 
 // ==========================================
@@ -1103,9 +1111,12 @@ async function syncImapInbox({ knownEmails = [], knownSubjects = [] } = {}) {
         const parsed = await simpleParser(msg.source);
         const rfcId = (parsed.messageId || `imap-${cfg.mailbox}-${uid}`).trim();
 
-        // Evitar duplicados
-        const exists = await CrmInboundEmail.findOne({ where: { rfcMessageId: rfcId } });
-        if (exists) continue;
+        // Evitar duplicados o reimportar correos ya eliminados/descartados
+        const [exists, dismissed] = await Promise.all([
+          CrmInboundEmail.findOne({ where: { rfcMessageId: rfcId } }),
+          CrmDismissedEmail.findOne({ where: { rfcMessageId: rfcId } })
+        ]);
+        if (exists || dismissed) continue;
 
         const fromAddrObj = parsed.from?.value?.[0] || {};
         const fromEmail = String(fromAddrObj.address || '').trim().toLowerCase();
@@ -1236,7 +1247,9 @@ app.get('/api/crm/email/status', async (req, res) => {
     const imapCfg = getImapConfig();
     const [totalLogged, inboundCount] = await Promise.all([
       CrmEmailLog.count(),
-      CrmInboundEmail.count()
+      CrmInboundEmail.count({
+        where: { [Op.or]: [{ isDismissed: false }, { isDismissed: null }] }
+      })
     ]);
     res.json({
       success: true,
@@ -1267,7 +1280,9 @@ app.get('/api/crm/email/status', async (req, res) => {
 app.get('/api/crm/email/inbound', async (req, res) => {
   try {
     const { since, limit = 60 } = req.query;
-    const where = {};
+    const where = {
+      [Op.or]: [{ isDismissed: false }, { isDismissed: null }]
+    };
     if (since) {
       where.receivedAt = { [Op.gte]: String(since) };
     }
@@ -1292,6 +1307,7 @@ app.post('/api/crm/email/sync', async (req, res) => {
     const { knownEmails = [], knownSubjects = [] } = req.body || {};
     const result = await syncImapInbox({ knownEmails, knownSubjects });
     const allInbound = await CrmInboundEmail.findAll({
+      where: { [Op.or]: [{ isDismissed: false }, { isDismissed: null }] },
       order: [['receivedAt', 'ASC'], ['id', 'ASC']],
       limit: 100
     });
@@ -1299,6 +1315,65 @@ app.post('/api/crm/email/sync', async (req, res) => {
       ...result,
       inboundEmails: allInbound,
       lastSyncAt: imapSyncState.lastSyncAt
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+app.post('/api/crm/email/dismiss', async (req, res) => {
+  try {
+    const { rfcIds = [], dealIds = [], dismissAll = false } = req.body || {};
+    const nowIso = new Date().toISOString();
+    const dismissedRfcSet = new Set(
+      (Array.isArray(rfcIds) ? rfcIds : [])
+        .map(id => String(id || '').trim())
+        .filter(Boolean)
+    );
+    const cleanDealIds = (Array.isArray(dealIds) ? dealIds : [])
+      .map(id => String(id || '').trim())
+      .filter(Boolean);
+
+    if (dismissAll) {
+      const allRows = await CrmInboundEmail.findAll({ attributes: ['rfcMessageId'] });
+      allRows.forEach(r => {
+        if (r.rfcMessageId) dismissedRfcSet.add(String(r.rfcMessageId).trim());
+      });
+      await CrmInboundEmail.update(
+        { isDismissed: true, dismissedAt: nowIso },
+        { where: {} }
+      );
+    } else {
+      if (cleanDealIds.length > 0) {
+        const matchedByDeal = await CrmInboundEmail.findAll({
+          where: { matchedDealId: { [Op.in]: cleanDealIds } },
+          attributes: ['rfcMessageId']
+        });
+        matchedByDeal.forEach(r => {
+          if (r.rfcMessageId) dismissedRfcSet.add(String(r.rfcMessageId).trim());
+        });
+      }
+      const idsToMark = Array.from(dismissedRfcSet);
+      if (idsToMark.length > 0) {
+        await CrmInboundEmail.update(
+          { isDismissed: true, dismissedAt: nowIso },
+          { where: { rfcMessageId: { [Op.in]: idsToMark } } }
+        );
+      }
+    }
+
+    const finalRfcIds = Array.from(dismissedRfcSet);
+    for (const rfcId of finalRfcIds) {
+      await CrmDismissedEmail.findOrCreate({
+        where: { rfcMessageId: rfcId },
+        defaults: { rfcMessageId: rfcId, dismissedAt: nowIso }
+      });
+    }
+
+    res.json({
+      success: true,
+      dismissedCount: finalRfcIds.length,
+      dismissedRfcIds: finalRfcIds
     });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
@@ -6245,6 +6320,10 @@ async function startServer() {
       if (!cols.includes('retentionType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionType VARCHAR(255) DEFAULT 'Ninguna'");
       if (!cols.includes('retentionAmount')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionAmount FLOAT DEFAULT 0");
       if (!cols.includes('creditDays')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN creditDays INTEGER DEFAULT 30");
+
+      const crmInCols = (await sequelize.query("PRAGMA table_info(CrmInboundEmails)"))[0].map(c => c.name);
+      if (!crmInCols.includes('isDismissed')) await sequelize.query("ALTER TABLE CrmInboundEmails ADD COLUMN isDismissed TINYINT(1) DEFAULT 0");
+      if (!crmInCols.includes('dismissedAt')) await sequelize.query("ALTER TABLE CrmInboundEmails ADD COLUMN dismissedAt VARCHAR(255)");
     } catch (e) {
       console.log('Error en migración inicial de columnas SQLite:', e.message);
     }
