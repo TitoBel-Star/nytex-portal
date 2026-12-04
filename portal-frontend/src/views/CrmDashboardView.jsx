@@ -961,6 +961,7 @@ const CrmDashboardView = () => {
   });
   const [isSyncingImap, setIsSyncingImap] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [isQuotePreviewOpen, setIsQuotePreviewOpen] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [showEmailSetupGuide, setShowEmailSetupGuide] = useState(false);
   const [emailSendError, setEmailSendError] = useState('');
@@ -3544,6 +3545,194 @@ const CrmDashboardView = () => {
     setSelectedDeal(updatedDeal);
     setDeals(prev => prev.map(d => d.id === updatedDeal.id ? updatedDeal : d));
     showToast(`↩️ SKU restaurado a estado "Cotizado".`);
+  };
+
+  const escapeHtmlQuote = (str) =>
+    String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const getQuoteDocumentData = (deal) => {
+    const allItems = deal?.quote?.items || [];
+    const activeItems = allItems.filter(it => it.status !== 'perdido');
+    const itemsToShow = activeItems.length > 0 ? activeItems : allItems;
+    const subtotal = itemsToShow.reduce(
+      (sum, it) => sum + ((Number(it.unitPrice) || 0) * (Number(it.quantity) || 1)),
+      0
+    );
+    const iva = +(subtotal * 0.13).toFixed(2);
+    const total = +(subtotal + iva).toFixed(2);
+    const todayStr = new Date().toLocaleDateString('es-SV', { year: 'numeric', month: 'long', day: 'numeric' });
+    const validUntilDate = new Date();
+    validUntilDate.setDate(validUntilDate.getDate() + 15);
+    const validUntilStr = validUntilDate.toLocaleDateString('es-SV', { year: 'numeric', month: 'long', day: 'numeric' });
+    const quoteFolio = deal?.salesOrderCode || `COT-${String(deal?.id || '001').slice(-6)}`;
+    return {
+      itemsToShow,
+      subtotal,
+      iva,
+      total,
+      todayStr,
+      validUntilStr,
+      quoteFolio,
+      paymentTerms: deal?.quote?.paymentTerms || 'Contado',
+      deliveryMode: deal?.quote?.deliveryMode || 'Entrega en Sucursal',
+      deliveryAddress: deal?.quote?.deliveryAddress || 'Mostrador / Sucursal Central'
+    };
+  };
+
+  const handlePrintQuotePdf = (deal) => {
+    if (!deal) return;
+    const doc = getQuoteDocumentData(deal);
+    const invInfo = getDealInvoiceInfo(deal);
+    const rowsHtml = doc.itemsToShow.length > 0
+      ? doc.itemsToShow.map((it, idx) => {
+          const qty = Number(it.quantity) || 1;
+          const price = Number(it.unitPrice) || 0;
+          const sub = qty * price;
+          const statusLabel = it.status === 'comprado' ? 'Aprobado' : it.status === 'perdido' ? 'Descartado' : 'Cotizado';
+          return `
+            <tr>
+              <td style="text-align:center;color:#64748b;">${idx + 1}</td>
+              <td style="font-family:monospace;font-weight:700;color:#0A2540;">${escapeHtmlQuote(it.sku)}</td>
+              <td>
+                <div style="font-weight:600;color:#0f172a;">${escapeHtmlQuote(it.name)}</div>
+                ${it.category ? `<div style="font-size:10px;color:#64748b;">${escapeHtmlQuote(it.category)}</div>` : ''}
+              </td>
+              <td style="text-align:center;font-weight:600;">${qty.toLocaleString('en-US')}</td>
+              <td style="text-align:right;">$${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              <td style="text-align:right;font-weight:700;color:#0A2540;">$${sub.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              <td style="text-align:center;font-size:10px;font-weight:700;color:${it.status === 'comprado' ? '#047857' : '#92400e'};">${statusLabel}</td>
+            </tr>
+          `;
+        }).join('')
+      : `<tr><td colspan="7" style="text-align:center;padding:24px;color:#64748b;">No hay SKUs agregados en esta cotización.</td></tr>`;
+
+    const html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Cotización ${escapeHtmlQuote(doc.quoteFolio)} - ${escapeHtmlQuote(deal.company || 'Cliente')}</title>
+  <style>
+    @page { size: letter; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 0; padding: 0; font-size: 12px; background: #fff; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0A2540; padding-bottom: 14px; margin-bottom: 18px; }
+    .brand { font-size: 22px; font-weight: 900; color: #0A2540; letter-spacing: -0.5px; }
+    .brand span { color: #006EAD; }
+    .meta { text-align: right; }
+    .doc-title { font-size: 16px; font-weight: 900; color: #006EAD; letter-spacing: 0.5px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 800; margin-top: 6px; }
+    .badge-invoiced { background: #d1fae5; color: #065f46; border: 1px solid #6ee7b7; }
+    .badge-stage { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #f8fafc; }
+    .card-title { font-size: 10px; font-weight: 800; text-transform: uppercase; color: #475569; margin-bottom: 6px; letter-spacing: 0.5px; }
+    .row { margin-bottom: 3px; font-size: 11.5px; }
+    .row strong { color: #0A2540; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+    thead th { background: #0A2540; color: #fff; font-size: 10px; text-transform: uppercase; padding: 8px 9px; text-align: left; letter-spacing: 0.4px; }
+    tbody td { border-bottom: 1px solid #e2e8f0; padding: 8px 9px; font-size: 11.5px; vertical-align: top; }
+    tbody tr:nth-child(even) { background: #f8fafc; }
+    .totals-wrap { display: flex; justify-content: flex-end; margin-bottom: 24px; }
+    .totals { width: 290px; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
+    .t-row { display: flex; justify-content: space-between; padding: 7px 12px; border-bottom: 1px solid #e2e8f0; font-size: 12px; }
+    .t-total { display: flex; justify-content: space-between; padding: 10px 12px; background: #0A2540; color: #fff; font-size: 14px; font-weight: 900; }
+    .notes { font-size: 10.5px; color: #475569; border-top: 1px solid #cbd5e1; padding-top: 10px; margin-bottom: 32px; line-height: 1.5; }
+    .signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 28px; }
+    .sig { border-top: 1px solid #64748b; padding-top: 6px; text-align: center; font-size: 11px; color: #334155; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">NyTEX <span>ERP · CRM</span></div>
+      <div style="font-size:11px;color:#475569;margin-top:3px;">${escapeHtmlQuote(deal.branch || 'Sucursal Central (San Salvador)')}</div>
+      <div style="font-size:11px;color:#475569;">Asesor Comercial: <strong>${escapeHtmlQuote(deal.assignedTo || 'Equipo Comercial NyTEX')}</strong></div>
+    </div>
+    <div class="meta">
+      <div class="doc-title">COTIZACIÓN COMERCIAL</div>
+      <div style="font-size:12px;font-weight:700;margin-top:2px;">Folio: ${escapeHtmlQuote(doc.quoteFolio)}</div>
+      <div style="font-size:10.5px;color:#475569;">Fecha: ${escapeHtmlQuote(doc.todayStr)}</div>
+      <div style="font-size:10.5px;color:#475569;">Válida hasta: ${escapeHtmlQuote(doc.validUntilStr)}</div>
+      ${invInfo.isInvoiced
+        ? `<div class="badge badge-invoiced">✓ FACTURADA${invInfo.invoiceCode ? ' · ' + escapeHtmlQuote(invInfo.invoiceCode) : ''}</div>`
+        : `<div class="badge badge-stage">ETAPA: ${escapeHtmlQuote(deal.stage || 'Cotizado').toUpperCase()}</div>`}
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">Datos del Cliente</div>
+      <div class="row"><strong>Empresa / Cuenta:</strong> ${escapeHtmlQuote(deal.company || 'N/A')}</div>
+      <div class="row"><strong>Contacto:</strong> ${escapeHtmlQuote(deal.contact || 'N/A')}</div>
+      ${deal.partnerCode ? `<div class="row"><strong>Código Partner:</strong> ${escapeHtmlQuote(deal.partnerCode)}</div>` : ''}
+      ${deal.phone ? `<div class="row"><strong>Teléfono:</strong> ${escapeHtmlQuote(deal.phone)}</div>` : ''}
+      ${deal.email ? `<div class="row"><strong>Correo:</strong> ${escapeHtmlQuote(deal.email)}</div>` : ''}
+    </div>
+    <div class="card">
+      <div class="card-title">Condiciones Comerciales</div>
+      <div class="row"><strong>Referencia:</strong> ${escapeHtmlQuote(deal.title || 'Cotización Comercial')}</div>
+      <div class="row"><strong>Condición de Pago:</strong> ${escapeHtmlQuote(doc.paymentTerms)}</div>
+      <div class="row"><strong>Modalidad de Entrega:</strong> ${escapeHtmlQuote(doc.deliveryMode)}</div>
+      <div class="row"><strong>Dirección de Entrega:</strong> ${escapeHtmlQuote(doc.deliveryAddress)}</div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:32px;text-align:center;">#</th>
+        <th style="width:110px;">SKU</th>
+        <th>Descripción del Producto / Servicio</th>
+        <th style="width:70px;text-align:center;">Cant.</th>
+        <th style="width:105px;text-align:right;">P. Unitario</th>
+        <th style="width:115px;text-align:right;">Subtotal</th>
+        <th style="width:82px;text-align:center;">Estado</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+    </tbody>
+  </table>
+
+  <div class="totals-wrap">
+    <div class="totals">
+      <div class="t-row"><span>Subtotal (sin IVA)</span><strong>$${doc.subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+      <div class="t-row"><span>IVA (13%)</span><strong>$${doc.iva.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></div>
+      <div class="t-total"><span>TOTAL GENERAL (USD)</span><span>$${doc.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <strong>Condiciones Generales:</strong> Los precios están expresados en dólares estadounidenses (USD). Esta cotización tiene una vigencia de 15 días calendario a partir de su fecha de emisión y está sujeta a disponibilidad de inventario al momento de confirmar el pedido.
+  </div>
+
+  <div class="signatures">
+    <div class="sig">
+      <strong>${escapeHtmlQuote(deal.assignedTo || 'Asesor Comercial NyTEX')}</strong><br/>Elaborado por NyTEX
+    </div>
+    <div class="sig">
+      <strong>${escapeHtmlQuote(deal.contact || deal.company || 'Cliente')}</strong><br/>Aceptación y Firma del Cliente
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const printWin = window.open('', '_blank', 'width=920,height=780');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(html);
+      printWin.document.close();
+      printWin.focus();
+      setTimeout(() => {
+        try { printWin.print(); } catch (e) {}
+      }, 250);
+    } else {
+      window.print();
+    }
   };
 
   // Sincronizar monto estimado de la oportunidad con la cotización
@@ -8982,6 +9171,14 @@ const CrmDashboardView = () => {
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          onClick={() => setIsQuotePreviewOpen(true)}
+                          className="px-2.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center space-x-1"
+                          title="Abrir documento formal de solo la cotización (SKUs, subtotal, IVA y total) listo para imprimir o guardar como PDF"
+                        >
+                          <span>📄 Ver Cotización / PDF</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleOpenEmailModal({ deal: selectedDeal, includeQuote: true })}
                           className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center space-x-1"
                           title="Enviar el resumen completo de esta cotización por correo electrónico al cliente"
@@ -9613,6 +9810,226 @@ const CrmDashboardView = () => {
           </div>
         </div>
       )}
+
+      {/* ========================================================= */}
+      {/* MODAL: VISTA PREVIA DE COTIZACIÓN FORMAL / IMPRIMIR PDF    */}
+      {/* ========================================================= */}
+      {isQuotePreviewOpen && selectedDeal && (() => {
+        const doc = getQuoteDocumentData(selectedDeal);
+        const invInfo = getDealInvoiceInfo(selectedDeal);
+        return (
+          <div className="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4 backdrop-blur-xs animate-fadeIn">
+            <div className="bg-slate-100 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[94vh] flex flex-col overflow-hidden border border-slate-300 animate-scaleUp">
+
+              {/* Barra superior de acciones */}
+              <div className="px-5 py-3.5 bg-[#0A2540] text-white flex flex-wrap justify-between items-center gap-2 shrink-0">
+                <div className="flex items-center space-x-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center text-amber-300">
+                    <i className="fas fa-file-invoice-dollar"></i>
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black leading-tight">Documento Formal de Cotización</h3>
+                    <p className="text-[11px] text-blue-200">
+                      Folio {doc.quoteFolio} · {selectedDeal.company || 'Cliente'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handlePrintQuotePdf(selectedDeal)}
+                    className="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-xs font-black shadow-sm transition flex items-center space-x-1.5"
+                  >
+                    <i className="fas fa-print"></i>
+                    <span>Imprimir / Guardar PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsQuotePreviewOpen(false);
+                      handleOpenEmailModal({ deal: selectedDeal, includeQuote: true });
+                    }}
+                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition flex items-center space-x-1.5"
+                  >
+                    <i className="fas fa-envelope"></i>
+                    <span>Enviar por Correo</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsQuotePreviewOpen(false)}
+                    className="px-2.5 py-1.5 bg-white/15 hover:bg-white/25 text-white rounded-lg text-xs font-bold transition"
+                  >
+                    ✕ Cerrar
+                  </button>
+                </div>
+              </div>
+
+              {/* Hoja formal de cotización */}
+              <div className="p-5 sm:p-7 overflow-y-auto flex-1">
+                <div className="bg-white rounded-xl shadow-md border border-slate-200 p-6 sm:p-8 max-w-3xl mx-auto space-y-6">
+
+                  {/* Membrete */}
+                  <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-5 border-b-2 border-[#0A2540]">
+                    <div>
+                      <div className="text-2xl font-black tracking-tight text-[#0A2540]">
+                        NyTEX <span className="text-[#006EAD]">ERP · CRM</span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">{selectedDeal.branch || 'Sucursal Central (San Salvador)'}</p>
+                      <p className="text-xs text-slate-600">
+                        Asesor Comercial: <strong className="text-slate-800">{selectedDeal.assignedTo || 'Equipo Comercial NyTEX'}</strong>
+                      </p>
+                    </div>
+                    <div className="sm:text-right">
+                      <div className="text-sm font-black uppercase tracking-wider text-[#006EAD]">Cotización Comercial</div>
+                      <div className="text-xs font-bold text-slate-800 mt-0.5">Folio: {doc.quoteFolio}</div>
+                      <div className="text-[11px] text-slate-500">Emisión: {doc.todayStr}</div>
+                      <div className="text-[11px] text-slate-500">Válida hasta: {doc.validUntilStr}</div>
+                      <div className="mt-2">
+                        {invInfo.isInvoiced ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            ✓ FACTURADA{invInfo.invoiceCode ? ` · ${invInfo.invoiceCode}` : ''}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[10px] font-black bg-sky-100 text-sky-800 border border-sky-200 uppercase">
+                            Etapa: {selectedDeal.stage}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Datos del Cliente y Condiciones */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1 text-xs">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1.5">Datos del Cliente</div>
+                      <p><strong className="text-[#0A2540]">Empresa / Cuenta:</strong> {selectedDeal.company || 'N/A'}</p>
+                      <p><strong className="text-[#0A2540]">Contacto:</strong> {selectedDeal.contact || 'N/A'}</p>
+                      {selectedDeal.partnerCode && (
+                        <p><strong className="text-[#0A2540]">Código Partner:</strong> {selectedDeal.partnerCode}</p>
+                      )}
+                      {selectedDeal.phone && (
+                        <p><strong className="text-[#0A2540]">Teléfono:</strong> {selectedDeal.phone}</p>
+                      )}
+                      {selectedDeal.email && (
+                        <p><strong className="text-[#0A2540]">Correo:</strong> {selectedDeal.email}</p>
+                      )}
+                    </div>
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1 text-xs">
+                      <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1.5">Condiciones Comerciales</div>
+                      <p><strong className="text-[#0A2540]">Referencia:</strong> {selectedDeal.title || 'Cotización Comercial'}</p>
+                      <p><strong className="text-[#0A2540]">Condición de Pago:</strong> {doc.paymentTerms}</p>
+                      <p><strong className="text-[#0A2540]">Modalidad de Entrega:</strong> {doc.deliveryMode}</p>
+                      <p><strong className="text-[#0A2540]">Dirección de Entrega:</strong> {doc.deliveryAddress}</p>
+                    </div>
+                  </div>
+
+                  {/* Tabla Formal de SKUs */}
+                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-[#0A2540] text-white text-[10px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 text-center w-9">#</th>
+                          <th className="py-2.5 px-3">SKU</th>
+                          <th className="py-2.5 px-3">Descripción</th>
+                          <th className="py-2.5 px-3 text-center">Cant.</th>
+                          <th className="py-2.5 px-3 text-right">P. Unitario</th>
+                          <th className="py-2.5 px-3 text-right">Subtotal</th>
+                          <th className="py-2.5 px-3 text-center">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {doc.itemsToShow.length === 0 ? (
+                          <tr>
+                            <td colSpan="7" className="py-8 text-center text-slate-400">
+                              No hay SKUs agregados en esta cotización.
+                            </td>
+                          </tr>
+                        ) : (
+                          doc.itemsToShow.map((it, idx) => {
+                            const qty = Number(it.quantity) || 1;
+                            const price = Number(it.unitPrice) || 0;
+                            const sub = qty * price;
+                            return (
+                              <tr key={it.id || `${it.sku}-${idx}`} className={idx % 2 === 1 ? 'bg-slate-50/70' : 'bg-white'}>
+                                <td className="py-2.5 px-3 text-center text-slate-400 font-semibold">{idx + 1}</td>
+                                <td className="py-2.5 px-3 font-mono font-bold text-[#0A2540]">{it.sku}</td>
+                                <td className="py-2.5 px-3">
+                                  <div className="font-semibold text-slate-800">{it.name}</div>
+                                  {it.category && <div className="text-[10px] text-slate-500">{it.category}</div>}
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-semibold">{qty.toLocaleString('en-US')}</td>
+                                <td className="py-2.5 px-3 text-right">
+                                  ${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-bold text-[#0A2540]">
+                                  ${sub.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    it.status === 'comprado'
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : it.status === 'perdido'
+                                      ? 'bg-red-100 text-red-700'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}>
+                                    {it.status === 'comprado' ? 'Aprobado' : it.status === 'perdido' ? 'Descartado' : 'Cotizado'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Totales (Subtotal, IVA 13% y Total) */}
+                  <div className="flex justify-end">
+                    <div className="w-full sm:w-72 border border-slate-200 rounded-xl overflow-hidden text-xs">
+                      <div className="flex justify-between px-4 py-2 bg-slate-50 border-b border-slate-200">
+                        <span className="text-slate-600 font-medium">Subtotal (sin IVA)</span>
+                        <span className="font-bold text-slate-900">
+                          ${doc.subtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="flex justify-between px-4 py-2 bg-slate-50 border-b border-slate-200">
+                        <span className="text-slate-600 font-medium">IVA (13%)</span>
+                        <span className="font-bold text-slate-900">
+                          ${doc.iva.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div className="flex justify-between px-4 py-3 bg-[#0A2540] text-white text-sm font-black">
+                        <span>TOTAL GENERAL (USD)</span>
+                        <span>
+                          ${doc.total.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Condiciones Generales y Firmas */}
+                  <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-500 leading-relaxed">
+                    <strong className="text-slate-700">Condiciones Generales:</strong> Precios expresados en dólares estadounidenses (USD). Cotización válida por 15 días calendario a partir de la fecha de emisión, sujeta a disponibilidad de inventario al confirmar el pedido.
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-8 pt-6 text-center text-[11px] text-slate-600">
+                    <div className="border-t border-slate-400 pt-2">
+                      <strong className="text-slate-800 block">{selectedDeal.assignedTo || 'Asesor Comercial NyTEX'}</strong>
+                      Elaborado por NyTEX
+                    </div>
+                    <div className="border-t border-slate-400 pt-2">
+                      <strong className="text-slate-800 block">{selectedDeal.contact || selectedDeal.company || 'Cliente'}</strong>
+                      Aceptación y Firma del Cliente
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );
