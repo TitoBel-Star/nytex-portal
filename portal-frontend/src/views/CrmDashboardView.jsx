@@ -701,6 +701,26 @@ const calculateQuoteActiveValue = (quote, stage, fallbackValue) => {
   return `$${active.toLocaleString()}`;
 };
 
+const getLocalIsoDate = (daysAhead = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const formatShortSpanishDate = (isoOrText) => {
+  const raw = String(isoOrText || '').trim();
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return raw;
+  const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const monthIdx = parseInt(match[2], 10) - 1;
+  const dayNum = parseInt(match[3], 10);
+  if (monthIdx < 0 || monthIdx > 11 || isNaN(dayNum)) return raw;
+  return `${dayNum} ${months[monthIdx]}`;
+};
+
 const stages = ['Nuevo', 'Contactado', 'Calificado', 'Cotizado', 'Ganado', 'Facturado'];
 const isClosedWonStage = (st) => st === 'Ganado' || st === 'Facturado';
 const normalizeDealStage = (st) => (stages.includes(st) ? st : 'Nuevo');
@@ -851,8 +871,8 @@ const CrmDashboardView = () => {
     value: '',
     stage: 'Nuevo',
     priority: 'Alta',
-    date: '30 Nov',
-    createdDate: '2026-11-12',
+    date: getLocalIsoDate(7),
+    createdDate: getLocalIsoDate(0),
     branch: 'Sucursal Central (San Salvador)',
     contact: '',
     email: '',
@@ -2907,7 +2927,9 @@ const CrmDashboardView = () => {
       value: '',
       stage: 'Nuevo',
       priority: 'Alta',
-      date: '30 Nov',
+      date: getLocalIsoDate(7),
+      createdDate: getLocalIsoDate(0),
+      branch: 'Sucursal Central (San Salvador)',
       contact: '',
       email: '',
       phone: '',
@@ -2999,8 +3021,9 @@ const CrmDashboardView = () => {
       partnerCode: formData.partnerCode,
       value: formattedVal,
       stage: formData.stage,
-      date: formData.date.trim() || '30 Nov',
-      createdDate: formData.createdDate || new Date().toISOString().split('T')[0],
+      date: formatShortSpanishDate(formData.date) || formatShortSpanishDate(getLocalIsoDate(7)),
+      followUpDateIso: /^\d{4}-\d{2}-\d{2}$/.test(formData.date || '') ? formData.date : null,
+      createdDate: formData.createdDate || getLocalIsoDate(0),
       branch: formData.branch || 'Sucursal Central (San Salvador)',
       priority: formData.priority,
       contact: formData.contact.trim(),
@@ -7928,11 +7951,11 @@ const CrmDashboardView = () => {
                     Fecha de Cierre / Seguimiento
                   </label>
                   <input
-                    type="text"
-                    placeholder="Ej. 30 Nov"
-                    value={formData.date}
+                    type="date"
+                    value={/^\d{4}-\d{2}-\d{2}$/.test(formData.date || '') ? formData.date : getLocalIsoDate(7)}
                     onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#006EAD] text-sm"
+                    onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#006EAD] text-sm cursor-pointer bg-white"
                   />
                 </div>
               </div>
@@ -8015,9 +8038,10 @@ const CrmDashboardView = () => {
                   </label>
                   <input
                     type="date"
-                    value={formData.createdDate || '2026-11-12'}
+                    value={formData.createdDate || getLocalIsoDate(0)}
                     onChange={(e) => setFormData({ ...formData, createdDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#006EAD] text-sm"
+                    onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#006EAD] text-sm cursor-pointer bg-white"
                   />
                 </div>
               </div>
