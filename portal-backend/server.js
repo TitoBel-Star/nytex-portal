@@ -561,6 +561,14 @@ const CrmDismissedEmail = sequelize.define('CrmDismissedEmail', {
   dismissedAt: { type: DataTypes.STRING, allowNull: false }
 });
 
+// [1] NyTEX CRM: Estado persistente y versionado del Tablero Kanban (sincronización entre navegadores y pestañas)
+const CrmBoardState = sequelize.define('CrmBoardState', {
+  boardKey: { type: DataTypes.STRING, unique: true, allowNull: false, defaultValue: 'default' },
+  dealsJson: { type: DataTypes.TEXT('long'), allowNull: false, defaultValue: '[]' },
+  version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  updatedAtIso: { type: DataTypes.STRING, allowNull: false }
+});
+
 // ==========================================
 // --- ENDPOINTS COMUNES Y DE AUTENTICACIÓN ---
 // ==========================================
@@ -709,6 +717,139 @@ app.post('/api/crm/messages/send', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// =========================================================
+// MÓDULO 1B: PERSISTENCIA Y SINCRONIZACIÓN DEL TABLERO KANBAN CRM (/api/crm/deals)
+// =========================================================
+app.get('/api/crm/deals', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const sinceVersion = req.query.sinceVersion !== undefined ? Number(req.query.sinceVersion) : null;
+    const row = await CrmBoardState.findOne({ where: { boardKey: 'default' } });
+
+    if (!row) {
+      return res.json({
+        success: true,
+        initialized: false,
+        unchanged: false,
+        version: 0,
+        deals: [],
+        updatedAt: null
+      });
+    }
+
+    if (sinceVersion !== null && !Number.isNaN(sinceVersion) && sinceVersion === row.version) {
+      return res.json({
+        success: true,
+        initialized: true,
+        unchanged: true,
+        version: row.version,
+        updatedAt: row.updatedAtIso
+      });
+    }
+
+    let parsedDeals = [];
+    try {
+      const parsed = JSON.parse(row.dealsJson || '[]');
+      parsedDeals = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      parsedDeals = [];
+    }
+
+    return res.json({
+      success: true,
+      initialized: true,
+      unchanged: false,
+      version: row.version,
+      deals: parsedDeals,
+      updatedAt: row.updatedAtIso
+    });
+  } catch (err) {
+    console.error('[CRM Deals GET Error]:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.put('/api/crm/deals', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const {
+      deals,
+      baseVersion = null,
+      initOnly = false,
+      force = false
+    } = req.body || {};
+
+    if (!Array.isArray(deals)) {
+      return res.status(400).json({ success: false, error: 'El campo "deals" debe ser un arreglo.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const row = await CrmBoardState.findOne({ where: { boardKey: 'default' } });
+
+    if (!row) {
+      const created = await CrmBoardState.create({
+        boardKey: 'default',
+        dealsJson: JSON.stringify(deals),
+        version: 1,
+        updatedAtIso: nowIso
+      });
+      return res.json({
+        success: true,
+        initialized: true,
+        version: created.version,
+        updatedAt: created.updatedAtIso
+      });
+    }
+
+    let existingDeals = [];
+    try {
+      const parsed = JSON.parse(row.dealsJson || '[]');
+      existingDeals = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      existingDeals = [];
+    }
+
+    if (initOnly) {
+      return res.json({
+        success: true,
+        initialized: true,
+        alreadyInitialized: true,
+        version: row.version,
+        deals: existingDeals,
+        updatedAt: row.updatedAtIso
+      });
+    }
+
+    const numericBase = typeof baseVersion === 'number' && !Number.isNaN(baseVersion) ? baseVersion : null;
+    if (!force && numericBase !== null && numericBase < row.version) {
+      return res.status(409).json({
+        success: false,
+        conflict: true,
+        version: row.version,
+        deals: existingDeals,
+        updatedAt: row.updatedAtIso
+      });
+    }
+
+    const nextVersion = row.version + 1;
+    await row.update({
+      dealsJson: JSON.stringify(deals),
+      version: nextVersion,
+      updatedAtIso: nowIso
+    });
+
+    return res.json({
+      success: true,
+      initialized: true,
+      version: nextVersion,
+      updatedAt: nowIso
+    });
+  } catch (err) {
+    console.error('[CRM Deals PUT Error]:', err);
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 

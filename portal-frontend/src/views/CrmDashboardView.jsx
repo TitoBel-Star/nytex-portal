@@ -703,6 +703,17 @@ const calculateQuoteActiveValue = (quote, stage, fallbackValue) => {
 
 const stages = ['Nuevo', 'Contactado', 'Calificado', 'Cotizado', 'Ganado'];
 const normalizeDealStage = (st) => (stages.includes(st) ? st : 'Nuevo');
+const normalizeDealsList = (list) => {
+  if (!Array.isArray(list)) return [];
+  return list.map(d => {
+    const st = normalizeDealStage(d.stage);
+    return {
+      ...d,
+      stage: st,
+      value: calculateQuoteActiveValue(d.quote, st, d.value)
+    };
+  });
+};
 
 const CrmDashboardView = () => {
   const navigate = useNavigate();
@@ -712,31 +723,23 @@ const CrmDashboardView = () => {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.map(d => ({
-            ...d,
-            stage: normalizeDealStage(d.stage),
-            value: calculateQuoteActiveValue(d.quote, normalizeDealStage(d.stage), d.value)
-          }));
+          return normalizeDealsList(parsed);
         }
       }
     } catch (e) {
       console.error('Error cargando deals de localStorage:', e);
     }
-    return initialDeals.map(d => ({
-      ...d,
-      stage: normalizeDealStage(d.stage),
-      value: calculateQuoteActiveValue(d.quote, normalizeDealStage(d.stage), d.value)
-    }));
+    return normalizeDealsList(initialDeals);
   });
 
-  // Persistencia automática de los tratos en localStorage
-  useEffect(() => {
-    try {
-      localStorage.setItem('nytex_crm_deals', JSON.stringify(deals));
-    } catch (e) {
-      console.error('Error guardando deals en localStorage:', e);
-    }
-  }, [deals]);
+  // Refs para sincronización multi-pestaña y persistencia compartida en backend (/api/crm/deals)
+  const dealsRef = useRef(deals);
+  const dealsVersionRef = useRef(0);
+  const serverSyncReadyRef = useRef(false);
+  const isApplyingRemoteDealsRef = useRef(false);
+  const lastSerializedDealsRef = useRef('');
+  const pendingLocalSaveRef = useRef(false);
+  const saveDealsTimerRef = useRef(null);
 
   const DISMISSED_EMAILS_STORAGE_KEY = 'nytex_crm_dismissed_rfc_ids';
 
@@ -1076,6 +1079,200 @@ const CrmDashboardView = () => {
       setToastMessage('');
     }, 4500);
   };
+
+  // Helper para aplicar tratos recibidos desde el servidor u otra pestaña sin disparar re-guardado
+  const applyRemoteDeals = (remoteDeals, remoteVersion = null, { fromStorage = false } = {}) => {
+    const normalized = normalizeDealsList(remoteDeals);
+    const serialized = JSON.stringify(normalized);
+
+    if (typeof remoteVersion === 'number' && !Number.isNaN(remoteVersion) && remoteVersion > 0) {
+      dealsVersionRef.current = remoteVersion;
+    }
+
+    if (serialized === lastSerializedDealsRef.current && serialized === JSON.stringify(dealsRef.current)) {
+      return;
+    }
+
+    lastSerializedDealsRef.current = serialized;
+    dealsRef.current = normalized;
+    isApplyingRemoteDealsRef.current = true;
+    setDeals(normalized);
+
+    if (!fromStorage) {
+      try {
+        localStorage.setItem('nytex_crm_deals', serialized);
+        if (dealsVersionRef.current > 0) {
+          localStorage.setItem('nytex_crm_deals_version', String(dealsVersionRef.current));
+        }
+      } catch (e) {}
+    }
+
+    setSelectedDeal(prev => {
+      if (!prev) return null;
+      const fresh = normalized.find(d => String(d.id) === String(prev.id));
+      if (!fresh) {
+        setIsDetailOpen(false);
+        return null;
+      }
+      return fresh;
+    });
+
+    setActiveChatDeal(prev => {
+      if (!prev) return null;
+      return normalized.find(d => String(d.id) === String(prev.id)) || null;
+    });
+  };
+
+  // Persistencia automática en localStorage + sincronización hacia el servidor (/api/crm/deals)
+  useEffect(() => {
+    dealsRef.current = deals;
+    const serialized = JSON.stringify(deals);
+
+    if (isApplyingRemoteDealsRef.current) {
+      isApplyingRemoteDealsRef.current = false;
+      return;
+    }
+
+    try {
+      localStorage.setItem('nytex_crm_deals', serialized);
+    } catch (e) {
+      console.error('Error guardando deals en localStorage:', e);
+    }
+
+    if (!serverSyncReadyRef.current || serialized === lastSerializedDealsRef.current) {
+      return;
+    }
+
+    pendingLocalSaveRef.current = true;
+    if (saveDealsTimerRef.current) {
+      clearTimeout(saveDealsTimerRef.current);
+    }
+
+    const payloadDeals = deals;
+    saveDealsTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/crm/deals', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deals: payloadDeals,
+            baseVersion: dealsVersionRef.current
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (res.ok && data.success) {
+          dealsVersionRef.current = data.version || (dealsVersionRef.current + 1);
+          lastSerializedDealsRef.current = serialized;
+          try {
+            localStorage.setItem('nytex_crm_deals_version', String(dealsVersionRef.current));
+          } catch (e) {}
+        } else if (res.status === 409 && data.conflict && Array.isArray(data.deals)) {
+          applyRemoteDeals(data.deals, data.version);
+          showToast('🔄 Tablero sincronizado con cambios recientes de otra pestaña o navegador.');
+        }
+      } catch (err) {
+        console.error('Error sincronizando deals con el servidor:', err);
+      } finally {
+        pendingLocalSaveRef.current = false;
+      }
+    }, 250);
+  }, [deals]);
+
+  // Carga inicial, sondeo periódico (cada 5s), foco de ventana y evento storage entre pestañas
+  useEffect(() => {
+    let isMounted = true;
+
+    const pullServerDeals = async ({ isInitial = false } = {}) => {
+      if (!isMounted) return;
+      if (!isInitial && (pendingLocalSaveRef.current || document.visibilityState === 'hidden')) return;
+
+      try {
+        const url = isInitial || !serverSyncReadyRef.current
+          ? '/api/crm/deals'
+          : `/api/crm/deals?sinceVersion=${dealsVersionRef.current}`;
+        const res = await fetch(url, { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (!isMounted || !res.ok || !data.success) return;
+
+        if (data.initialized) {
+          serverSyncReadyRef.current = true;
+          if (!data.unchanged && Array.isArray(data.deals)) {
+            applyRemoteDeals(data.deals, data.version);
+          } else if (typeof data.version === 'number') {
+            dealsVersionRef.current = data.version;
+          }
+        } else if (!serverSyncReadyRef.current) {
+          // Primer arranque con tabla vacía en servidor: inicializar con los tratos locales actuales
+          const initialPayload = normalizeDealsList(dealsRef.current);
+          const initRes = await fetch('/api/crm/deals', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deals: initialPayload, initOnly: true })
+          });
+          const initData = await initRes.json().catch(() => ({}));
+          if (!isMounted) return;
+
+          if (initRes.ok && initData.success) {
+            serverSyncReadyRef.current = true;
+            if (initData.alreadyInitialized && Array.isArray(initData.deals)) {
+              applyRemoteDeals(initData.deals, initData.version);
+            } else {
+              dealsVersionRef.current = initData.version || 1;
+              lastSerializedDealsRef.current = JSON.stringify(initialPayload);
+              try {
+                localStorage.setItem('nytex_crm_deals_version', String(dealsVersionRef.current));
+              } catch (e) {}
+            }
+          }
+        }
+      } catch (err) {
+        // Sin conexión temporal: se mantiene localStorage y se reintenta en el siguiente ciclo
+      }
+    };
+
+    const handleStorageSync = (event) => {
+      if (event.key === 'nytex_crm_deals_version' && event.newValue) {
+        const nextVer = Number(event.newValue);
+        if (!Number.isNaN(nextVer) && nextVer > dealsVersionRef.current) {
+          dealsVersionRef.current = nextVer;
+        }
+        return;
+      }
+      if (event.key !== 'nytex_crm_deals' || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue);
+        if (!Array.isArray(parsed)) return;
+        const storedVer = Number(localStorage.getItem('nytex_crm_deals_version') || 0);
+        if (saveDealsTimerRef.current) {
+          clearTimeout(saveDealsTimerRef.current);
+          pendingLocalSaveRef.current = false;
+        }
+        applyRemoteDeals(parsed, storedVer > 0 ? storedVer : null, { fromStorage: true });
+      } catch (e) {}
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'hidden') {
+        pullServerDeals({ isInitial: false });
+      }
+    };
+
+    pullServerDeals({ isInitial: true });
+    const syncInterval = setInterval(() => pullServerDeals({ isInitial: false }), 5000);
+    window.addEventListener('storage', handleStorageSync);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      isMounted = false;
+      clearInterval(syncInterval);
+      if (saveDealsTimerRef.current) clearTimeout(saveDealsTimerRef.current);
+      window.removeEventListener('storage', handleStorageSync);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, []);
 
   // Cargar Business Partners e Inventario / Kardex desde el API
   useEffect(() => {
