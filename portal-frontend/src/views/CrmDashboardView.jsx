@@ -957,6 +957,12 @@ const CrmDashboardView = () => {
   const [emailSendError, setEmailSendError] = useState('');
   const [emailAttachment, setEmailAttachment] = useState(null);
   const emailFileInputRef = useRef(null);
+  const emailToInputRef = useRef(null);
+  const emailCcInputRef = useRef(null);
+  const emailRecipientInputRef = useRef(null);
+  const emailCompanyInputRef = useRef(null);
+  const emailSubjectInputRef = useRef(null);
+  const emailBodyInputRef = useRef(null);
   const [emailForm, setEmailForm] = useState({
     dealId: null,
     company: '',
@@ -1952,21 +1958,80 @@ const CrmDashboardView = () => {
     }
   };
 
-  const handleSubmitEmailModal = async (mode = 'auto') => {
-    const cleanTo = (emailForm.to || '').trim();
-    const cleanSubject = (emailForm.subject || '').trim();
-    const cleanBody = (emailForm.body || '').trim();
+  const parseEmailAddresses = (raw) => {
+    return String(raw || '')
+      .replace(/[\u200B-\u200D\uFEFF\u2060\u00AD\r\n\t]/g, '')
+      .split(/[,;]+/)
+      .map((part) => {
+        const trimmed = part.trim();
+        const angleMatch = trimmed.match(/<([^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)>/);
+        return (angleMatch ? angleMatch[1] : trimmed).replace(/\s+/g, '');
+      })
+      .filter(Boolean);
+  };
 
-    if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+  const isValidEmailAddress = (addr) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(addr);
+
+  const handleSubmitEmailModal = async (mode = 'auto') => {
+    // Lee también desde el DOM ref por si el navegador (autofill) llenó el campo sin disparar onChange en React
+    const domTo = emailToInputRef.current?.value || '';
+    const domCc = emailCcInputRef.current?.value || '';
+    const domRecipient = emailRecipientInputRef.current?.value || '';
+    const domCompany = emailCompanyInputRef.current?.value || '';
+    const domSubject = emailSubjectInputRef.current?.value || '';
+    const domBody = emailBodyInputRef.current?.value || '';
+
+    const rawTo = domTo.trim() ? domTo : (emailForm.to || '');
+    const rawCc = domCc.trim() ? domCc : (emailForm.cc || '');
+    const rawRecipient = domRecipient.trim() ? domRecipient : (emailForm.recipientName || '');
+    const rawCompany = domCompany.trim() ? domCompany : (emailForm.company || '');
+    const rawSubject = domSubject.trim() ? domSubject : (emailForm.subject || '');
+    const rawBody = domBody.trim() ? domBody : (emailForm.body || '');
+
+    const toAddresses = parseEmailAddresses(rawTo);
+    const cleanTo = toAddresses.join(', ');
+    const ccAddresses = parseEmailAddresses(rawCc);
+    const cleanCc = ccAddresses.join(', ');
+    const cleanSubject = rawSubject.trim();
+    const cleanBody = rawBody.trim();
+
+    if (
+      cleanTo !== emailForm.to ||
+      cleanCc !== emailForm.cc ||
+      rawRecipient !== emailForm.recipientName ||
+      rawCompany !== emailForm.company ||
+      rawSubject !== emailForm.subject ||
+      rawBody !== emailForm.body
+    ) {
+      setEmailForm(prev => ({
+        ...prev,
+        to: cleanTo || prev.to,
+        cc: cleanCc,
+        recipientName: rawRecipient,
+        company: rawCompany,
+        subject: rawSubject,
+        body: rawBody
+      }));
+    }
+
+    if (toAddresses.length === 0 || !toAddresses.every(isValidEmailAddress)) {
       setEmailSendError('Por favor ingresa una dirección de correo válida en el campo "Para".');
+      emailToInputRef.current?.focus();
+      return;
+    }
+    if (ccAddresses.length > 0 && !ccAddresses.every(isValidEmailAddress)) {
+      setEmailSendError('Una o más direcciones en el campo "CC" no tienen un formato de correo válido.');
+      emailCcInputRef.current?.focus();
       return;
     }
     if (!cleanSubject) {
       setEmailSendError('Por favor ingresa un asunto para el correo.');
+      emailSubjectInputRef.current?.focus();
       return;
     }
     if (!cleanBody) {
       setEmailSendError('Por favor escribe el contenido del mensaje.');
+      emailBodyInputRef.current?.focus();
       return;
     }
 
@@ -1977,7 +2042,7 @@ const CrmDashboardView = () => {
       if (mode === 'mailto') {
         const mailtoUrl = buildMailtoHref({
           to: cleanTo,
-          cc: emailForm.cc,
+          cc: cleanCc,
           subject: cleanSubject,
           body: cleanBody
         });
@@ -1988,10 +2053,10 @@ const CrmDashboardView = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             dealId: emailForm.dealId,
-            company: emailForm.company,
-            recipientName: emailForm.recipientName,
+            company: rawCompany,
+            recipientName: rawRecipient,
             to: cleanTo,
-            cc: emailForm.cc,
+            cc: cleanCc,
             subject: cleanSubject,
             text: cleanBody,
             attachment: emailAttachment ? { name: emailAttachment.name } : null,
@@ -2002,12 +2067,12 @@ const CrmDashboardView = () => {
         registerEmailInCrmState({
           dealId: emailForm.dealId,
           to: cleanTo,
-          cc: emailForm.cc,
+          cc: cleanCc,
           subject: cleanSubject,
           text: cleanBody,
           attachment: emailAttachment,
-          company: emailForm.company,
-          recipientName: emailForm.recipientName,
+          company: rawCompany,
+          recipientName: rawRecipient,
           providerLabel: 'Cliente local (mailto:)'
         });
 
@@ -2022,10 +2087,10 @@ const CrmDashboardView = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           dealId: emailForm.dealId,
-          company: emailForm.company,
-          recipientName: emailForm.recipientName,
+          company: rawCompany,
+          recipientName: rawRecipient,
           to: cleanTo,
-          cc: emailForm.cc,
+          cc: cleanCc,
           subject: cleanSubject,
           text: cleanBody,
           attachment: emailAttachment || null,
@@ -2039,12 +2104,12 @@ const CrmDashboardView = () => {
         registerEmailInCrmState({
           dealId: emailForm.dealId,
           to: cleanTo,
-          cc: emailForm.cc,
+          cc: cleanCc,
           subject: cleanSubject,
           text: cleanBody,
           attachment: emailAttachment,
-          company: emailForm.company,
-          recipientName: emailForm.recipientName,
+          company: rawCompany,
+          recipientName: rawRecipient,
           providerLabel: `Enviado vía ${providerUpper}`
         });
         setIsEmailModalOpen(false);
@@ -6801,6 +6866,7 @@ const CrmDashboardView = () => {
                         const idNum = Number(val.replace('deal:', ''));
                         const d = deals.find(x => x.id === idNum);
                         if (d) {
+                          setEmailSendError('');
                           setEmailForm(prev => ({
                             ...prev,
                             dealId: d.id,
@@ -6814,6 +6880,7 @@ const CrmDashboardView = () => {
                         const code = val.replace('bp:', '');
                         const bp = businessPartners.find(x => x.code === code);
                         if (bp) {
+                          setEmailSendError('');
                           setEmailForm(prev => ({
                             ...prev,
                             company: bp.name || '',
@@ -6851,9 +6918,30 @@ const CrmDashboardView = () => {
                     Para (Correo Electrónico) <span className="text-red-500">*</span>
                   </label>
                   <input
-                    type="email"
+                    ref={emailToInputRef}
+                    type="text"
+                    inputMode="email"
+                    name="crm-email-to"
+                    autoComplete="email"
                     value={emailForm.to}
-                    onChange={(e) => setEmailForm(prev => ({ ...prev, to: e.target.value }))}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEmailForm(prev => ({ ...prev, to: val }));
+                      if (emailSendError) setEmailSendError('');
+                    }}
+                    onInput={(e) => {
+                      const val = e.currentTarget.value;
+                      if (val !== emailForm.to) {
+                        setEmailForm(prev => ({ ...prev, to: val }));
+                        if (emailSendError) setEmailSendError('');
+                      }
+                    }}
+                    onBlur={(e) => {
+                      const val = e.currentTarget.value;
+                      if (val !== emailForm.to) {
+                        setEmailForm(prev => ({ ...prev, to: val }));
+                      }
+                    }}
                     placeholder="cliente@empresa.com"
                     className="w-full text-xs border border-gray-300 rounded-lg p-2.5 font-semibold text-[#0A2540] focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
                   />
@@ -6863,9 +6951,16 @@ const CrmDashboardView = () => {
                     CC (Opcional, separados por coma)
                   </label>
                   <input
+                    ref={emailCcInputRef}
                     type="text"
+                    inputMode="email"
+                    name="crm-email-cc"
+                    autoComplete="off"
                     value={emailForm.cc}
-                    onChange={(e) => setEmailForm(prev => ({ ...prev, cc: e.target.value }))}
+                    onChange={(e) => {
+                      setEmailForm(prev => ({ ...prev, cc: e.target.value }));
+                      if (emailSendError) setEmailSendError('');
+                    }}
                     placeholder="gerencia@empresa.com"
                     className="w-full text-xs border border-gray-300 rounded-lg p-2.5 focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
                   />
@@ -6875,7 +6970,10 @@ const CrmDashboardView = () => {
                     Nombre de Contacto
                   </label>
                   <input
+                    ref={emailRecipientInputRef}
                     type="text"
+                    name="crm-email-recipient"
+                    autoComplete="off"
                     value={emailForm.recipientName}
                     onChange={(e) => setEmailForm(prev => ({ ...prev, recipientName: e.target.value }))}
                     placeholder="Ej: Roberto Silva"
@@ -6887,7 +6985,10 @@ const CrmDashboardView = () => {
                     Empresa / Cuenta
                   </label>
                   <input
+                    ref={emailCompanyInputRef}
                     type="text"
+                    name="crm-email-company"
+                    autoComplete="off"
                     value={emailForm.company}
                     onChange={(e) => setEmailForm(prev => ({ ...prev, company: e.target.value }))}
                     placeholder="Ej: Industrias Apex"
@@ -6902,9 +7003,15 @@ const CrmDashboardView = () => {
                   Asunto <span className="text-red-500">*</span>
                 </label>
                 <input
+                  ref={emailSubjectInputRef}
                   type="text"
+                  name="crm-email-subject"
+                  autoComplete="off"
                   value={emailForm.subject}
-                  onChange={(e) => setEmailForm(prev => ({ ...prev, subject: e.target.value }))}
+                  onChange={(e) => {
+                    setEmailForm(prev => ({ ...prev, subject: e.target.value }));
+                    if (emailSendError) setEmailSendError('');
+                  }}
                   placeholder="Ej: Cotización formal NyTEX ERP"
                   className="w-full text-xs border border-gray-300 rounded-lg p-2.5 font-bold focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
                 />
@@ -6917,6 +7024,7 @@ const CrmDashboardView = () => {
                   type="button"
                   onClick={() => {
                     const linkedDeal = deals.find(d => d.id === emailForm.dealId);
+                    setEmailSendError('');
                     setEmailForm(prev => ({
                       ...prev,
                       subject: linkedDeal ? `Cotización NyTEX: ${linkedDeal.title}` : 'Cotización Oficial — NyTEX',
@@ -6929,22 +7037,28 @@ const CrmDashboardView = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEmailForm(prev => ({
-                    ...prev,
-                    subject: `Seguimiento Comercial — ${prev.company || 'NyTEX'}`,
-                    body: `Estimado/a ${prev.recipientName || 'cliente'},\n\nEsperamos que se encuentre muy bien. Le escribimos para dar seguimiento a nuestra conversación anterior y confirmar si requiere algún ajuste en la propuesta.\n\nSaludos cordiales,\nEquipo Comercial NyTEX`
-                  }))}
+                  onClick={() => {
+                    setEmailSendError('');
+                    setEmailForm(prev => ({
+                      ...prev,
+                      subject: `Seguimiento Comercial — ${prev.company || 'NyTEX'}`,
+                      body: `Estimado/a ${prev.recipientName || 'cliente'},\n\nEsperamos que se encuentre muy bien. Le escribimos para dar seguimiento a nuestra conversación anterior y confirmar si requiere algún ajuste en la propuesta.\n\nSaludos cordiales,\nEquipo Comercial NyTEX`
+                    }));
+                  }}
                   className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-gray-700 border border-gray-200 font-semibold transition"
                 >
                   🤝 Seguimiento
                 </button>
                 <button
                   type="button"
-                  onClick={() => setEmailForm(prev => ({
-                    ...prev,
-                    subject: `Atención a su solicitud — NyTEX`,
-                    body: `Estimado/a ${prev.recipientName || 'cliente'},\n\nHemos recibido su solicitud y nuestro equipo ya se encuentra atendiéndola. En breve le confirmaremos la resolución definitiva.\n\nAtentamente,\nAtención al Cliente NyTEX`
-                  }))}
+                  onClick={() => {
+                    setEmailSendError('');
+                    setEmailForm(prev => ({
+                      ...prev,
+                      subject: `Atención a su solicitud — NyTEX`,
+                      body: `Estimado/a ${prev.recipientName || 'cliente'},\n\nHemos recibido su solicitud y nuestro equipo ya se encuentra atendiéndola. En breve le confirmaremos la resolución definitiva.\n\nAtentamente,\nAtención al Cliente NyTEX`
+                    }));
+                  }}
                   className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-gray-700 border border-gray-200 font-semibold transition"
                 >
                   ✅ Confirmación / Soporte
@@ -6957,9 +7071,13 @@ const CrmDashboardView = () => {
                   Mensaje <span className="text-red-500">*</span>
                 </label>
                 <textarea
+                  ref={emailBodyInputRef}
                   rows={6}
                   value={emailForm.body}
-                  onChange={(e) => setEmailForm(prev => ({ ...prev, body: e.target.value }))}
+                  onChange={(e) => {
+                    setEmailForm(prev => ({ ...prev, body: e.target.value }));
+                    if (emailSendError) setEmailSendError('');
+                  }}
                   placeholder="Redacte aquí el contenido del correo para el cliente..."
                   className="w-full text-xs border border-gray-300 rounded-xl p-3 leading-relaxed focus:ring-2 focus:ring-[#006EAD] focus:outline-none"
                 />

@@ -802,16 +802,27 @@ function parseDataUrlAttachment(attachment) {
   };
 }
 
+function parseEmailAddressList(raw) {
+  return String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF\u2060\u00AD\r\n\t]/g, '')
+    .split(/[,;]+/)
+    .map((part) => {
+      const trimmed = part.trim();
+      const angleMatch = trimmed.match(/<([^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)>/);
+      return (angleMatch ? angleMatch[1] : trimmed).replace(/\s+/g, '');
+    })
+    .filter(Boolean);
+}
+
 async function dispatchCrmEmail({ to, cc, subject, text, html, attachment, config }) {
   const parsedAttachment = parseDataUrlAttachment(attachment);
-  const ccList = cc
-    ? String(cc).split(/[,;]/).map(s => s.trim()).filter(Boolean)
-    : [];
+  const toList = Array.isArray(to) ? to : parseEmailAddressList(to);
+  const ccList = cc ? parseEmailAddressList(cc) : [];
 
   if (config.provider === 'resend') {
     const payload = {
       from: config.fromEmail,
-      to: [to],
+      to: toList,
       subject,
       text,
       html
@@ -846,7 +857,7 @@ async function dispatchCrmEmail({ to, cc, subject, text, html, attachment, confi
       ? { name: fromMatch[1].trim(), email: fromMatch[2].trim() }
       : { email: config.fromEmail.trim() };
 
-    const personalization = { to: [{ email: to }] };
+    const personalization = { to: toList.map(email => ({ email })) };
     if (ccList.length > 0) {
       personalization.cc = ccList.map(email => ({ email }));
     }
@@ -912,7 +923,7 @@ async function dispatchCrmEmail({ to, cc, subject, text, html, attachment, confi
 
     const mailOptions = {
       from: config.fromEmail,
-      to,
+      to: toList.join(', '),
       subject,
       text,
       html
@@ -1413,11 +1424,13 @@ app.post('/api/crm/email/send', async (req, res) => {
       mode = 'auto' // 'auto' | 'mailto'
     } = req.body || {};
 
-    const cleanTo = String(to).trim();
+    const toList = parseEmailAddressList(to);
+    const cleanTo = toList.join(', ');
+    const cleanCc = parseEmailAddressList(cc).join(', ');
     const cleanSubject = String(subject).trim();
     const cleanText = String(text).trim();
 
-    if (!cleanTo || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo)) {
+    if (toList.length === 0 || !toList.every(addr => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(addr))) {
       return res.status(400).json({ success: false, error: 'Ingresa un correo electrónico de destino válido.' });
     }
     if (!cleanSubject) {
@@ -1434,7 +1447,7 @@ app.post('/api/crm/email/send', async (req, res) => {
         company,
         recipientName,
         toEmail: cleanTo,
-        ccEmail: cc || null,
+        ccEmail: cleanCc || null,
         subject: cleanSubject,
         body: cleanText,
         attachmentName: attachment?.name || null,
@@ -1486,7 +1499,7 @@ app.post('/api/crm/email/send', async (req, res) => {
     try {
       const dispatchResult = await dispatchCrmEmail({
         to: cleanTo,
-        cc,
+        cc: cleanCc,
         subject: cleanSubject,
         text: cleanText,
         html: htmlBody,
@@ -1499,7 +1512,7 @@ app.post('/api/crm/email/send', async (req, res) => {
         company,
         recipientName,
         toEmail: cleanTo,
-        ccEmail: cc || null,
+        ccEmail: cleanCc || null,
         subject: cleanSubject,
         body: cleanText,
         attachmentName: attachment?.name || null,
@@ -1535,7 +1548,7 @@ app.post('/api/crm/email/send', async (req, res) => {
         company,
         recipientName,
         toEmail: cleanTo,
-        ccEmail: cc || null,
+        ccEmail: cleanCc || null,
         subject: cleanSubject,
         body: cleanText,
         attachmentName: attachment?.name || null,
