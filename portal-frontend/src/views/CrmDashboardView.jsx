@@ -833,6 +833,8 @@ const CrmDashboardView = () => {
 
   // Business Partners Catálogo
   const [businessPartners, setBusinessPartners] = useState([]);
+  // Mapa de órdenes de venta (Módulo 2) para mostrar estado real de facturación en tarjetas del CRM
+  const [salesOrdersByCode, setSalesOrdersByCode] = useState({});
   const [partnerMode, setPartnerMode] = useState('catalog'); // 'catalog' | 'manual'
   const [selectedPartnerCode, setSelectedPartnerCode] = useState('');
 
@@ -1271,6 +1273,75 @@ const CrmDashboardView = () => {
       window.removeEventListener('storage', handleStorageSync);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, []);
+
+  const getDealInvoiceInfo = (deal) => {
+    if (!deal || !deal.salesOrderCode) {
+      return { isInvoiced: false, invoiceCode: null, orderStatus: null };
+    }
+    const order = salesOrdersByCode[deal.salesOrderCode];
+    if (!order) {
+      return { isInvoiced: false, invoiceCode: null, orderStatus: null };
+    }
+    const isInvoiced = Boolean(order.isInvoiced || order.invoiceCode || /facturad/i.test(order.status || ''));
+    return {
+      isInvoiced,
+      invoiceCode: order.invoiceCode || null,
+      orderStatus: order.status || null
+    };
+  };
+
+  // Sincronizar estado de facturación desde Módulo 2 (Ventas) para etiquetar tarjetas ya facturadas
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadSalesOrdersStatus = async () => {
+      if (!isMounted || document.visibilityState === 'hidden') return;
+      try {
+        const res = await fetch('/api/ventas/orders', { cache: 'no-store' });
+        const orders = await res.json().catch(() => null);
+        if (!isMounted || !res.ok || !Array.isArray(orders)) return;
+
+        const nextMap = {};
+        orders.forEach(o => {
+          if (o && o.orderCode) {
+            nextMap[o.orderCode] = {
+              isInvoiced: Boolean(o.isInvoiced),
+              invoiceCode: o.invoiceCode || null,
+              status: o.status || null
+            };
+          }
+        });
+        setSalesOrdersByCode(nextMap);
+      } catch (e) {}
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'hidden') {
+        loadSalesOrdersStatus();
+      }
+    };
+
+    loadSalesOrdersStatus();
+    const timer = setInterval(loadSalesOrdersStatus, 10000);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    let salesChannel = null;
+    try {
+      salesChannel = new BroadcastChannel('nytex_sales_sync');
+      salesChannel.onmessage = () => loadSalesOrdersStatus();
+    } catch (e) {}
+
+    return () => {
+      isMounted = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      if (salesChannel) {
+        try { salesChannel.close(); } catch (e) {}
+      }
     };
   }, []);
 
@@ -4025,11 +4096,24 @@ const CrmDashboardView = () => {
                                   <i className="fas fa-boxes mr-1 text-[9px]"></i>{deal.quote.items.length} SKUs
                                 </span>
                               )}
-                              {deal.salesOrderCode && (
-                                <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200 flex items-center" title={`Pedido ${deal.salesOrderCode} en Módulo 2`}>
-                                  <i className="fas fa-receipt mr-1 text-[9px]"></i>{deal.salesOrderCode}
-                                </span>
-                              )}
+                              {deal.salesOrderCode && (() => {
+                                const invInfo = getDealInvoiceInfo(deal);
+                                return (
+                                  <>
+                                    <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded border border-purple-200 flex items-center" title={`Pedido ${deal.salesOrderCode} en Módulo 2`}>
+                                      <i className="fas fa-receipt mr-1 text-[9px]"></i>{deal.salesOrderCode}
+                                    </span>
+                                    {invInfo.isInvoiced && (
+                                      <span
+                                        className="text-[10px] font-black text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300 flex items-center shadow-2xs"
+                                        title={invInfo.invoiceCode ? `Facturada en Módulo Ventas — Folio ${invInfo.invoiceCode}` : 'Facturada en Módulo Ventas'}
+                                      >
+                                        ✓ Facturada
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()}
                               {deal.quote && deal.quote.items && deal.quote.items.some(i => i.status === 'perdido') && (
                                 <span className="text-[10px] font-semibold text-red-700 bg-red-50 px-1.5 py-0.5 rounded border border-red-100 flex items-center">
                                   <i className="fas fa-exclamation-triangle mr-1 text-[9px]"></i>Venta perdida
@@ -8089,12 +8173,22 @@ const CrmDashboardView = () => {
                         {selectedDeal.partnerCode}
                       </span>
                     )}
-                    {selectedDeal.salesOrderCode && (
-                      <span className="ml-2 bg-purple-500/40 text-purple-200 border border-purple-300/40 text-[10px] font-bold px-2 py-0.5 rounded flex items-center">
-                        <i className="fas fa-receipt mr-1"></i>
-                        Pedido {selectedDeal.salesOrderCode} (Ventas)
-                      </span>
-                    )}
+                    {selectedDeal.salesOrderCode && (() => {
+                      const invInfo = getDealInvoiceInfo(selectedDeal);
+                      return (
+                        <>
+                          <span className="ml-2 bg-purple-500/40 text-purple-200 border border-purple-300/40 text-[10px] font-bold px-2 py-0.5 rounded flex items-center">
+                            <i className="fas fa-receipt mr-1"></i>
+                            Pedido {selectedDeal.salesOrderCode} (Ventas)
+                          </span>
+                          {invInfo.isInvoiced && (
+                            <span className="ml-2 bg-emerald-400/25 text-emerald-100 border border-emerald-300/60 text-[10px] font-black px-2 py-0.5 rounded flex items-center">
+                              ✓ Facturada{invInfo.invoiceCode ? ` (${invInfo.invoiceCode})` : ''}
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
                   </p>
                 </div>
               </div>
@@ -8841,23 +8935,28 @@ const CrmDashboardView = () => {
                           <i className="fas fa-envelope text-[10px]"></i>
                           <span>Enviar Cotización por Correo</span>
                         </button>
-                        {selectedDeal.salesOrderCode ? (
-                          <div className="flex items-center space-x-2">
-                            <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center">
-                              <i className="fas fa-check-circle mr-1 text-emerald-600"></i>
-                              Pedido {selectedDeal.salesOrderCode} en Módulo 2
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => navigate('/app/workspace?phase=2&mod=ventas')}
-                              className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center space-x-1"
-                              title="Abrir Módulo 2 (Ventas & Facturación) para facturar por Cajera"
-                            >
-                              <i className="fas fa-file-invoice-dollar text-[10px]"></i>
-                              <span>Ir a Facturar en Módulo 2 ➔</span>
-                            </button>
-                          </div>
-                        ) : (
+                        {selectedDeal.salesOrderCode ? (() => {
+                          const invInfo = getDealInvoiceInfo(selectedDeal);
+                          return (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-lg text-xs font-bold flex items-center">
+                                <i className="fas fa-check-circle mr-1 text-emerald-600"></i>
+                                {invInfo.isInvoiced
+                                  ? `✓ Facturada${invInfo.invoiceCode ? ` (${invInfo.invoiceCode})` : ''} · ${selectedDeal.salesOrderCode}`
+                                  : `Pedido ${selectedDeal.salesOrderCode} en Módulo 2`}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => navigate('/app/workspace?phase=2&mod=ventas')}
+                                className="px-2.5 py-1 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-xs font-bold shadow-2xs transition flex items-center space-x-1"
+                                title="Abrir Módulo 2 (Ventas & Facturación)"
+                              >
+                                <i className="fas fa-file-invoice-dollar text-[10px]"></i>
+                                <span>{invInfo.isInvoiced ? 'Ver Factura en Módulo 2 ➔' : 'Ir a Facturar en Módulo 2 ➔'}</span>
+                              </button>
+                            </div>
+                          );
+                        })() : (
                           <>
                             <button
                               type="button"
