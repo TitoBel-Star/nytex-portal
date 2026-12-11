@@ -8,6 +8,9 @@ export default function Tesoreria() {
   const [transactions, setTransactions] = useState([]);
   const [accountCatalog, setAccountCatalog] = useState([]);
   const [accountFilter, setAccountFilter] = useState('Todas'); // 'Todas', 'Corriente', 'Ahorros', 'Plazo Fijo', 'Caja'
+  const [kpiDateStart, setKpiDateStart] = useState('');
+  const [kpiDateEnd, setKpiDateEnd] = useState('');
+  const [kpiDatePreset, setKpiDatePreset] = useState('todo'); // 'todo' | 'hoy' | '7d' | '30d' | 'mes_actual' | 'mes_anterior' | 'anio_actual' | 'personalizado'
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -561,10 +564,110 @@ export default function Tesoreria() {
     }
   };
 
+  // Atajos de Rango de Fechas para Análisis de KPIs y Libro Mayor
+  const handleApplyKpiDatePreset = (preset) => {
+    setKpiDatePreset(preset);
+    const today = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const toYMD = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+    if (preset === 'todo') {
+      setKpiDateStart('');
+      setKpiDateEnd('');
+    } else if (preset === 'hoy') {
+      const t = toYMD(today);
+      setKpiDateStart(t);
+      setKpiDateEnd(t);
+    } else if (preset === '7d') {
+      const start = new Date(today);
+      start.setDate(start.getDate() - 6);
+      setKpiDateStart(toYMD(start));
+      setKpiDateEnd(toYMD(today));
+    } else if (preset === '30d') {
+      const start = new Date(today);
+      start.setDate(start.getDate() - 29);
+      setKpiDateStart(toYMD(start));
+      setKpiDateEnd(toYMD(today));
+    } else if (preset === 'mes_actual') {
+      const first = new Date(today.getFullYear(), today.getMonth(), 1);
+      const last = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+      setKpiDateStart(toYMD(first));
+      setKpiDateEnd(toYMD(last));
+    } else if (preset === 'mes_anterior') {
+      const firstPrev = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      const lastPrev = new Date(today.getFullYear(), today.getMonth(), 0);
+      setKpiDateStart(toYMD(firstPrev));
+      setKpiDateEnd(toYMD(lastPrev));
+    } else if (preset === 'anio_actual') {
+      setKpiDateStart(`${today.getFullYear()}-01-01`);
+      setKpiDateEnd(`${today.getFullYear()}-12-31`);
+    }
+  };
+
+  const hasDateFilter = Boolean(kpiDateStart || kpiDateEnd);
+
+  const filteredTransactions = transactions.filter(t => {
+    const txDate = (t.date || '').substring(0, 10);
+    if (kpiDateStart && txDate && txDate < kpiDateStart) return false;
+    if (kpiDateEnd && txDate && txDate > kpiDateEnd) return false;
+    return true;
+  });
+
   const totalBalance = accounts.reduce((sum, a) => sum + (a.balance || 0), 0);
-  const totalIngresos = transactions.filter(t => t.type === 'Ingreso').reduce((sum, t) => sum + (t.amount || 0), 0);
-  const totalEgresos = transactions.filter(t => t.type === 'Egreso').reduce((sum, t) => sum + (t.amount || 0), 0);
-  const netCashFlow = totalIngresos - totalEgresos;
+  // Si se selecciona fecha de corte "Hasta", estimar saldo consolidado a esa fecha revirtiendo ingresos/egresos posteriores
+  const netDeltaAfterEndDate = kpiDateEnd
+    ? transactions
+        .filter(t => (t.date || '').substring(0, 10) > kpiDateEnd)
+        .reduce((sum, t) => {
+          if (t.type === 'Ingreso') return sum + (t.amount || 0);
+          if (t.type === 'Egreso') return sum - (t.amount || 0);
+          return sum;
+        }, 0)
+    : 0;
+  const displayedTotalBalance = kpiDateEnd
+    ? Math.round((totalBalance - netDeltaAfterEndDate) * 100) / 100
+    : totalBalance;
+
+  const ingresosInRange = filteredTransactions.filter(t => t.type === 'Ingreso');
+  const egresosInRange = filteredTransactions.filter(t => t.type === 'Egreso');
+  const traspasosInRange = filteredTransactions.filter(t => t.type === 'Traspaso Salida');
+
+  const totalIngresos = ingresosInRange.reduce((sum, t) => sum + (t.amount || 0), 0);
+  const totalEgresos = egresosInRange.reduce((sum, t) => sum + (t.amount || 0), 0);
+  const netCashFlow = Math.round((totalIngresos - totalEgresos) * 100) / 100;
+
+  const activeRangeLabel = hasDateFilter
+    ? `${kpiDateStart || 'Inicio'} ➔ ${kpiDateEnd || 'Hoy'}`
+    : 'Histórico completo';
+
+  const handleExportTesoreriaCsv = () => {
+    if (filteredTransactions.length === 0) {
+      alert('No hay movimientos bancarios en el rango de fechas seleccionado.');
+      return;
+    }
+    const headers = ['Folio TX', 'Fecha', 'Cuenta Bancaria', 'Tipo', 'Categoria', 'Concepto', 'Referencia', 'Poliza Contable', 'Monto'];
+    const rows = filteredTransactions.map(tx => [
+      tx.txCode,
+      tx.date,
+      tx.bankCode,
+      tx.type,
+      `"${String(tx.category || '').replace(/"/g, '""')}"`,
+      `"${String(tx.concept || '').replace(/"/g, '""')}"`,
+      `"${String(tx.reference || '').replace(/"/g, '""')}"`,
+      tx.journalEntryCode || '',
+      (tx.type === 'Ingreso' || tx.type === 'Traspaso Entrada' ? (tx.amount || 0) : -(tx.amount || 0)).toFixed(2)
+    ]);
+    const csv = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `Tesoreria_KPIs_${kpiDateStart || 'Inicio'}_a_${kpiDateEnd || 'Hoy'}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
 
   const filteredAccounts = accountFilter === 'Todas'
     ? accounts
@@ -707,17 +810,92 @@ export default function Tesoreria() {
         {/* ========================================================================= */}
         {activeTab === 'bancos' && (
           <div className="space-y-6">
-            {/* KPIs de Tesorería */}
+            {/* Barra de Filtro por Rango de Fechas para KPIs y Libro Mayor */}
+            <div className="bg-white rounded-xl border border-gray-200 px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-[#0A2540] uppercase tracking-wider flex items-center gap-1.5 mr-1">
+                  <span>📅</span> Rango de Fechas (KPIs):
+                </span>
+                {[
+                  { id: 'todo', label: 'Todo' },
+                  { id: 'hoy', label: 'Hoy' },
+                  { id: '7d', label: '7 días' },
+                  { id: '30d', label: '30 días' },
+                  { id: 'mes_actual', label: 'Mes Actual' },
+                  { id: 'mes_anterior', label: 'Mes Anterior' },
+                  { id: 'anio_actual', label: 'Año Actual' }
+                ].map(p => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleApplyKpiDatePreset(p.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition border ${
+                      kpiDatePreset === p.id
+                        ? 'bg-[#006EAD] text-white border-[#006EAD] shadow-xs'
+                        : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-bold text-gray-500">Desde:</label>
+                  <input
+                    type="date"
+                    value={kpiDateStart}
+                    onChange={(e) => { setKpiDateStart(e.target.value); setKpiDatePreset('personalizado'); }}
+                    className="px-2.5 py-1 border border-gray-300 rounded-lg text-xs font-mono font-semibold text-gray-800 bg-gray-50 focus:bg-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-bold text-gray-500">Hasta:</label>
+                  <input
+                    type="date"
+                    value={kpiDateEnd}
+                    onChange={(e) => { setKpiDateEnd(e.target.value); setKpiDatePreset('personalizado'); }}
+                    className="px-2.5 py-1 border border-gray-300 rounded-lg text-xs font-mono font-semibold text-gray-800 bg-gray-50 focus:bg-white focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+                {hasDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => handleApplyKpiDatePreset('todo')}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 transition"
+                  >
+                    ✕ Limpiar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleExportTesoreriaCsv}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition flex items-center gap-1"
+                  title="Exportar movimientos del rango seleccionado a CSV (Excel)"
+                >
+                  <span>📥</span> CSV
+                </button>
+              </div>
+            </div>
+
+            {/* KPIs de Tesorería (dinámicos por rango de fechas) */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
                 <div>
-                  <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Saldo Total en Bancos</span>
-                  <span className="block text-2xl font-extrabold text-[#0A2540] font-mono">
-                    ${totalBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                  <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">
+                    {kpiDateEnd ? `Saldo en Bancos al ${kpiDateEnd}` : 'Saldo Total en Bancos'}
                   </span>
-                  <span className="text-xs text-emerald-600 font-semibold">Disponibilidad líquida inmediata</span>
+                  <span className="block text-2xl font-extrabold text-[#0A2540] font-mono">
+                    ${displayedTotalBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-xs text-emerald-600 font-semibold">
+                    {kpiDateEnd
+                      ? `Saldo actual hoy: $${totalBalance.toLocaleString('es-MX', { minimumFractionDigits: 2 })}`
+                      : 'Disponibilidad líquida inmediata'}
+                  </span>
                 </div>
-                <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold">
+                <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold shrink-0">
                   🏦
                 </div>
               </div>
@@ -728,9 +906,11 @@ export default function Tesoreria() {
                   <span className="block text-2xl font-extrabold text-emerald-600 font-mono">
                     +${totalIngresos.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                   </span>
-                  <span className="text-xs text-emerald-500 font-semibold">Cobranza y aportaciones</span>
+                  <span className="text-xs text-emerald-500 font-semibold">
+                    {hasDateFilter ? `${ingresosInRange.length} ing. (${activeRangeLabel})` : `Cobranza y aportaciones (${ingresosInRange.length})`}
+                  </span>
                 </div>
-                <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center text-xl font-bold">
+                <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center text-xl font-bold shrink-0">
                   📈
                 </div>
               </div>
@@ -741,9 +921,11 @@ export default function Tesoreria() {
                   <span className="block text-2xl font-extrabold text-red-600 font-mono">
                     -${totalEgresos.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                   </span>
-                  <span className="text-xs text-red-500 font-semibold">Proveedores y nómina</span>
+                  <span className="text-xs text-red-500 font-semibold">
+                    {hasDateFilter ? `${egresosInRange.length} egr. (${activeRangeLabel})` : `Proveedores y nómina (${egresosInRange.length})`}
+                  </span>
                 </div>
-                <div className="w-12 h-12 bg-red-50 text-red-600 rounded-full flex items-center justify-center text-xl font-bold">
+                <div className="w-12 h-12 bg-red-50 text-red-600 rounded-full flex items-center justify-center text-xl font-bold shrink-0">
                   📉
                 </div>
               </div>
@@ -752,11 +934,13 @@ export default function Tesoreria() {
                 <div>
                   <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Flujo Neto del Período</span>
                   <span className={`block text-2xl font-extrabold font-mono ${netCashFlow >= 0 ? 'text-emerald-700' : 'text-red-700'}`}>
-                    ${netCashFlow.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                    {netCashFlow >= 0 ? '+' : '-'}${Math.abs(netCashFlow).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                   </span>
-                  <span className="text-xs text-gray-400">Cash Flow conciliado</span>
+                  <span className="text-xs text-gray-500 font-medium">
+                    {activeRangeLabel}{traspasosInRange.length > 0 ? ` • ⇄ ${traspasosInRange.length} trasp.` : ''}
+                  </span>
                 </div>
-                <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-full flex items-center justify-center text-xl font-bold">
+                <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-full flex items-center justify-center text-xl font-bold shrink-0">
                   📊
                 </div>
               </div>
@@ -898,9 +1082,18 @@ export default function Tesoreria() {
 
             {/* Tabla de Movimientos Bancarios */}
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
-              <div className="flex border-b border-gray-100 px-6 py-4 bg-gray-50/50 justify-between items-center">
-                <h3 className="font-bold text-gray-800 text-sm">Libro Mayor de Bancos & Trazabilidad de Pólizas</h3>
-                <span className="text-xs text-gray-500">Mostrando {transactions.length} transacciones</span>
+              <div className="flex flex-wrap border-b border-gray-100 px-6 py-4 bg-gray-50/50 justify-between items-center gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-gray-800 text-sm">Libro Mayor de Bancos & Trazabilidad de Pólizas</h3>
+                  {hasDateFilter && (
+                    <span className="text-[11px] font-bold bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-full">
+                      📅 {activeRangeLabel}
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs text-gray-500">
+                  Mostrando {filteredTransactions.length} de {transactions.length} transacciones
+                </span>
               </div>
 
               <div className="overflow-x-auto">
@@ -922,12 +1115,16 @@ export default function Tesoreria() {
                       <tr>
                         <td colSpan="8" className="px-6 py-8 text-center text-gray-400">Cargando movimientos bancarios...</td>
                       </tr>
-                    ) : transactions.length === 0 ? (
+                    ) : filteredTransactions.length === 0 ? (
                       <tr>
-                        <td colSpan="8" className="px-6 py-8 text-center text-gray-400">No hay movimientos registrados.</td>
+                        <td colSpan="8" className="px-6 py-8 text-center text-gray-400">
+                          {hasDateFilter
+                            ? `No hay movimientos bancarios registrados en el rango ${activeRangeLabel}.`
+                            : 'No hay movimientos registrados.'}
+                        </td>
                       </tr>
                     ) : (
-                      transactions.map(tx => {
+                      filteredTransactions.map(tx => {
                         const isInbound = tx.type === 'Ingreso' || tx.type === 'Traspaso Entrada';
                         const isTransfer = tx.type === 'Traspaso Salida' || tx.type === 'Traspaso Entrada';
                         const bankObj = accounts.find(a => a.bankCode === tx.bankCode);
