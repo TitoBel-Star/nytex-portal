@@ -156,6 +156,14 @@ export default function Tesoreria() {
 
   useEffect(() => {
     loadAll();
+    const onSync = () => loadAll();
+    const onVisible = () => { if (document.visibilityState === 'visible') loadAll(); };
+    window.addEventListener('nytex:data-sync', onSync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('nytex:data-sync', onSync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   // Helpers de Apertura de Modales

@@ -93,6 +93,14 @@ export default function Contabilidad() {
 
   useEffect(() => {
     fetchData();
+    const onSync = () => fetchData();
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchData(); };
+    window.addEventListener('nytex:data-sync', onSync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('nytex:data-sync', onSync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   const handleLiquidarF07 = async () => {

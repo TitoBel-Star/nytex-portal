@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Dashboard from './components/Dashboard';
+import GlobalAutoUpdater from './components/GlobalAutoUpdater';
 import DashboardView from './views/DashboardView'; 
 import LoginView from './views/LoginView';
 import PlaceholderView from './views/PlaceholderView';
@@ -144,6 +145,7 @@ const ModuleLayout = ({ children }) => {
 function AppRoutes() {
   return (
     <Router>
+      <GlobalAutoUpdater />
       <Routes>
         {/* Rutas de autenticación y seguridad */}
         <Route path="/" element={<LoginView />} />

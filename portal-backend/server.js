@@ -5,9 +5,41 @@ const { Sequelize, DataTypes, Op } = require('sequelize');
 const path = require('path');
 const crypto = require('crypto');
 
+const fs = require('fs');
+const SERVER_BOOT_TIME = new Date().toISOString();
+
+function getDeployedAppVersion() {
+  try {
+    const indexPath = path.join(__dirname, 'public', 'index.html');
+    if (!fs.existsSync(indexPath)) {
+      return { version: `dev-${SERVER_BOOT_TIME}`, bundle: 'dev', startedAt: SERVER_BOOT_TIME };
+    }
+    const html = fs.readFileSync(indexPath, 'utf-8');
+    const hash = crypto.createHash('sha1').update(html).digest('hex').slice(0, 12);
+    const jsMatch = html.match(/assets\/(index-[^"']+\.js)/);
+    const bundle = jsMatch ? jsMatch[1] : 'index.js';
+    return { version: `${bundle}:${hash}`, bundle, startedAt: SERVER_BOOT_TIME };
+  } catch (e) {
+    return { version: `boot-${SERVER_BOOT_TIME}`, bundle: 'unknown', startedAt: SERVER_BOOT_TIME };
+  }
+}
+
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
+
+// Anti-caché global para todas las respuestas de API (garantiza datos siempre frescos)
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
+// Endpoint ligero de versión compilada para auto-actualización global de todos los clientes y pestañas
+app.get('/api/app-version', (req, res) => {
+  res.json(getDeployedAppVersion());
+});
 
 // 1. Configurar Base de Datos SQLite
 const sequelize = new Sequelize({
@@ -9645,9 +9677,28 @@ async function startServer() {
       console.log('Seed: Presupuesto y registros iniciales de Módulo [27] Administración insertados.');
     }
 
-    app.use(express.static(path.join(__dirname, 'public')));
+    const setNoCacheHeaders = (res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    };
+
+    app.use(express.static(path.join(__dirname, 'public'), {
+      etag: true,
+      setHeaders: (res, filePath) => {
+        const normalized = filePath.replace(/\\/g, '/');
+        if (normalized.endsWith('/index.html')) {
+          setNoCacheHeaders(res);
+        } else if (normalized.includes('/assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      }
+    }));
     app.use((req, res) => {
       if (!req.path.startsWith('/api')) {
+        setNoCacheHeaders(res);
         res.sendFile(path.join(__dirname, 'public', 'index.html'));
       } else {
         res.status(404).json({ error: 'API route not found' });

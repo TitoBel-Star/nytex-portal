@@ -151,6 +151,14 @@ export default function Administracion() {
 
   useEffect(() => {
     fetchOverview();
+    const onSync = () => fetchOverview();
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchOverview(); };
+    window.addEventListener('nytex:data-sync', onSync);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('nytex:data-sync', onSync);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   // --- HANDLERS CONTRATOS ---
