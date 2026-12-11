@@ -482,6 +482,8 @@ export default function PhaseWorkspaceView() {
           {/* Módulos individuales de la fase activa */}
           {filteredModules.map((mod) => {
             const isActive = activeTab === mod.id;
+            const numMatch = String(mod.name || '').match(/^\[([^\]]+)\]/);
+            const modNum = numMatch ? numMatch[1] : '';
             return (
               <button
                 key={mod.id}
@@ -489,13 +491,24 @@ export default function PhaseWorkspaceView() {
                   setActiveTab(mod.id);
                   navigate(`/app/workspace?phase=${activePhase}&mod=${mod.id}`, { replace: true });
                 }}
-                className={`w-full text-left py-2 px-2.5 rounded-xl text-xs flex items-center gap-2.5 transition-all ${
+                className={`w-full text-left py-2 px-2.5 rounded-xl text-xs flex items-center gap-2 transition-all ${
                   isActive
                     ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-500/20 ring-1 ring-cyan-400/30'
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/60 font-medium'
                 }`}
                 title={mod.name}
               >
+                {!isSidebarCollapsed && modNum && (
+                  <span
+                    className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md min-w-[28px] text-center flex-shrink-0 ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-800/90 text-cyan-300 border border-slate-700/70'
+                    }`}
+                  >
+                    {modNum}
+                  </span>
+                )}
                 <span className="text-base flex-shrink-0">{mod.icon}</span>
                 {!isSidebarCollapsed && (
                   <span className="truncate flex-1">{mod.label}</span>
