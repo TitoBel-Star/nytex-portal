@@ -22,6 +22,7 @@ export default function Tesoreria() {
   const [txType, setTxType] = useState('Ingreso'); // 'Ingreso' | 'Egreso' | 'Traspaso'
   const [category, setCategory] = useState('Operación Comercial');
   const [counterpartAccountCode, setCounterpartAccountCode] = useState('4102-01');
+  const [counterpartSearch, setCounterpartSearch] = useState('');
   const [amount, setAmount] = useState('');
   const [concept, setConcept] = useState('');
   const [reference, setReference] = useState('');
@@ -164,6 +165,7 @@ export default function Tesoreria() {
     setAmount('');
     setConcept('');
     setReference('');
+    setCounterpartSearch('');
     setModalOpen(true);
   };
 
@@ -685,6 +687,17 @@ export default function Tesoreria() {
   const selectedSourceBank = accounts.find(a => a.bankCode === bankCode);
   const selectedDestBank = accounts.find(a => a.bankCode === destinationBankCode);
   const counterpartAccountOptions = accountCatalog.filter(a => a.level !== 'Mayor');
+  const normalizeSearchText = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const filteredCounterpartOptions = counterpartSearch.trim()
+    ? counterpartAccountOptions.filter(acc => {
+        const q = normalizeSearchText(counterpartSearch.trim());
+        return (
+          normalizeSearchText(acc.code).includes(q) ||
+          normalizeSearchText(acc.name).includes(q) ||
+          normalizeSearchText(acc.accountType).includes(q)
+        );
+      })
+    : counterpartAccountOptions;
 
   return (
     <div className="h-full flex flex-col bg-[#f4f7f9] overflow-y-auto w-full">
@@ -1848,7 +1861,47 @@ export default function Tesoreria() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-purple-800 uppercase mb-1">Contrapartida Contable [12]</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-bold text-purple-800 uppercase">Contrapartida Contable [12]</label>
+                        {counterpartSearch.trim() && (
+                          <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-1.5 py-0.5 rounded">
+                            {filteredCounterpartOptions.length} {filteredCounterpartOptions.length === 1 ? 'cuenta' : 'cuentas'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative mb-1.5">
+                        <input
+                          type="text"
+                          placeholder="🔍 Filtrar por código o nombre (ej. 6102, IVA, gasto)..."
+                          value={counterpartSearch}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCounterpartSearch(val);
+                            const q = normalizeSearchText(val.trim());
+                            const matches = q
+                              ? counterpartAccountOptions.filter(acc =>
+                                  normalizeSearchText(acc.code).includes(q) ||
+                                  normalizeSearchText(acc.name).includes(q) ||
+                                  normalizeSearchText(acc.accountType).includes(q)
+                                )
+                              : counterpartAccountOptions;
+                            if (matches.length > 0 && !matches.some(m => m.code === counterpartAccountCode)) {
+                              setCounterpartAccountCode(matches[0].code);
+                            }
+                          }}
+                          className="w-full px-2.5 py-1.5 pr-7 border border-purple-200 rounded-lg text-xs text-gray-800 bg-white focus:outline-none focus:border-purple-500"
+                        />
+                        {counterpartSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setCounterpartSearch('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-bold"
+                            title="Limpiar búsqueda"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
                       <select
                         value={counterpartAccountCode}
                         onChange={(e) => setCounterpartAccountCode(e.target.value)}
@@ -1858,8 +1911,12 @@ export default function Tesoreria() {
                           <option value={txType === 'Ingreso' ? '4102-01' : '6102-01'}>
                             {txType === 'Ingreso' ? '4102-01 - Otros Ingresos Financieros' : '6102-01 - Gastos Administrativos'}
                           </option>
+                        ) : filteredCounterpartOptions.length === 0 ? (
+                          <option value={counterpartAccountCode}>
+                            Sin coincidencias para "{counterpartSearch}"
+                          </option>
                         ) : (
-                          counterpartAccountOptions.map(acc => (
+                          filteredCounterpartOptions.map(acc => (
                             <option key={acc.code} value={acc.code}>
                               {acc.code} - {acc.name}
                             </option>
