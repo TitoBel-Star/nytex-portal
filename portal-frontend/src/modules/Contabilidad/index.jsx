@@ -29,7 +29,7 @@ export default function Contabilidad() {
   const [searchAccountText, setSearchAccountText] = useState('');
   const [filterAccountType, setFilterAccountType] = useState('Todas');
 
-  // Modal Alta de Nueva Cuenta Auxiliar
+  // Modal Alta de Nueva Cuenta Auxiliar (+ Integración automática con Tesorería [10])
   const [showNewAccountModal, setShowNewAccountModal] = useState(false);
   const [newAccCode, setNewAccCode] = useState('');
   const [newAccName, setNewAccName] = useState('');
@@ -38,6 +38,13 @@ export default function Contabilidad() {
   const [newAccNature, setNewAccNature] = useState('Deudora');
   const [newAccParent, setNewAccParent] = useState('');
   const [newAccDesc, setNewAccDesc] = useState('');
+  const [newAccSyncTreasury, setNewAccSyncTreasury] = useState(true);
+  const [newAccBankType, setNewAccBankType] = useState('Corriente');
+  const [newAccBankNumber, setNewAccBankNumber] = useState('');
+  const [newAccInterestRate, setNewAccInterestRate] = useState('');
+  const [newAccTermDays, setNewAccTermDays] = useState('90');
+  const [newAccInitialBalance, setNewAccInitialBalance] = useState('0');
+  const [treasuryAccounts, setTreasuryAccounts] = useState([]);
 
   // Adición 1: Póliza Manual
   const [showManualModal, setShowManualModal] = useState(false);
@@ -59,14 +66,15 @@ export default function Contabilidad() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [resEntries, resTB, resDecl, resLibros, resRet, resFin, resAccounts] = await Promise.all([
+      const [resEntries, resTB, resDecl, resLibros, resRet, resFin, resAccounts, resTreasury] = await Promise.all([
         fetch('/api/contabilidad/entries'),
         fetch('/api/contabilidad/trial-balance'),
         fetch('/api/contabilidad/declaraciones'),
         fetch('/api/contabilidad/libros-iva'),
         fetch('/api/contabilidad/retenciones-f910'),
         fetch('/api/contabilidad/financial-statements'),
-        fetch('/api/contabilidad/accounts')
+        fetch('/api/contabilidad/accounts'),
+        fetch('/api/tesoreria/accounts')
       ]);
       if (resEntries.ok) setEntries(await resEntries.json());
       if (resTB.ok) setTrialBalance(await resTB.json());
@@ -75,6 +83,7 @@ export default function Contabilidad() {
       if (resRet.ok) setRetencionesF910(await resRet.json());
       if (resFin.ok) setFinancialStatements(await resFin.json());
       if (resAccounts.ok) setAccountCatalog(await resAccounts.json());
+      if (resTreasury.ok) setTreasuryAccounts(await resTreasury.json());
     } catch (err) {
       console.error('Error fetching Contabilidad data:', err);
     } finally {
@@ -190,6 +199,7 @@ export default function Contabilidad() {
     }
 
     try {
+      const isBankCode = newAccCode.trim().startsWith('1101-') && newAccLevel !== 'Mayor';
       const res = await fetch('/api/contabilidad/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -200,7 +210,13 @@ export default function Contabilidad() {
           accountType: newAccType,
           nature: newAccNature,
           parentCode: newAccParent,
-          description: newAccDesc
+          description: newAccDesc,
+          syncTreasury: isBankCode ? newAccSyncTreasury : false,
+          bankAccountType: newAccBankType,
+          accountNumber: newAccBankNumber.trim() || undefined,
+          interestRate: parseFloat(newAccInterestRate || 0),
+          termDays: newAccBankType === 'Plazo Fijo' ? parseInt(newAccTermDays || 90, 10) : 0,
+          initialBalance: parseFloat(newAccInitialBalance || 0)
         })
       });
       const data = await res.json();
@@ -211,6 +227,9 @@ export default function Contabilidad() {
         setNewAccName('');
         setNewAccDesc('');
         setNewAccParent('');
+        setNewAccBankNumber('');
+        setNewAccInterestRate('');
+        setNewAccInitialBalance('0');
         fetchData();
       } else {
         alert(data.error || 'Error al crear la cuenta auxiliar');
@@ -1236,9 +1255,24 @@ export default function Contabilidad() {
                         <tr key={idx} className="hover:bg-purple-50/20 transition">
                           <td className="p-3 font-bold text-purple-900">{acc.code}</td>
                           <td className="p-3 font-sans text-gray-900 font-medium">
-                            <span className={acc.level === 'Auxiliar' ? 'pl-4 text-emerald-950 font-semibold' : acc.level === 'Subcuenta' ? 'pl-2 text-indigo-950 font-bold' : 'font-extrabold text-[#0A2540]'}>
-                              {acc.level === 'Auxiliar' ? '↳ ' : acc.level === 'Subcuenta' ? '• ' : ''}{acc.name}
-                            </span>
+                            <div className="flex items-center flex-wrap gap-1.5">
+                              <span className={acc.level === 'Auxiliar' ? 'pl-4 text-emerald-950 font-semibold' : acc.level === 'Subcuenta' ? 'pl-2 text-indigo-950 font-bold' : 'font-extrabold text-[#0A2540]'}>
+                                {acc.level === 'Auxiliar' ? '↳ ' : acc.level === 'Subcuenta' ? '• ' : ''}{acc.name}
+                              </span>
+                              {(() => {
+                                const linked = treasuryAccounts.find(b => b.accountingCode === acc.code);
+                                return linked ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate('/app/tesoreria')}
+                                    className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.5 rounded hover:bg-blue-100"
+                                    title={`Sincronizada con Tesorería: ${linked.bankCode} (${linked.type})`}
+                                  >
+                                    🏦 {linked.accountCategory || 'Banco'} • {linked.bankCode}
+                                  </button>
+                                ) : null;
+                              })()}
+                            </div>
                           </td>
                           <td className="p-3 text-center">
                             <span className={`px-2 py-0.5 rounded text-[11px] font-bold border ${getLevelBadge(acc.level)}`}>
@@ -3486,6 +3520,104 @@ export default function Contabilidad() {
                     ))}
                   </select>
                 </div>
+
+                {/* Integración Automática con Tesorería [10] cuando es cuenta bancaria (1101-*) */}
+                {newAccCode.trim().startsWith('1101-') && newAccLevel !== 'Mayor' && (
+                  <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">🏦</span>
+                        <div>
+                          <div className="text-xs font-bold text-blue-900">Integración Automática con Tesorería [10]</div>
+                          <div className="text-[10px] text-blue-700">Esta cuenta aparecerá lista para depósitos, retiros y traspasos en Tesorería.</div>
+                        </div>
+                      </div>
+                      <label className="flex items-center gap-1.5 text-xs font-bold text-blue-900 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newAccSyncTreasury}
+                          onChange={(e) => setNewAccSyncTreasury(e.target.checked)}
+                          className="rounded text-blue-600"
+                        />
+                        Sincronizar
+                      </label>
+                    </div>
+
+                    {newAccSyncTreasury && (
+                      <div className="space-y-2.5 pt-1 border-t border-blue-200/70">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">Tipo de Cuenta Bancaria:</label>
+                            <select
+                              value={newAccBankType}
+                              onChange={(e) => setNewAccBankType(e.target.value)}
+                              className="w-full text-xs p-2 border border-blue-200 rounded-lg bg-white font-bold text-gray-800"
+                            >
+                              <option value="Corriente">🏦 Cuenta Corriente</option>
+                              <option value="Ahorros">💰 Cuenta de Ahorros</option>
+                              <option value="Plazo Fijo">⏳ Depósito a Plazo Fijo</option>
+                              <option value="Caja">💵 Caja / Efectivo</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">Número de Cuenta (Opcional):</label>
+                            <input
+                              type="text"
+                              placeholder="Auto-generado si vacío"
+                              value={newAccBankNumber}
+                              onChange={(e) => setNewAccBankNumber(e.target.value)}
+                              className="w-full text-xs p-2 border border-blue-200 rounded-lg bg-white font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">Saldo Inicial ($ USD):</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={newAccInitialBalance}
+                              onChange={(e) => setNewAccInitialBalance(e.target.value)}
+                              className="w-full text-xs p-2 border border-blue-200 rounded-lg bg-white font-mono font-bold"
+                            />
+                          </div>
+                          {(newAccBankType === 'Ahorros' || newAccBankType === 'Plazo Fijo') && (
+                            <div>
+                              <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">Tasa Anual (%):</label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                placeholder="ej. 5.50"
+                                value={newAccInterestRate}
+                                onChange={(e) => setNewAccInterestRate(e.target.value)}
+                                className="w-full text-xs p-2 border border-blue-200 rounded-lg bg-white font-mono"
+                              />
+                            </div>
+                          )}
+                          {newAccBankType === 'Plazo Fijo' && (
+                            <div>
+                              <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">Plazo (Días):</label>
+                              <select
+                                value={newAccTermDays}
+                                onChange={(e) => setNewAccTermDays(e.target.value)}
+                                className="w-full text-xs p-2 border border-blue-200 rounded-lg bg-white font-mono font-bold"
+                              >
+                                <option value="30">30 días</option>
+                                <option value="60">60 días</option>
+                                <option value="90">90 días</option>
+                                <option value="180">180 días</option>
+                                <option value="360">360 días</option>
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">Descripción y Uso Contable:</label>

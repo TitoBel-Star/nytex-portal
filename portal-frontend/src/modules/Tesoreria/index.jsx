@@ -6,17 +6,34 @@ export default function Tesoreria() {
   const [activeTab, setActiveTab] = useState('bancos'); // 'bancos', 'cajas', 'conciliacion', 'cierres'
   const [accounts, setAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  const [accountCatalog, setAccountCatalog] = useState([]);
+  const [accountFilter, setAccountFilter] = useState('Todas'); // 'Todas', 'Corriente', 'Ahorros', 'Plazo Fijo', 'Caja'
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  // Modal Nuevo Movimiento Bancario
+  // Modal Nuevo Movimiento / Traspaso Bancario
   const [modalOpen, setModalOpen] = useState(false);
   const [bankCode, setBankCode] = useState('');
-  const [txType, setTxType] = useState('Ingreso');
+  const [destinationBankCode, setDestinationBankCode] = useState('');
+  const [txType, setTxType] = useState('Ingreso'); // 'Ingreso' | 'Egreso' | 'Traspaso'
   const [category, setCategory] = useState('Operación Comercial');
+  const [counterpartAccountCode, setCounterpartAccountCode] = useState('4102-01');
   const [amount, setAmount] = useState('');
   const [concept, setConcept] = useState('');
   const [reference, setReference] = useState('');
+
+  // Modal Nueva Cuenta Bancaria (Corriente, Ahorros, Plazo Fijo, Caja)
+  const [newBankModalOpen, setNewBankModalOpen] = useState(false);
+  const [newBankCategory, setNewBankCategory] = useState('Corriente');
+  const [newBankName, setNewBankName] = useState('');
+  const [newBankAccountNumber, setNewBankAccountNumber] = useState('');
+  const [newBankCurrency, setNewBankCurrency] = useState('USD');
+  const [newBankInitialBalance, setNewBankInitialBalance] = useState('0');
+  const [newBankAccountingCode, setNewBankAccountingCode] = useState('');
+  const [newBankInterestRate, setNewBankInterestRate] = useState('');
+  const [newBankTermDays, setNewBankTermDays] = useState('90');
+  const [newBankMaturityDate, setNewBankMaturityDate] = useState('');
 
   // Estado Cajas y Fondos Fijos
   const [cajas, setCajas] = useState([]);
@@ -42,16 +59,19 @@ export default function Tesoreria() {
 
   const fetchBankData = async () => {
     try {
-      const [resAcc, resTx] = await Promise.all([
+      const [resAcc, resTx, resCat] = await Promise.all([
         fetch('/api/tesoreria/accounts'),
-        fetch('/api/tesoreria/transactions')
+        fetch('/api/tesoreria/transactions'),
+        fetch('/api/contabilidad/accounts')
       ]);
       if (resAcc.ok) {
         const accs = await resAcc.json();
         setAccounts(accs);
         if (accs.length > 0 && !bankCode) setBankCode(accs[0].bankCode);
+        if (accs.length > 1 && !destinationBankCode) setDestinationBankCode(accs[1].bankCode);
       }
       if (resTx.ok) setTransactions(await resTx.json());
+      if (resCat.ok) setAccountCatalog(await resCat.json());
     } catch (err) {
       console.error('Error fetching Tesoreria bank data:', err);
     }
@@ -104,36 +124,171 @@ export default function Tesoreria() {
     loadAll();
   }, []);
 
-  // Handlers Movimientos Bancarios
+  // Helpers de Apertura de Modales
+  const handleOpenMovementModal = (initialType = 'Ingreso', preselectedBankCode = null) => {
+    const src = preselectedBankCode || bankCode || (accounts[0]?.bankCode || '');
+    setTxType(initialType);
+    setBankCode(src);
+    if (initialType === 'Traspaso') {
+      const other = accounts.find(a => a.bankCode !== src);
+      setDestinationBankCode(other ? other.bankCode : '');
+      setCategory('Traspaso entre Cuentas');
+    } else if (initialType === 'Ingreso') {
+      setCounterpartAccountCode('4102-01');
+      setCategory('Operación Comercial');
+    } else {
+      setCounterpartAccountCode('6102-01');
+      setCategory('Operación Comercial');
+    }
+    setAmount('');
+    setConcept('');
+    setReference('');
+    setModalOpen(true);
+  };
+
+  const handleOpenInterestModal = (acc) => {
+    const rate = parseFloat(acc.interestRate) || 0;
+    const days = acc.accountCategory === 'Plazo Fijo' && acc.termDays > 0 ? acc.termDays : 30;
+    const estInterest = rate > 0 ? Math.round(((acc.balance || 0) * (rate / 100) * (days / 360)) * 100) / 100 : '';
+    setTxType('Ingreso');
+    setBankCode(acc.bankCode);
+    setCategory('Intereses / Rendimientos');
+    setCounterpartAccountCode('4102-01');
+    setAmount(estInterest ? String(estInterest) : '');
+    setConcept(`Acreditación de intereses (${rate > 0 ? `${rate}% anual` : 'rendimiento'}) - ${acc.bankName}`);
+    setReference(`INT-${acc.bankCode}-${new Date().toISOString().slice(0, 7)}`);
+    setModalOpen(true);
+  };
+
+  // Handlers Movimientos Bancarios y Traspasos entre Cuentas
   const handleCreateTx = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    const parsedAmount = parseFloat(amount);
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      alert('Ingrese un monto válido mayor a $0.00');
+      return;
+    }
+
+    setSubmitting(true);
     try {
-      const res = await fetch('/api/tesoreria/transactions', {
+      if (txType === 'Traspaso') {
+        if (!bankCode || !destinationBankCode) {
+          alert('Seleccione la cuenta origen y la cuenta destino para el traspaso.');
+          setSubmitting(false);
+          return;
+        }
+        if (bankCode === destinationBankCode) {
+          alert('La cuenta origen y la cuenta destino deben ser diferentes.');
+          setSubmitting(false);
+          return;
+        }
+        const res = await fetch('/api/tesoreria/transfers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sourceBankCode: bankCode,
+            destinationBankCode,
+            amount: parsedAmount,
+            concept,
+            reference: reference || `TRF-${Math.floor(100000 + Math.random() * 900000)}`
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setActionMessage(`✓ ${data.message}`);
+          setTimeout(() => setActionMessage(''), 8000);
+          setModalOpen(false);
+          setAmount('');
+          setConcept('');
+          setReference('');
+          await fetchBankData();
+          await fetchConciliacionData();
+        } else {
+          alert(data.error || 'Error al realizar traspaso entre cuentas');
+        }
+      } else {
+        const res = await fetch('/api/tesoreria/transactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bankCode,
+            type: txType,
+            category,
+            counterpartAccountCode,
+            amount: parsedAmount,
+            concept,
+            reference: reference || `REF-${Math.floor(100000 + Math.random() * 900000)}`
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setActionMessage(`✓ Movimiento bancario ${data.transaction?.txCode || ''} registrado y póliza contable ${data.journalEntry?.entryCode || ''} generada automáticamente.`);
+          setTimeout(() => setActionMessage(''), 7000);
+          setModalOpen(false);
+          setAmount('');
+          setConcept('');
+          setReference('');
+          await fetchBankData();
+          await fetchConciliacionData();
+        } else {
+          alert(data.error || 'Error al registrar movimiento');
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error de conexión: ' + err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Handler Alta de Nueva Cuenta Bancaria (Integrada con Contabilidad [12])
+  const handleCreateBankAccount = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    if (!newBankName.trim()) {
+      alert('Ingrese el nombre del banco o de la cuenta.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/tesoreria/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          bankCode,
-          type: txType,
-          category,
-          amount: parseFloat(amount),
-          concept,
-          reference: reference || `REF-${Math.floor(100000 + Math.random() * 900000)}`
+          bankName: newBankName.trim(),
+          accountCategory: newBankCategory,
+          accountNumber: newBankAccountNumber.trim() || undefined,
+          currency: newBankCurrency,
+          initialBalance: parseFloat(newBankInitialBalance || 0),
+          accountingCode: newBankAccountingCode.trim() || undefined,
+          interestRate: parseFloat(newBankInterestRate || 0),
+          termDays: newBankCategory === 'Plazo Fijo' ? parseInt(newBankTermDays || 90, 10) : 0,
+          maturityDate: newBankCategory === 'Plazo Fijo' ? (newBankMaturityDate || null) : null
         })
       });
       const data = await res.json();
       if (res.ok) {
-        setActionMessage(`✓ Movimiento bancario registrado exitosamente y póliza contable ${data.journalEntry?.entryCode} generada.`);
-        setTimeout(() => setActionMessage(''), 6000);
-        setModalOpen(false);
-        setAmount('');
-        setConcept('');
-        fetchBankData();
-        fetchConciliacionData();
+        setActionMessage(`✓ ${data.message}${data.journalEntry ? ` Póliza de apertura: ${data.journalEntry.entryCode}.` : ''}`);
+        setTimeout(() => setActionMessage(''), 8000);
+        setNewBankModalOpen(false);
+        setNewBankName('');
+        setNewBankAccountNumber('');
+        setNewBankInitialBalance('0');
+        setNewBankAccountingCode('');
+        setNewBankInterestRate('');
+        setNewBankMaturityDate('');
+        await fetchBankData();
       } else {
-        alert(data.error || 'Error al registrar movimiento');
+        alert(data.error || 'Error al crear la cuenta bancaria');
       }
     } catch (err) {
       console.error(err);
+      alert('Error de conexión: ' + err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -289,6 +444,23 @@ export default function Tesoreria() {
   const totalEgresos = transactions.filter(t => t.type === 'Egreso').reduce((sum, t) => sum + (t.amount || 0), 0);
   const netCashFlow = totalIngresos - totalEgresos;
 
+  const filteredAccounts = accountFilter === 'Todas'
+    ? accounts
+    : accounts.filter(a => (a.accountCategory || 'Corriente') === accountFilter);
+
+  const categoryBadgeStyle = (cat) => {
+    switch (cat) {
+      case 'Ahorros': return { badge: 'bg-emerald-100 text-emerald-800 border-emerald-200', icon: '💰', label: 'Cuenta de Ahorros' };
+      case 'Plazo Fijo': return { badge: 'bg-purple-100 text-purple-800 border-purple-200', icon: '⏳', label: 'Plazo Fijo' };
+      case 'Caja': return { badge: 'bg-amber-100 text-amber-800 border-amber-200', icon: '💵', label: 'Caja / Efectivo' };
+      default: return { badge: 'bg-blue-100 text-blue-800 border-blue-200', icon: '🏦', label: 'Cuenta Corriente' };
+    }
+  };
+
+  const selectedSourceBank = accounts.find(a => a.bankCode === bankCode);
+  const selectedDestBank = accounts.find(a => a.bankCode === destinationBankCode);
+  const counterpartAccountOptions = accountCatalog.filter(a => a.level !== 'Mayor');
+
   return (
     <div className="h-full flex flex-col bg-[#f4f7f9] overflow-y-auto w-full">
       {/* Top Header */}
@@ -328,7 +500,19 @@ export default function Tesoreria() {
               Monitor Financiero ➔
             </button>
             <button 
-              onClick={() => setModalOpen(true)}
+              onClick={() => setNewBankModalOpen(true)}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 rounded-md text-xs font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>🏦</span> + Nueva Cuenta Bancaria
+            </button>
+            <button 
+              onClick={() => handleOpenMovementModal('Traspaso')}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-1.5 rounded-md text-xs font-bold shadow-sm transition flex items-center gap-1.5"
+            >
+              <span>⇄</span> Traspaso entre Cuentas
+            </button>
+            <button 
+              onClick={() => handleOpenMovementModal('Ingreso')}
               className="bg-[#006EAD] hover:bg-[#005587] text-white px-4 py-1.5 rounded-md text-xs font-bold shadow-sm transition flex items-center gap-1.5"
             >
               <span>+</span> Movimiento Bancario
@@ -456,38 +640,138 @@ export default function Tesoreria() {
               </div>
             </div>
 
+            {/* Filtros por Tipo de Cuenta (Corriente, Ahorros, Plazo Fijo, Caja) */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-xl border border-gray-200 px-4 py-3 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-gray-500 uppercase mr-1">Portafolio de Cuentas:</span>
+                {[
+                  { key: 'Todas', label: 'Todas', icon: '🏛️' },
+                  { key: 'Corriente', label: 'Corriente', icon: '🏦' },
+                  { key: 'Ahorros', label: 'Ahorros', icon: '💰' },
+                  { key: 'Plazo Fijo', label: 'Plazo Fijo', icon: '⏳' },
+                  { key: 'Caja', label: 'Caja', icon: '💵' }
+                ].map(tab => {
+                  const list = tab.key === 'Todas' ? accounts : accounts.filter(a => (a.accountCategory || 'Corriente') === tab.key);
+                  const subtotal = list.reduce((s, a) => s + (a.balance || 0), 0);
+                  const isActive = accountFilter === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      onClick={() => setAccountFilter(tab.key)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border ${
+                        isActive
+                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                          : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                      }`}
+                    >
+                      <span>{tab.icon}</span>
+                      <span>{tab.label} ({list.length})</span>
+                      {tab.key !== 'Todas' && list.length > 0 && (
+                        <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${isActive ? 'bg-white/20 text-white' : 'bg-white text-gray-600'}`}>
+                          ${subtotal.toLocaleString('es-MX', { maximumFractionDigits: 0 })}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                🔗 Integración Bidireccional Activa con Contabilidad [12]
+              </span>
+            </div>
+
             {/* Tarjetas de Cuentas Bancarias */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {accounts.map(acc => (
-                <div key={acc.id} className="bg-white rounded-xl p-5 border border-gray-200 shadow-xs flex flex-col justify-between space-y-3">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <span className="text-xs font-mono font-bold text-[#006EAD] bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                        {acc.bankCode}
+              {filteredAccounts.length === 0 ? (
+                <div className="col-span-full bg-white rounded-xl p-8 border border-dashed border-gray-300 text-center space-y-2">
+                  <p className="text-sm font-bold text-gray-700">No hay cuentas registradas en la categoría "{accountFilter}".</p>
+                  <p className="text-xs text-gray-500">Crea una cuenta Corriente, de Ahorros o Plazo Fijo y se vinculará automáticamente al Catálogo Contable (1101).</p>
+                  <button
+                    onClick={() => { setNewBankCategory(accountFilter === 'Todas' ? 'Corriente' : accountFilter); setNewBankModalOpen(true); }}
+                    className="mt-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 rounded-lg text-xs font-bold"
+                  >
+                    + Crear Cuenta {accountFilter === 'Todas' ? 'Bancaria' : accountFilter}
+                  </button>
+                </div>
+              ) : filteredAccounts.map(acc => {
+                const cat = acc.accountCategory || 'Corriente';
+                const style = categoryBadgeStyle(cat);
+                return (
+                  <div key={acc.id} className="bg-white rounded-xl p-5 border border-gray-200 shadow-xs flex flex-col justify-between space-y-3 hover:border-blue-300 transition">
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="text-[11px] font-mono font-bold text-[#006EAD] bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                            {acc.bankCode}
+                          </span>
+                          {acc.accountingCode && (
+                            <span
+                              title={`Cuenta contable vinculada en Módulo [12]: ${acc.accountingName || acc.bankName}`}
+                              className="text-[10px] font-mono font-bold text-purple-800 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 cursor-pointer hover:bg-purple-100"
+                              onClick={() => navigate('/app/contabilidad')}
+                            >
+                              📖 {acc.accountingCode}
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="font-bold text-gray-900 text-sm mt-1.5 truncate" title={acc.bankName}>{acc.bankName}</h4>
+                        <p className="text-xs text-gray-500 font-mono">Cuenta: {acc.accountNumber}</p>
+                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${style.badge}`}>
+                        {style.icon} {style.label}
                       </span>
-                      <h4 className="font-bold text-gray-900 text-sm mt-1">{acc.bankName}</h4>
-                      <p className="text-xs text-gray-500 font-mono">Cuenta: {acc.accountNumber}</p>
                     </div>
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-700">
-                      {acc.type}
-                    </span>
-                  </div>
-                  <div className="border-t border-gray-100 pt-3 flex justify-between items-end">
-                    <div>
-                      <span className="text-[10px] text-gray-400 font-bold uppercase">Saldo Disponible:</span>
-                      <div className="text-xl font-extrabold text-[#0A2540] font-mono">
-                        ${acc.balance.toLocaleString('es-MX', { minimumFractionDigits: 2 })} {acc.currency}
+
+                    {/* Detalles financieros para Ahorros y Plazo Fijo */}
+                    {(cat === 'Ahorros' || cat === 'Plazo Fijo') && (
+                      <div className={`rounded-lg px-3 py-2 text-[11px] border flex flex-wrap items-center justify-between gap-2 ${
+                        cat === 'Plazo Fijo' ? 'bg-purple-50/70 border-purple-100 text-purple-900' : 'bg-emerald-50/70 border-emerald-100 text-emerald-900'
+                      }`}>
+                        <span>Tasa: <strong className="font-mono">{(acc.interestRate || 0).toFixed(2)}% anual</strong></span>
+                        {cat === 'Plazo Fijo' && acc.termDays > 0 && (
+                          <span>Plazo: <strong className="font-mono">{acc.termDays}d</strong></span>
+                        )}
+                        {cat === 'Plazo Fijo' && acc.maturityDate && (
+                          <span>Vence: <strong className="font-mono">{acc.maturityDate}</strong></span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="border-t border-gray-100 pt-3 flex justify-between items-end gap-2">
+                      <div>
+                        <span className="text-[10px] text-gray-400 font-bold uppercase">Saldo Disponible:</span>
+                        <div className="text-xl font-extrabold text-[#0A2540] font-mono">
+                          ${(acc.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {acc.currency}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        {(cat === 'Ahorros' || cat === 'Plazo Fijo') && (
+                          <button
+                            onClick={() => handleOpenInterestModal(acc)}
+                            className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200"
+                            title="Acreditar intereses ganados con póliza automática"
+                          >
+                            📈 Intereses
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleOpenMovementModal('Traspaso', acc.bankCode)}
+                          className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 px-2 py-1 rounded-lg border border-indigo-200"
+                          title="Traspasar fondos desde esta cuenta hacia otra cuenta"
+                        >
+                          ⇄ Traspasar
+                        </button>
+                        <button 
+                          onClick={() => { setActiveTab('conciliacion'); setRecBankCode(acc.bankCode); fetchConciliacionData(acc.bankCode); }}
+                          className="text-[11px] font-bold text-blue-600 hover:text-blue-800 bg-blue-50 px-2 py-1 rounded-lg border border-blue-200"
+                        >
+                          Conciliar ➔
+                        </button>
                       </div>
                     </div>
-                    <button 
-                      onClick={() => { setActiveTab('conciliacion'); setRecBankCode(acc.bankCode); fetchConciliacionData(acc.bankCode); }}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200"
-                    >
-                      Conciliar ➔
-                    </button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Tabla de Movimientos Bancarios */}
@@ -501,57 +785,87 @@ export default function Tesoreria() {
                 <table className="w-full text-left text-sm">
                   <thead className="bg-gray-50 text-gray-500 text-xs uppercase font-bold border-b border-gray-100">
                     <tr>
-                      <th className="px-6 py-3.5">Folio TX</th>
-                      <th className="px-6 py-3.5">Fecha</th>
-                      <th className="px-6 py-3.5">Cuenta Bancaria</th>
-                      <th className="px-6 py-3.5">Concepto / Referencia</th>
-                      <th className="px-6 py-3.5">Categoría</th>
-                      <th className="px-6 py-3.5 text-right">Monto</th>
-                      <th className="px-6 py-3.5 text-center">Estado</th>
+                      <th className="px-5 py-3.5">Folio TX</th>
+                      <th className="px-5 py-3.5">Fecha</th>
+                      <th className="px-5 py-3.5">Cuenta Bancaria</th>
+                      <th className="px-5 py-3.5">Concepto / Referencia</th>
+                      <th className="px-5 py-3.5">Categoría / Tipo</th>
+                      <th className="px-5 py-3.5">Póliza Contable</th>
+                      <th className="px-5 py-3.5 text-right">Monto</th>
+                      <th className="px-5 py-3.5 text-center">Estado</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {loading ? (
                       <tr>
-                        <td colSpan="7" className="px-6 py-8 text-center text-gray-400">Cargando movimientos bancarios...</td>
+                        <td colSpan="8" className="px-6 py-8 text-center text-gray-400">Cargando movimientos bancarios...</td>
                       </tr>
                     ) : transactions.length === 0 ? (
                       <tr>
-                        <td colSpan="7" className="px-6 py-8 text-center text-gray-400">No hay movimientos registrados.</td>
+                        <td colSpan="8" className="px-6 py-8 text-center text-gray-400">No hay movimientos registrados.</td>
                       </tr>
                     ) : (
-                      transactions.map(tx => (
-                        <tr key={tx.id} className="hover:bg-blue-50/20 transition">
-                          <td className="px-6 py-4 font-mono font-bold text-[#006EAD]">
-                            {tx.txCode}
-                          </td>
-                          <td className="px-6 py-4 text-xs text-gray-600">
-                            {tx.date}
-                          </td>
-                          <td className="px-6 py-4 font-mono text-xs text-gray-700">
-                            {tx.bankCode}
-                          </td>
-                          <td className="px-6 py-4">
-                            <div className="font-semibold text-gray-800">{tx.concept}</div>
-                            <div className="text-xs text-gray-400 font-mono">Ref: {tx.reference}</div>
-                          </td>
-                          <td className="px-6 py-4 text-xs">
-                            <span className="px-2 py-0.5 bg-gray-100 text-gray-700 rounded-full font-semibold">
-                              {tx.category}
-                            </span>
-                          </td>
-                          <td className={`px-6 py-4 text-right font-mono font-extrabold text-base ${
-                            tx.type === 'Ingreso' ? 'text-emerald-600' : 'text-red-600'
-                          }`}>
-                            {tx.type === 'Ingreso' ? '+' : '-'}${tx.amount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
-                          </td>
-                          <td className="px-6 py-4 text-center">
-                            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                              ✓ Conciliado
-                            </span>
-                          </td>
-                        </tr>
-                      ))
+                      transactions.map(tx => {
+                        const isInbound = tx.type === 'Ingreso' || tx.type === 'Traspaso Entrada';
+                        const isTransfer = tx.type === 'Traspaso Salida' || tx.type === 'Traspaso Entrada';
+                        const bankObj = accounts.find(a => a.bankCode === tx.bankCode);
+                        return (
+                          <tr key={tx.id} className="hover:bg-blue-50/20 transition">
+                            <td className="px-5 py-4 font-mono font-bold text-[#006EAD] text-xs">
+                              {tx.txCode}
+                            </td>
+                            <td className="px-5 py-4 text-xs text-gray-600 font-mono">
+                              {tx.date}
+                            </td>
+                            <td className="px-5 py-4">
+                              <div className="font-mono text-xs font-bold text-gray-800">{tx.bankCode}</div>
+                              {bankObj && (
+                                <div className="text-[11px] text-gray-500 truncate max-w-[180px]">{bankObj.bankName}</div>
+                              )}
+                            </td>
+                            <td className="px-5 py-4">
+                              <div className="font-semibold text-gray-800 text-xs">{tx.concept}</div>
+                              <div className="text-[11px] text-gray-400 font-mono">
+                                Ref: {tx.reference}{tx.counterpartAccountCode ? ` • Cta: ${tx.counterpartAccountCode}` : ''}
+                              </div>
+                            </td>
+                            <td className="px-5 py-4 text-xs">
+                              <span className={`px-2 py-0.5 rounded-full font-semibold border ${
+                                isTransfer
+                                  ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                  : 'bg-gray-100 text-gray-700 border-gray-200'
+                              }`}>
+                                {isTransfer ? `⇄ ${tx.type}` : tx.category}
+                              </span>
+                            </td>
+                            <td className="px-5 py-4">
+                              {tx.journalEntryCode ? (
+                                <button
+                                  onClick={() => navigate('/app/contabilidad')}
+                                  className="font-mono text-[11px] font-bold text-purple-800 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2 py-0.5 rounded transition"
+                                  title="Ver póliza en Módulo [12] Contabilidad"
+                                >
+                                  📖 {tx.journalEntryCode}
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-gray-400 font-mono">—</span>
+                              )}
+                            </td>
+                            <td className={`px-5 py-4 text-right font-mono font-extrabold text-sm ${
+                              isTransfer
+                                ? (isInbound ? 'text-indigo-700' : 'text-indigo-500')
+                                : (isInbound ? 'text-emerald-600' : 'text-red-600')
+                            }`}>
+                              {isInbound ? '+' : '-'}${(tx.amount || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="px-5 py-4 text-center">
+                              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                ✓ Conciliado
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -1063,52 +1377,164 @@ export default function Tesoreria() {
         {/* MODALES */}
         {/* ========================================================================= */}
 
-        {/* Modal Registrar Movimiento Bancario */}
+        {/* Modal Registrar Movimiento Bancario o Traspaso entre Cuentas */}
         {modalOpen && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-fade-in">
+            <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-fade-in max-h-[92vh] overflow-y-auto">
               <div className="flex justify-between items-center border-b pb-3">
                 <div>
-                  <h3 className="text-lg font-bold text-[#0A2540]">Nuevo Movimiento en Tesorería</h3>
-                  <p className="text-xs text-gray-500">Con generación automática de póliza contable</p>
+                  <h3 className="text-lg font-bold text-[#0A2540]">
+                    {txType === 'Traspaso' ? '⇄ Traspaso entre Cuentas Bancarias' : 'Nuevo Movimiento en Tesorería'}
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    {txType === 'Traspaso'
+                      ? 'Reclasificación directa entre cuentas (Corriente, Ahorros, Plazo Fijo, Caja) con póliza de Diario automática'
+                      : 'Con generación automática de póliza contable vinculada a la subcuenta del banco'}
+                  </p>
                 </div>
                 <button onClick={() => setModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
               </div>
 
               <form onSubmit={handleCreateTx} className="space-y-4 text-sm">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Tipo de Movimiento</label>
-                    <select
-                      value={txType}
-                      onChange={(e) => setTxType(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 focus:outline-none focus:border-blue-600"
-                    >
-                      <option value="Ingreso">Ingreso (+)</option>
-                      <option value="Egreso">Egreso (-)</option>
-                    </select>
+                {/* Selector rápido de tipo de operación */}
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">Tipo de Operación</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { val: 'Ingreso', label: 'Ingreso (+)', active: 'bg-emerald-600 text-white border-emerald-600', idle: 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-emerald-50' },
+                      { val: 'Egreso', label: 'Egreso (-)', active: 'bg-red-600 text-white border-red-600', idle: 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-red-50' },
+                      { val: 'Traspaso', label: '⇄ Traspaso', active: 'bg-indigo-600 text-white border-indigo-600', idle: 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-indigo-50' }
+                    ].map(opt => (
+                      <button
+                        type="button"
+                        key={opt.val}
+                        onClick={() => {
+                          setTxType(opt.val);
+                          if (opt.val === 'Ingreso') {
+                            setCounterpartAccountCode('4102-01');
+                            setCategory('Operación Comercial');
+                          } else if (opt.val === 'Egreso') {
+                            setCounterpartAccountCode('6102-01');
+                            setCategory('Operación Comercial');
+                          } else {
+                            setCategory('Traspaso entre Cuentas');
+                            if (!destinationBankCode || destinationBankCode === bankCode) {
+                              const other = accounts.find(a => a.bankCode !== bankCode);
+                              if (other) setDestinationBankCode(other.bankCode);
+                            }
+                          }
+                        }}
+                        className={`py-2 px-2 rounded-lg text-xs font-bold border transition ${txType === opt.val ? opt.active : opt.idle}`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
+                </div>
+
+                {/* Cuenta Origen / Cuenta Bancaria */}
+                <div className={txType === 'Traspaso' ? 'grid grid-cols-1 md:grid-cols-2 gap-3' : ''}>
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Cuenta Bancaria</label>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
+                      {txType === 'Traspaso' ? 'Cuenta Origen (Sale dinero)' : 'Cuenta Bancaria'}
+                    </label>
                     <select
                       value={bankCode}
-                      onChange={(e) => setBankCode(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 focus:outline-none focus:border-blue-600"
+                      onChange={(e) => {
+                        const nextSrc = e.target.value;
+                        setBankCode(nextSrc);
+                        if (txType === 'Traspaso' && destinationBankCode === nextSrc) {
+                          const other = accounts.find(a => a.bankCode !== nextSrc);
+                          setDestinationBankCode(other ? other.bankCode : '');
+                        }
+                      }}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs font-semibold focus:outline-none focus:border-blue-600"
                     >
                       {accounts.map(acc => (
                         <option key={acc.bankCode} value={acc.bankCode}>
-                          {acc.bankName}
+                          {acc.bankName} [{acc.accountCategory || 'Corriente'}] (${(acc.balance || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 })})
                         </option>
                       ))}
                     </select>
+                    {selectedSourceBank && (
+                      <span className="text-[10px] text-gray-500 font-mono block mt-1">
+                        Cta. Contable: <strong>{selectedSourceBank.accountingCode || '1101-01'}</strong> • Disponible: ${(selectedSourceBank.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                      </span>
+                    )}
                   </div>
+
+                  {txType === 'Traspaso' && (
+                    <div>
+                      <label className="block text-xs font-bold text-indigo-700 uppercase mb-1">Cuenta Destino (Entra dinero)</label>
+                      <select
+                        value={destinationBankCode}
+                        onChange={(e) => setDestinationBankCode(e.target.value)}
+                        className="w-full px-3 py-2 border border-indigo-300 rounded-lg text-gray-800 text-xs font-semibold focus:outline-none focus:border-indigo-600 bg-indigo-50/30"
+                        required
+                      >
+                        <option value="">-- Seleccionar cuenta destino --</option>
+                        {accounts.filter(a => a.bankCode !== bankCode).map(acc => (
+                          <option key={acc.bankCode} value={acc.bankCode}>
+                            {acc.bankName} [{acc.accountCategory || 'Corriente'}] (${(acc.balance || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 })})
+                          </option>
+                        ))}
+                      </select>
+                      {selectedDestBank && (
+                        <span className="text-[10px] text-indigo-700 font-mono block mt-1">
+                          Cta. Contable: <strong>{selectedDestBank.accountingCode || '1101-01'}</strong> • Saldo actual: ${(selectedDestBank.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
+
+                {/* Contrapartida Contable (solo para Ingreso / Egreso) */}
+                {txType !== 'Traspaso' && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Categoría</label>
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs font-semibold"
+                      >
+                        <option value="Operación Comercial">Operación Comercial</option>
+                        <option value="Intereses / Rendimientos">Intereses / Rendimientos</option>
+                        <option value="Comisiones Bancarias">Comisiones Bancarias</option>
+                        <option value="Aportación de Capital">Aportación de Capital</option>
+                        <option value="Pago de Servicios">Pago de Servicios</option>
+                        <option value="Operación Manual">Operación Manual</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-purple-800 uppercase mb-1">Contrapartida Contable [12]</label>
+                      <select
+                        value={counterpartAccountCode}
+                        onChange={(e) => setCounterpartAccountCode(e.target.value)}
+                        className="w-full px-3 py-2 border border-purple-200 bg-purple-50/30 rounded-lg text-gray-800 text-xs font-mono font-semibold"
+                      >
+                        {counterpartAccountOptions.length === 0 ? (
+                          <option value={txType === 'Ingreso' ? '4102-01' : '6102-01'}>
+                            {txType === 'Ingreso' ? '4102-01 - Otros Ingresos Financieros' : '6102-01 - Gastos Administrativos'}
+                          </option>
+                        ) : (
+                          counterpartAccountOptions.map(acc => (
+                            <option key={acc.code} value={acc.code}>
+                              {acc.code} - {acc.name}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Monto ($ USD)</label>
                   <input
                     type="number"
                     step="0.01"
+                    min="0.01"
                     required
                     placeholder="0.00"
                     value={amount}
@@ -1122,7 +1548,9 @@ export default function Tesoreria() {
                   <input
                     type="text"
                     required
-                    placeholder="ej. Rendimiento Financiero / Pago de Servicios"
+                    placeholder={txType === 'Traspaso'
+                      ? 'ej. Traslado de fondos a cuenta de ahorros / inversión a plazo fijo'
+                      : 'ej. Rendimiento Financiero / Pago de Servicios'}
                     value={concept}
                     onChange={(e) => setConcept(e.target.value)}
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-sm focus:outline-none focus:border-blue-600"
@@ -1140,6 +1568,50 @@ export default function Tesoreria() {
                   />
                 </div>
 
+                {/* Vista previa automática de la Póliza Contable */}
+                {parseFloat(amount) > 0 && selectedSourceBank && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] space-y-1">
+                    <div className="font-bold text-slate-700 flex items-center justify-between">
+                      <span>📖 Previsualización de Póliza Automática (Partida Doble)</span>
+                      <span className="text-emerald-700">✓ Cuadrada</span>
+                    </div>
+                    {txType === 'Traspaso' && selectedDestBank ? (
+                      <div className="font-mono space-y-0.5 text-slate-600">
+                        <div className="flex justify-between">
+                          <span>DEBE: {selectedDestBank.accountingCode || '1101-01'} ({selectedDestBank.bankName})</span>
+                          <strong className="text-emerald-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>HABER: {selectedSourceBank.accountingCode || '1101-01'} ({selectedSourceBank.bankName})</span>
+                          <strong className="text-red-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        </div>
+                      </div>
+                    ) : txType === 'Ingreso' ? (
+                      <div className="font-mono space-y-0.5 text-slate-600">
+                        <div className="flex justify-between">
+                          <span>DEBE: {selectedSourceBank.accountingCode || '1101-01'} ({selectedSourceBank.bankName})</span>
+                          <strong className="text-emerald-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>HABER: {counterpartAccountCode}</span>
+                          <strong className="text-red-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="font-mono space-y-0.5 text-slate-600">
+                        <div className="flex justify-between">
+                          <span>DEBE: {counterpartAccountCode}</span>
+                          <strong className="text-emerald-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>HABER: {selectedSourceBank.accountingCode || '1101-01'} ({selectedSourceBank.bankName})</span>
+                          <strong className="text-red-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex justify-end gap-2 pt-3 border-t">
                   <button
                     type="button"
@@ -1150,9 +1622,191 @@ export default function Tesoreria() {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 text-sm bg-[#006EAD] hover:bg-[#005587] text-white font-bold rounded-lg shadow-sm transition"
+                    disabled={submitting}
+                    className={`px-5 py-2 text-sm text-white font-bold rounded-lg shadow-sm transition ${
+                      txType === 'Traspaso'
+                        ? 'bg-indigo-600 hover:bg-indigo-700'
+                        : 'bg-[#006EAD] hover:bg-[#005587]'
+                    } disabled:opacity-50`}
                   >
-                    Confirmar y Contabilizar
+                    {submitting ? 'Procesando...' : txType === 'Traspaso' ? 'Ejecutar Traspaso y Contabilizar' : 'Confirmar y Contabilizar'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Nueva Cuenta Bancaria (Corriente, Ahorros, Plazo Fijo, Caja) */}
+        {newBankModalOpen && (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-fade-in max-h-[92vh] overflow-y-auto">
+              <div className="flex justify-between items-center border-b pb-3">
+                <div>
+                  <h3 className="text-lg font-bold text-[#0A2540]">🏦 Alta de Cuenta Bancaria Integrada</h3>
+                  <p className="text-xs text-gray-500">Se crea en Tesorería [10] y se registra automáticamente en el Catálogo Contable [12]</p>
+                </div>
+                <button onClick={() => setNewBankModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+              </div>
+
+              <form onSubmit={handleCreateBankAccount} className="space-y-4 text-sm">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">Tipo de Cuenta Bancaria</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { val: 'Corriente', icon: '🏦', title: 'Cuenta Corriente', sub: 'Subcuenta 1101-01-xx' },
+                      { val: 'Ahorros', icon: '💰', title: 'Cuenta de Ahorros', sub: 'Subcuenta 1101-03-xx' },
+                      { val: 'Plazo Fijo', icon: '⏳', title: 'Depósito a Plazo Fijo', sub: 'Subcuenta 1101-04-xx' },
+                      { val: 'Caja', icon: '💵', title: 'Caja / Efectivo', sub: 'Subcuenta 1101-05-xx' }
+                    ].map(opt => (
+                      <button
+                        type="button"
+                        key={opt.val}
+                        onClick={() => setNewBankCategory(opt.val)}
+                        className={`p-2.5 rounded-xl border text-left transition ${
+                          newBankCategory === opt.val
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                            : 'bg-gray-50 text-gray-800 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        <div className="font-bold text-xs flex items-center gap-1.5">
+                          <span>{opt.icon}</span> {opt.title}
+                        </div>
+                        <div className={`text-[10px] font-mono mt-0.5 ${newBankCategory === opt.val ? 'text-slate-300' : 'text-gray-500'}`}>
+                          {opt.sub}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Nombre del Banco / Cuenta</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="ej. Banorte - Cuenta Jehova Jireh / Banco Agrícola Plazo Fijo"
+                    value={newBankName}
+                    onChange={(e) => setNewBankName(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Número de Cuenta (Opcional)</label>
+                    <input
+                      type="text"
+                      placeholder="Auto-generado si vacío"
+                      value={newBankAccountNumber}
+                      onChange={(e) => setNewBankAccountNumber(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 font-mono text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Moneda</label>
+                    <select
+                      value={newBankCurrency}
+                      onChange={(e) => setNewBankCurrency(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs font-bold"
+                    >
+                      <option value="USD">USD ($ Dólares)</option>
+                      <option value="MXN">MXN ($ Pesos)</option>
+                      <option value="EUR">EUR (€ Euros)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {(newBankCategory === 'Ahorros' || newBankCategory === 'Plazo Fijo') && (
+                  <div className="bg-purple-50/60 border border-purple-200 rounded-xl p-3 space-y-3">
+                    <div className="text-[11px] font-bold text-purple-900">
+                      {newBankCategory === 'Plazo Fijo' ? '⏳ Condiciones del Depósito a Plazo Fijo' : '💰 Condiciones de Cuenta de Ahorros'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Tasa de Interés Anual (%)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder={newBankCategory === 'Plazo Fijo' ? 'ej. 6.50' : 'ej. 2.25'}
+                          value={newBankInterestRate}
+                          onChange={(e) => setNewBankInterestRate(e.target.value)}
+                          className="w-full px-3 py-1.5 border border-purple-200 rounded-lg font-mono text-xs bg-white"
+                        />
+                      </div>
+                      {newBankCategory === 'Plazo Fijo' && (
+                        <div>
+                          <label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Plazo (Días)</label>
+                          <select
+                            value={newBankTermDays}
+                            onChange={(e) => setNewBankTermDays(e.target.value)}
+                            className="w-full px-3 py-1.5 border border-purple-200 rounded-lg font-mono text-xs bg-white font-bold"
+                          >
+                            <option value="30">30 días (1 mes)</option>
+                            <option value="60">60 días (2 meses)</option>
+                            <option value="90">90 días (3 meses)</option>
+                            <option value="180">180 días (6 meses)</option>
+                            <option value="360">360 días (1 año)</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                    {newBankCategory === 'Plazo Fijo' && (
+                      <div>
+                        <label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Fecha de Vencimiento (Opcional - se calcula automático)</label>
+                        <input
+                          type="date"
+                          value={newBankMaturityDate}
+                          onChange={(e) => setNewBankMaturityDate(e.target.value)}
+                          className="w-full px-3 py-1.5 border border-purple-200 rounded-lg font-mono text-xs bg-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Saldo Inicial ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="0.00"
+                      value={newBankInitialBalance}
+                      onChange={(e) => setNewBankInitialBalance(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono font-bold text-xs"
+                    />
+                    <span className="text-[10px] text-gray-400">Si es &gt; $0 genera póliza de apertura</span>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-purple-800 uppercase mb-1">Código Contable (Opcional)</label>
+                    <input
+                      type="text"
+                      placeholder="Auto (ej. 1101-03-01)"
+                      value={newBankAccountingCode}
+                      onChange={(e) => setNewBankAccountingCode(e.target.value)}
+                      className="w-full px-3 py-2 border border-purple-200 bg-purple-50/30 rounded-lg font-mono text-xs"
+                    />
+                    <span className="text-[10px] text-purple-600">Se crea automático en Módulo [12]</span>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <button
+                    type="button"
+                    onClick={() => setNewBankModalOpen(false)}
+                    className="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-5 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shadow-sm transition disabled:opacity-50"
+                  >
+                    {submitting ? 'Guardando...' : 'Crear Cuenta e Integrar Contabilidad'}
                   </button>
                 </div>
               </form>

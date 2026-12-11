@@ -239,20 +239,29 @@ const BankAccount = sequelize.define('BankAccount', {
   accountNumber: { type: DataTypes.STRING, allowNull: false },
   currency: { type: DataTypes.STRING, defaultValue: 'USD' },
   balance: { type: DataTypes.FLOAT, defaultValue: 0 },
-  type: { type: DataTypes.STRING, defaultValue: 'Cheques / Operativa' } // 'Cheques / Operativa', 'Inversión', 'Caja'
+  type: { type: DataTypes.STRING, defaultValue: 'Cuenta Corriente' }, // 'Cuenta Corriente', 'Cuenta de Ahorros', 'Depósito a Plazo Fijo', 'Caja'
+  accountCategory: { type: DataTypes.STRING, defaultValue: 'Corriente' }, // 'Corriente', 'Ahorros', 'Plazo Fijo', 'Caja'
+  accountingCode: { type: DataTypes.STRING, allowNull: true }, // Código en AccountCatalog (ej. 1101-01, 1101-03-01, 1101-04-01)
+  institution: { type: DataTypes.STRING, allowNull: true },
+  interestRate: { type: DataTypes.FLOAT, defaultValue: 0 }, // Tasa anual (%) para Ahorros y Plazo Fijo
+  termDays: { type: DataTypes.INTEGER, defaultValue: 0 }, // Plazo en días para Plazo Fijo
+  maturityDate: { type: DataTypes.STRING, allowNull: true } // Fecha de vencimiento YYYY-MM-DD para Plazo Fijo
 });
 
 const BankTransaction = sequelize.define('BankTransaction', {
   txCode: { type: DataTypes.STRING, unique: true, allowNull: false },
   bankCode: { type: DataTypes.STRING, allowNull: false },
-  type: { type: DataTypes.STRING, allowNull: false }, // 'Ingreso', 'Egreso'
+  type: { type: DataTypes.STRING, allowNull: false }, // 'Ingreso', 'Egreso', 'Traspaso Salida', 'Traspaso Entrada'
   category: { type: DataTypes.STRING, defaultValue: 'Operación Comercial' },
   amount: { type: DataTypes.FLOAT, defaultValue: 0 },
   date: { type: DataTypes.STRING },
   concept: { type: DataTypes.STRING },
   reference: { type: DataTypes.STRING },
   reconciled: { type: DataTypes.BOOLEAN, defaultValue: true },
-  journalEntryCode: { type: DataTypes.STRING, allowNull: true }
+  journalEntryCode: { type: DataTypes.STRING, allowNull: true },
+  destinationBankCode: { type: DataTypes.STRING, allowNull: true },
+  counterpartAccountCode: { type: DataTypes.STRING, allowNull: true },
+  transferGroupCode: { type: DataTypes.STRING, allowNull: true }
 });
 
 // [10.1] Controles de Tesorería: Cajas y Fondos Fijos (Caja General y Caja Chica)
@@ -342,17 +351,133 @@ const JournalEntry = sequelize.define('JournalEntry', {
   status: { type: DataTypes.STRING, defaultValue: 'Cuadrada' }
 });
 
+// Helpers de Generación Única Sin Colisiones (Fix definitivo Validation error)
+function formatSequelizeError(error) {
+  if (!error) return 'Error interno del servidor';
+  if (error.errors && Array.isArray(error.errors) && error.errors.length > 0) {
+    return error.errors.map(e => `${e.message}${e.path ? ` (${e.path}: ${e.value})` : ''}`).join(' | ');
+  }
+  return error.message || 'Error interno del servidor';
+}
+
+function normalizeBankCategory(rawTypeOrCategory) {
+  const s = String(rawTypeOrCategory || '').toLowerCase();
+  if (s.includes('plazo') || s.includes('invers') || s.includes('depósito a plazo') || s.includes('deposito a plazo')) return 'Plazo Fijo';
+  if (s.includes('ahorro')) return 'Ahorros';
+  if (s.includes('caja') || s.includes('efectivo')) return 'Caja';
+  return 'Corriente';
+}
+
+function categoryToDisplayType(category) {
+  switch (normalizeBankCategory(category)) {
+    case 'Ahorros': return 'Cuenta de Ahorros';
+    case 'Plazo Fijo': return 'Depósito a Plazo Fijo';
+    case 'Caja': return 'Caja / Efectivo';
+    default: return 'Cuenta Corriente';
+  }
+}
+
+function categoryToParentAccountingCode(category) {
+  switch (normalizeBankCategory(category)) {
+    case 'Ahorros': return '1101-03';
+    case 'Plazo Fijo': return '1101-04';
+    case 'Caja': return '1101-05';
+    default: return '1101-01';
+  }
+}
+
+async function generateNextJournalEntryCode(transaction = null) {
+  const year = new Date().getFullYear() || 2026;
+  const prefix = `POL-${year}-`;
+  const rows = await JournalEntry.findAll({ attributes: ['entryCode'], transaction });
+  const existing = new Set(rows.map(r => r.entryCode));
+  let maxSeq = rows.length;
+  for (const r of rows) {
+    const m = String(r.entryCode || '').match(/(\d+)$/);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  let next = maxSeq + 1;
+  while (existing.has(`${prefix}${String(next).padStart(4, '0')}`)) {
+    next += 1;
+  }
+  return `${prefix}${String(next).padStart(4, '0')}`;
+}
+
+async function generateNextBankTxCode(prefix = 'TX-ING', transaction = null) {
+  const rows = await BankTransaction.findAll({ attributes: ['txCode'], transaction });
+  const existing = new Set(rows.map(r => r.txCode));
+  let maxSeq = rows.length;
+  for (const r of rows) {
+    const code = String(r.txCode || '');
+    if (code.startsWith(`${prefix}-`)) {
+      const m = code.match(/(\d+)$/);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (!isNaN(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+  }
+  let next = maxSeq + 1;
+  while (existing.has(`${prefix}-${String(next).padStart(4, '0')}`)) {
+    next += 1;
+  }
+  return `${prefix}-${String(next).padStart(4, '0')}`;
+}
+
+async function generateNextBankCode(category = 'Corriente', transaction = null) {
+  const norm = normalizeBankCategory(category);
+  const tag = norm === 'Ahorros' ? 'AHO' : norm === 'Plazo Fijo' ? 'PLZ' : norm === 'Caja' ? 'CAJ' : 'COR';
+  const rows = await BankAccount.findAll({ attributes: ['bankCode'], transaction });
+  const existing = new Set(rows.map(r => r.bankCode));
+  let seq = 1;
+  while (existing.has(`BCO-${tag}-${String(seq).padStart(2, '0')}`)) {
+    seq += 1;
+  }
+  return `BCO-${tag}-${String(seq).padStart(2, '0')}`;
+}
+
+async function generateNextAccountingCodeForBank(category = 'Corriente', transaction = null) {
+  const parentCode = categoryToParentAccountingCode(category);
+  const rows = await AccountCatalog.findAll({ attributes: ['code'], transaction });
+  const existing = new Set(rows.map(r => r.code));
+  let seq = 1;
+  while (existing.has(`${parentCode}-${String(seq).padStart(2, '0')}`)) {
+    seq += 1;
+  }
+  return { code: `${parentCode}-${String(seq).padStart(2, '0')}`, parentCode };
+}
+
+async function ensureTreasurySubaccounts(transaction = null) {
+  const defaults = [
+    { code: '1101', name: 'Efectivo y Equivalentes de Efectivo', level: 'Mayor', accountType: 'Activo', nature: 'Deudora', parentCode: null, description: 'Rubro principal de caja, bancos e inversiones líquidas.' },
+    { code: '1101-01', name: 'Bancos - Cuentas Corrientes / Operativas', level: 'Subcuenta', accountType: 'Activo', nature: 'Deudora', parentCode: '1101', description: 'Cuentas corrientes y chequeras operativas.' },
+    { code: '1101-02', name: 'Bancos Nacionales (Banco Operativo Central)', level: 'Subcuenta', accountType: 'Activo', nature: 'Deudora', parentCode: '1101', description: 'Cuentas bancarias operativas y de nómina.' },
+    { code: '1101-03', name: 'Bancos - Cuentas de Ahorro', level: 'Subcuenta', accountType: 'Activo', nature: 'Deudora', parentCode: '1101', description: 'Cuentas bancarias de ahorro empresariales con rendimiento.' },
+    { code: '1101-04', name: 'Depósitos a Plazo Fijo e Inversiones Bancarias', level: 'Subcuenta', accountType: 'Activo', nature: 'Deudora', parentCode: '1101', description: 'Certificados de depósito a plazo fijo e inversiones de tesorería.' },
+    { code: '1101-05', name: 'Caja Chica y Efectivo Operativo', level: 'Subcuenta', accountType: 'Activo', nature: 'Deudora', parentCode: '1101', description: 'Efectivo en caja general y fondos fijos.' }
+  ];
+  for (const acc of defaults) {
+    await AccountCatalog.findOrCreate({
+      where: { code: acc.code },
+      defaults: { ...acc, status: 'Activa' },
+      transaction
+    });
+  }
+}
+
 // Helper de Generación Automática de Pólizas Contables
-async function createAutoJournalEntry({ type, concept, originModule, originReference, lines }) {
-  const count = await JournalEntry.count();
-  const entryCode = `POL-2026-${String(count + 1).padStart(4, '0')}`;
-  const totalDebit = lines.reduce((sum, l) => sum + (l.debit || 0), 0);
-  const totalCredit = lines.reduce((sum, l) => sum + (l.credit || 0), 0);
+async function createAutoJournalEntry({ type, concept, originModule, originReference, lines, date, transaction = null }) {
+  const entryCode = await generateNextJournalEntryCode(transaction);
+  const totalDebit = lines.reduce((sum, l) => sum + (parseFloat(l.debit) || 0), 0);
+  const totalCredit = lines.reduce((sum, l) => sum + (parseFloat(l.credit) || 0), 0);
 
   const entry = await JournalEntry.create({
     entryCode,
     type,
-    date: new Date().toISOString().split('T')[0],
+    date: date || new Date().toISOString().split('T')[0],
     concept,
     originModule,
     originReference,
@@ -360,7 +485,7 @@ async function createAutoJournalEntry({ type, concept, originModule, originRefer
     totalDebit: Math.round(totalDebit * 100) / 100,
     totalCredit: Math.round(totalCredit * 100) / 100,
     status: Math.abs(totalDebit - totalCredit) < 0.01 ? 'Cuadrada' : 'Descuadrada'
-  });
+  }, { transaction });
   return entry;
 }
 
@@ -2402,14 +2527,17 @@ app.post('/api/cxc/invoices/:invoiceCode/pay', async (req, res) => {
     }
 
     // 2. AUTOMATIZACIÓN EN TESORERÍA: Ingreso a cuenta bancaria
-    const bank = await BankAccount.findOne();
+    const bank = await BankAccount.findOne({ order: [['id', 'ASC']] });
+    const bankAccCode = bank?.accountingCode || '1101-01';
+    const bankAccName = bank ? `${bank.bankName} (${bank.accountCategory || 'Corriente'})` : 'Bancos - Cuenta Operativa Principal';
+    let createdTx = null;
     if (bank) {
       bank.balance = Math.round((bank.balance + appliedAmount) * 100) / 100;
       await bank.save();
 
-      const txCount = await BankTransaction.count();
-      await BankTransaction.create({
-        txCode: `TX-ING-${String(txCount + 1).padStart(4, '0')}`,
+      const txCode = await generateNextBankTxCode('TX-ING');
+      createdTx = await BankTransaction.create({
+        txCode,
         bankCode: bank.bankCode,
         type: 'Ingreso',
         category: 'Cobranza Clientes',
@@ -2417,6 +2545,7 @@ app.post('/api/cxc/invoices/:invoiceCode/pay', async (req, res) => {
         date: new Date().toISOString().split('T')[0],
         concept: `Cobro Factura ${invoiceCode} - ${invoice.clientName}`,
         reference,
+        counterpartAccountCode: '1105-01',
         reconciled: true
       });
     }
@@ -2428,10 +2557,15 @@ app.post('/api/cxc/invoices/:invoiceCode/pay', async (req, res) => {
       originModule: 'CxC',
       originReference: invoiceCode,
       lines: [
-        { accountCode: '1101-01', accountName: 'Bancos - Cuenta Operativa Principal', debit: appliedAmount, credit: 0 },
+        { accountCode: bankAccCode, accountName: bankAccName, debit: appliedAmount, credit: 0 },
         { accountCode: '1105-01', accountName: 'Clientes Nacionales (CxC)', debit: 0, credit: appliedAmount }
       ]
     });
+
+    if (createdTx) {
+      createdTx.journalEntryCode = autoEntry.entryCode;
+      await createdTx.save();
+    }
 
     res.json({
       success: true,
@@ -3117,14 +3251,17 @@ app.post('/api/cxp/bills/:billCode/pay', async (req, res) => {
     }
 
     // 2. AUTOMATIZACIÓN EN TESORERÍA: Dispersión de fondos de cuenta bancaria
-    const bank = await BankAccount.findOne();
+    const bank = await BankAccount.findOne({ order: [['id', 'ASC']] });
+    const bankAccCode = bank?.accountingCode || '1101-01';
+    const bankAccName = bank ? `${bank.bankName} (${bank.accountCategory || 'Corriente'})` : 'Bancos - Cuenta Operativa Principal';
+    let createdTx = null;
     if (bank) {
       bank.balance = Math.round((bank.balance - appliedAmount) * 100) / 100;
       await bank.save();
 
-      const txCount = await BankTransaction.count();
-      await BankTransaction.create({
-        txCode: `TX-EGR-${String(txCount + 1).padStart(4, '0')}`,
+      const txCode = await generateNextBankTxCode('TX-EGR');
+      createdTx = await BankTransaction.create({
+        txCode,
         bankCode: bank.bankCode,
         type: 'Egreso',
         category: 'Pago Proveedores',
@@ -3132,6 +3269,7 @@ app.post('/api/cxp/bills/:billCode/pay', async (req, res) => {
         date: new Date().toISOString().split('T')[0],
         concept: `Dispersión Pago Factura ${billCode} - ${bill.vendorName}`,
         reference,
+        counterpartAccountCode: '2101-01',
         reconciled: true
       });
     }
@@ -3144,9 +3282,14 @@ app.post('/api/cxp/bills/:billCode/pay', async (req, res) => {
       originReference: billCode,
       lines: [
         { accountCode: '2101-01', accountName: 'Proveedores Nacionales (CxP)', debit: appliedAmount, credit: 0 },
-        { accountCode: '1101-01', accountName: 'Bancos - Cuenta Operativa Principal', debit: 0, credit: appliedAmount }
+        { accountCode: bankAccCode, accountName: bankAccName, debit: 0, credit: appliedAmount }
       ]
     });
+
+    if (createdTx) {
+      createdTx.journalEntryCode = autoEntry.entryCode;
+      await createdTx.save();
+    }
 
     res.json({
       success: true,
@@ -3208,13 +3351,205 @@ app.get('/api/circuit/financiero/summary', async (req, res) => {
   }
 });
 
-// [10] TESORERÍA: Endpoints
+// [10] TESORERÍA: Endpoints Integrados con Contabilidad ([12])
 app.get('/api/tesoreria/accounts', async (req, res) => {
   try {
-    const accounts = await BankAccount.findAll({ order: [['id', 'ASC']] });
-    res.json(accounts);
+    const [accounts, entries, catalogAccounts] = await Promise.all([
+      BankAccount.findAll({ order: [['id', 'ASC']] }),
+      JournalEntry.findAll(),
+      AccountCatalog.findAll()
+    ]);
+
+    const catalogByCode = {};
+    catalogAccounts.forEach(c => { catalogByCode[c.code] = c; });
+
+    const accountingBalances = {};
+    entries.forEach(entry => {
+      (entry.lines || []).forEach(l => {
+        if (!accountingBalances[l.accountCode]) accountingBalances[l.accountCode] = 0;
+        accountingBalances[l.accountCode] += (parseFloat(l.debit) || 0) - (parseFloat(l.credit) || 0);
+      });
+    });
+
+    const enriched = accounts.map(acc => {
+      const json = acc.toJSON();
+      const category = normalizeBankCategory(json.accountCategory || json.type);
+      const accCode = json.accountingCode || categoryToParentAccountingCode(category);
+      const catEntry = catalogByCode[accCode];
+      const accountingBalance = Math.round((accountingBalances[accCode] || 0) * 100) / 100;
+      return {
+        ...json,
+        accountCategory: category,
+        type: categoryToDisplayType(category),
+        accountingCode: accCode,
+        accountingName: catEntry ? catEntry.name : `${json.bankName}`,
+        accountingBalance
+      };
+    });
+
+    res.json(enriched);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// Alta de Cuenta Bancaria (Corriente, Ahorros, Plazo Fijo, Caja) con sincronización automática a Catálogo Contable
+app.post('/api/tesoreria/accounts', async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const {
+      bankCode,
+      bankName,
+      institution,
+      accountNumber,
+      currency = 'USD',
+      accountCategory = 'Corriente',
+      type,
+      initialBalance = 0,
+      accountingCode,
+      interestRate = 0,
+      termDays = 0,
+      maturityDate = null,
+      openingCounterpartCode = '3101-01'
+    } = req.body;
+
+    if (!bankName || !String(bankName).trim()) {
+      await t.rollback();
+      return res.status(400).json({ error: 'El nombre de la cuenta o banco es obligatorio.' });
+    }
+
+    const normCategory = normalizeBankCategory(accountCategory || type);
+    const displayType = categoryToDisplayType(normCategory);
+    const numInitialBalance = Math.round((parseFloat(initialBalance) || 0) * 100) / 100;
+    const numInterestRate = Math.round((parseFloat(interestRate) || 0) * 100) / 100;
+    const numTermDays = parseInt(termDays, 10) || 0;
+
+    if (numInitialBalance < 0) {
+      await t.rollback();
+      return res.status(400).json({ error: 'El saldo inicial no puede ser negativo.' });
+    }
+
+    await ensureTreasurySubaccounts(t);
+
+    const finalBankCode = (bankCode && String(bankCode).trim())
+      ? String(bankCode).trim().toUpperCase()
+      : await generateNextBankCode(normCategory, t);
+
+    const dupBank = await BankAccount.findOne({ where: { bankCode: finalBankCode }, transaction: t });
+    if (dupBank) {
+      await t.rollback();
+      return res.status(400).json({ error: `Ya existe una cuenta bancaria con código ${finalBankCode} (${dupBank.bankName}).` });
+    }
+
+    // Determinar o crear subcuenta / auxiliar contable bajo 1101
+    let finalAccCode = accountingCode && String(accountingCode).trim() ? String(accountingCode).trim() : null;
+    let parentCode = categoryToParentAccountingCode(normCategory);
+    if (!finalAccCode) {
+      const gen = await generateNextAccountingCodeForBank(normCategory, t);
+      finalAccCode = gen.code;
+      parentCode = gen.parentCode;
+    } else if (finalAccCode.includes('-')) {
+      parentCode = finalAccCode.substring(0, finalAccCode.lastIndexOf('-'));
+    }
+
+    let catalogAccount = await AccountCatalog.findOne({ where: { code: finalAccCode }, transaction: t });
+    if (!catalogAccount) {
+      catalogAccount = await AccountCatalog.create({
+        code: finalAccCode,
+        name: `${String(bankName).trim()} (${displayType})`,
+        level: finalAccCode.split('-').length >= 3 ? 'Auxiliar' : 'Subcuenta',
+        accountType: 'Activo',
+        nature: 'Deudora',
+        parentCode,
+        description: `Cuenta bancaria vinculada automáticamente a Tesorería [${finalBankCode}] - ${displayType}.`,
+        status: 'Activa'
+      }, { transaction: t });
+    }
+
+    // Calcular fecha de vencimiento automática para Plazo Fijo si se ingresó plazo en días
+    let finalMaturityDate = maturityDate || null;
+    if (normCategory === 'Plazo Fijo' && !finalMaturityDate && numTermDays > 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + numTermDays);
+      finalMaturityDate = d.toISOString().split('T')[0];
+    }
+
+    const finalAccountNumber = (accountNumber && String(accountNumber).trim())
+      ? String(accountNumber).trim()
+      : `${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const newBank = await BankAccount.create({
+      bankCode: finalBankCode,
+      bankName: String(bankName).trim(),
+      institution: institution ? String(institution).trim() : String(bankName).trim(),
+      accountNumber: finalAccountNumber,
+      currency: currency || 'USD',
+      balance: numInitialBalance,
+      type: displayType,
+      accountCategory: normCategory,
+      accountingCode: finalAccCode,
+      interestRate: numInterestRate,
+      termDays: numTermDays,
+      maturityDate: finalMaturityDate
+    }, { transaction: t });
+
+    let openingEntry = null;
+    let openingTx = null;
+    if (numInitialBalance > 0) {
+      const counterpartAcc = await AccountCatalog.findOne({ where: { code: openingCounterpartCode || '3101-01' }, transaction: t });
+      const cpCode = counterpartAcc ? counterpartAcc.code : '3101-01';
+      const cpName = counterpartAcc ? counterpartAcc.name : 'Capital Social Fijo / Saldo Inicial';
+
+      const txCode = await generateNextBankTxCode('TX-ING', t);
+      openingEntry = await createAutoJournalEntry({
+        type: 'Ingreso',
+        concept: `Apertura de Cuenta ${displayType}: ${newBank.bankName} (${finalBankCode})`,
+        originModule: 'Tesorería',
+        originReference: txCode,
+        lines: [
+          { accountCode: finalAccCode, accountName: catalogAccount.name, debit: numInitialBalance, credit: 0 },
+          { accountCode: cpCode, accountName: cpName, debit: 0, credit: numInitialBalance }
+        ],
+        transaction: t
+      });
+
+      openingTx = await BankTransaction.create({
+        txCode,
+        bankCode: finalBankCode,
+        type: 'Ingreso',
+        category: 'Apertura de Cuenta',
+        amount: numInitialBalance,
+        date: new Date().toISOString().split('T')[0],
+        concept: `Saldo inicial de apertura - ${newBank.bankName} (${displayType})`,
+        reference: `APERT-${finalBankCode}`,
+        reconciled: true,
+        journalEntryCode: openingEntry.entryCode,
+        counterpartAccountCode: cpCode
+      }, { transaction: t });
+    }
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'ALTA_CUENTA_BANCARIA',
+      module: 'Tesorería',
+      user: 'finanzas@consultores-nyt.com',
+      ipAddress: '192.168.1.105',
+      details: `Alta de ${displayType} ${newBank.bankName} (${finalBankCode}) vinculada a cuenta contable ${finalAccCode} con saldo inicial $${numInitialBalance.toFixed(2)} ${newBank.currency}.`,
+      severity: 'INFO'
+    }, { transaction: t });
+
+    await t.commit();
+    res.status(201).json({
+      success: true,
+      message: `Cuenta ${displayType} "${newBank.bankName}" creada e integrada con Contabilidad (${finalAccCode}).`,
+      account: newBank,
+      catalogAccount,
+      openingTransaction: openingTx,
+      journalEntry: openingEntry
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(500).json({ error: formatSequelizeError(error) });
   }
 });
 
@@ -3223,57 +3558,297 @@ app.get('/api/tesoreria/transactions', async (req, res) => {
     const txs = await BankTransaction.findAll({ order: [['id', 'DESC']] });
     res.json(txs);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// Helper compartido para Traspasos Atómicos entre Cuentas (Corriente, Ahorros, Plazo Fijo, Caja)
+async function executeBankTransfer({ sourceBankCode, destinationBankCode, amount, concept, reference, date }) {
+  const numAmount = Math.round((parseFloat(amount) || 0) * 100) / 100;
+  if (!sourceBankCode || !destinationBankCode) {
+    const err = new Error('Debe seleccionar cuenta bancaria origen y cuenta bancaria destino.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (sourceBankCode === destinationBankCode) {
+    const err = new Error('La cuenta origen y la cuenta destino no pueden ser la misma.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (isNaN(numAmount) || numAmount <= 0) {
+    const err = new Error('El monto del traspaso debe ser mayor a $0.00.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const t = await sequelize.transaction();
+  try {
+    const [sourceBank, destBank] = await Promise.all([
+      BankAccount.findOne({ where: { bankCode: sourceBankCode }, transaction: t }),
+      BankAccount.findOne({ where: { bankCode: destinationBankCode }, transaction: t })
+    ]);
+
+    if (!sourceBank) {
+      const err = new Error(`Cuenta bancaria origen (${sourceBankCode}) no encontrada.`);
+      err.statusCode = 404;
+      throw err;
+    }
+    if (!destBank) {
+      const err = new Error(`Cuenta bancaria destino (${destinationBankCode}) no encontrada.`);
+      err.statusCode = 404;
+      throw err;
+    }
+    if ((sourceBank.balance || 0) < numAmount) {
+      const err = new Error(`Saldo insuficiente en ${sourceBank.bankName} (Disponible: $${(sourceBank.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${sourceBank.currency}).`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    await ensureTreasurySubaccounts(t);
+
+    const srcCategory = normalizeBankCategory(sourceBank.accountCategory || sourceBank.type);
+    const dstCategory = normalizeBankCategory(destBank.accountCategory || destBank.type);
+    const srcAccCode = sourceBank.accountingCode || categoryToParentAccountingCode(srcCategory);
+    const dstAccCode = destBank.accountingCode || categoryToParentAccountingCode(dstCategory);
+
+    const [srcCatalog, dstCatalog] = await Promise.all([
+      AccountCatalog.findOne({ where: { code: srcAccCode }, transaction: t }),
+      AccountCatalog.findOne({ where: { code: dstAccCode }, transaction: t })
+    ]);
+
+    const srcAccName = srcCatalog ? srcCatalog.name : `${sourceBank.bankName} (${categoryToDisplayType(srcCategory)})`;
+    const dstAccName = dstCatalog ? dstCatalog.name : `${destBank.bankName} (${categoryToDisplayType(dstCategory)})`;
+
+    // Actualizar saldos en ambas cuentas
+    sourceBank.balance = Math.round(((sourceBank.balance || 0) - numAmount) * 100) / 100;
+    destBank.balance = Math.round(((destBank.balance || 0) + numAmount) * 100) / 100;
+    await sourceBank.save({ transaction: t });
+    await destBank.save({ transaction: t });
+
+    const txDate = date || new Date().toISOString().split('T')[0];
+    const cleanConcept = (concept && String(concept).trim())
+      ? String(concept).trim()
+      : `Traspaso entre cuentas: ${sourceBank.bankName} ➔ ${destBank.bankName}`;
+    const cleanRef = (reference && String(reference).trim())
+      ? String(reference).trim()
+      : `TRF-${Date.now().toString().slice(-6)}`;
+
+    const outTxCode = await generateNextBankTxCode('TX-TRS', t);
+    const inTxCode = await generateNextBankTxCode('TX-TRE', t);
+    const transferGroupCode = `TRF-${Date.now().toString().slice(-6)}`;
+
+    // Póliza contable de Diario (reclasificación activo a activo sin afectar resultados)
+    const autoEntry = await createAutoJournalEntry({
+      type: 'Diario',
+      date: txDate,
+      concept: `Traspaso entre Cuentas (${sourceBank.bankName} ➔ ${destBank.bankName}): ${cleanConcept}`,
+      originModule: 'Tesorería - Traspaso',
+      originReference: `${outTxCode} / ${inTxCode}`,
+      lines: [
+        { accountCode: dstAccCode, accountName: dstAccName, debit: numAmount, credit: 0 },
+        { accountCode: srcAccCode, accountName: srcAccName, debit: 0, credit: numAmount }
+      ],
+      transaction: t
+    });
+
+    const outgoingTx = await BankTransaction.create({
+      txCode: outTxCode,
+      bankCode: sourceBank.bankCode,
+      destinationBankCode: destBank.bankCode,
+      type: 'Traspaso Salida',
+      category: `Traspaso a ${dstCategory}`,
+      amount: numAmount,
+      date: txDate,
+      concept: `${cleanConcept} (Hacia: ${destBank.bankName})`,
+      reference: cleanRef,
+      reconciled: true,
+      journalEntryCode: autoEntry.entryCode,
+      counterpartAccountCode: dstAccCode,
+      transferGroupCode
+    }, { transaction: t });
+
+    const incomingTx = await BankTransaction.create({
+      txCode: inTxCode,
+      bankCode: destBank.bankCode,
+      destinationBankCode: sourceBank.bankCode,
+      type: 'Traspaso Entrada',
+      category: `Traspaso desde ${srcCategory}`,
+      amount: numAmount,
+      date: txDate,
+      concept: `${cleanConcept} (Desde: ${sourceBank.bankName})`,
+      reference: cleanRef,
+      reconciled: true,
+      journalEntryCode: autoEntry.entryCode,
+      counterpartAccountCode: srcAccCode,
+      transferGroupCode
+    }, { transaction: t });
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'TRASPASO_ENTRE_CUENTAS',
+      module: 'Tesorería',
+      user: 'finanzas@consultores-nyt.com',
+      ipAddress: '192.168.1.105',
+      details: `Traspaso de $${numAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD desde ${sourceBank.bankName} (${srcAccCode}) hacia ${destBank.bankName} (${dstAccCode}). Póliza ${autoEntry.entryCode}.`,
+      severity: 'INFO'
+    }, { transaction: t });
+
+    await t.commit();
+    return {
+      success: true,
+      message: `Traspaso de $${numAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD realizado de ${sourceBank.bankName} a ${destBank.bankName}. Póliza ${autoEntry.entryCode} generada.`,
+      sourceBank,
+      destinationBank: destBank,
+      outgoingTransaction: outgoingTx,
+      incomingTransaction: incomingTx,
+      journalEntry: autoEntry
+    };
+  } catch (error) {
+    await t.rollback();
+    throw error;
+  }
+}
+
+app.post('/api/tesoreria/transfers', async (req, res) => {
+  try {
+    const result = await executeBankTransfer(req.body || {});
+    res.status(201).json(result);
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: formatSequelizeError(error) });
   }
 });
 
 app.post('/api/tesoreria/transactions', async (req, res) => {
   try {
-    const { bankCode, type, category, amount, concept, reference } = req.body;
-    const numAmount = parseFloat(amount);
-    const count = await BankTransaction.count();
-    const txCode = `TX-${type === 'Ingreso' ? 'ING' : 'EGR'}-${String(count + 1).padStart(4, '0')}`;
-
-    const bank = await BankAccount.findOne({ where: { bankCode } });
-    if (!bank) return res.status(404).json({ error: 'Cuenta bancaria no encontrada' });
-
-    if (type === 'Ingreso') {
-      bank.balance = Math.round((bank.balance + numAmount) * 100) / 100;
-    } else {
-      bank.balance = Math.round((bank.balance - numAmount) * 100) / 100;
-    }
-    await bank.save();
-
-    const tx = await BankTransaction.create({
-      txCode,
+    const {
       bankCode,
+      destinationBankCode,
       type,
-      category: category || 'Operación Manual',
-      amount: numAmount,
-      date: new Date().toISOString().split('T')[0],
+      category,
+      amount,
       concept,
-      reference: reference || 'REF-MANUAL',
-      reconciled: true
-    });
+      reference,
+      counterpartAccountCode,
+      date
+    } = req.body;
 
-    // Póliza contable correspondiente
-    const autoEntry = await createAutoJournalEntry({
-      type: type === 'Ingreso' ? 'Ingreso' : 'Egreso',
-      concept: `Movimiento de Tesorería: ${concept}`,
-      originModule: 'Tesorería',
-      originReference: txCode,
-      lines: type === 'Ingreso' ? [
-        { accountCode: '1101-01', accountName: `Bancos Nacionales (${bank.bankName})`, debit: numAmount, credit: 0 },
-        { accountCode: '4102-01', accountName: 'Otros Ingresos Financieros', debit: 0, credit: numAmount }
-      ] : [
-        { accountCode: '6102-01', accountName: 'Gastos Administrativos / Financieros', debit: numAmount, credit: 0 },
-        { accountCode: '1101-01', accountName: `Bancos Nacionales (${bank.bankName})`, debit: 0, credit: numAmount }
-      ]
-    });
+    // Si el usuario eligió Traspaso desde el modal de movimientos, delegar al motor atómico de traspasos
+    if (type === 'Traspaso') {
+      const transferResult = await executeBankTransfer({
+        sourceBankCode: bankCode,
+        destinationBankCode,
+        amount,
+        concept,
+        reference,
+        date
+      });
+      return res.status(201).json(transferResult);
+    }
 
-    res.status(201).json({ success: true, transaction: tx, journalEntry: autoEntry });
+    const numAmount = Math.round((parseFloat(amount) || 0) * 100) / 100;
+    if (!bankCode) {
+      return res.status(400).json({ error: 'Debe seleccionar una cuenta bancaria.' });
+    }
+    if (isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ error: 'El monto debe ser un número mayor a $0.00.' });
+    }
+    if (!concept || !String(concept).trim()) {
+      return res.status(400).json({ error: 'El concepto del movimiento es obligatorio.' });
+    }
+    if (type !== 'Ingreso' && type !== 'Egreso') {
+      return res.status(400).json({ error: 'Tipo de movimiento inválido. Use Ingreso, Egreso o Traspaso.' });
+    }
+
+    const t = await sequelize.transaction();
+    try {
+      const bank = await BankAccount.findOne({ where: { bankCode }, transaction: t });
+      if (!bank) {
+        await t.rollback();
+        return res.status(404).json({ error: 'Cuenta bancaria no encontrada.' });
+      }
+
+      if (type === 'Egreso' && (bank.balance || 0) < numAmount) {
+        await t.rollback();
+        return res.status(400).json({
+          error: `Saldo insuficiente en ${bank.bankName} (Disponible: $${(bank.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${bank.currency}).`
+        });
+      }
+
+      await ensureTreasurySubaccounts(t);
+
+      const txCode = await generateNextBankTxCode(type === 'Ingreso' ? 'TX-ING' : 'TX-EGR', t);
+      const bankCategory = normalizeBankCategory(bank.accountCategory || bank.type);
+      const bankAccCode = bank.accountingCode || categoryToParentAccountingCode(bankCategory);
+      const bankCatalog = await AccountCatalog.findOne({ where: { code: bankAccCode }, transaction: t });
+      const bankAccName = bankCatalog ? bankCatalog.name : `${bank.bankName} (${categoryToDisplayType(bankCategory)})`;
+
+      const defaultCounterpart = type === 'Ingreso' ? '4102-01' : '6102-01';
+      const chosenCounterpartCode = (counterpartAccountCode && String(counterpartAccountCode).trim())
+        ? String(counterpartAccountCode).trim()
+        : defaultCounterpart;
+      const counterpartCatalog = await AccountCatalog.findOne({ where: { code: chosenCounterpartCode }, transaction: t });
+      const counterpartAccName = counterpartCatalog
+        ? counterpartCatalog.name
+        : (type === 'Ingreso' ? 'Otros Ingresos Financieros y Cambiarios' : 'Gastos Administrativos / Financieros Generales');
+
+      if (type === 'Ingreso') {
+        bank.balance = Math.round(((bank.balance || 0) + numAmount) * 100) / 100;
+      } else {
+        bank.balance = Math.round(((bank.balance || 0) - numAmount) * 100) / 100;
+      }
+      await bank.save({ transaction: t });
+
+      const txDate = date || new Date().toISOString().split('T')[0];
+
+      // Póliza contable correspondiente vinculada a la subcuenta REAL del banco
+      const autoEntry = await createAutoJournalEntry({
+        type: type === 'Ingreso' ? 'Ingreso' : 'Egreso',
+        date: txDate,
+        concept: `Movimiento de Tesorería (${bank.bankName}): ${String(concept).trim()}`,
+        originModule: 'Tesorería',
+        originReference: txCode,
+        lines: type === 'Ingreso' ? [
+          { accountCode: bankAccCode, accountName: bankAccName, debit: numAmount, credit: 0 },
+          { accountCode: chosenCounterpartCode, accountName: counterpartAccName, debit: 0, credit: numAmount }
+        ] : [
+          { accountCode: chosenCounterpartCode, accountName: counterpartAccName, debit: numAmount, credit: 0 },
+          { accountCode: bankAccCode, accountName: bankAccName, debit: 0, credit: numAmount }
+        ],
+        transaction: t
+      });
+
+      const tx = await BankTransaction.create({
+        txCode,
+        bankCode,
+        type,
+        category: category || 'Operación Manual',
+        amount: numAmount,
+        date: txDate,
+        concept: String(concept).trim(),
+        reference: (reference && String(reference).trim()) ? String(reference).trim() : 'REF-MANUAL',
+        reconciled: true,
+        journalEntryCode: autoEntry.entryCode,
+        counterpartAccountCode: chosenCounterpartCode
+      }, { transaction: t });
+
+      await AuditLog.create({
+        timestamp: new Date().toISOString(),
+        action: type === 'Ingreso' ? 'INGRESO_TESORERIA' : 'EGRESO_TESORERIA',
+        module: 'Tesorería',
+        user: 'finanzas@consultores-nyt.com',
+        ipAddress: '192.168.1.105',
+        details: `${type} de $${numAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD en ${bank.bankName} (${bankAccCode}) vs ${chosenCounterpartCode}. Folio ${txCode}, Póliza ${autoEntry.entryCode}.`,
+        severity: 'INFO'
+      }, { transaction: t });
+
+      await t.commit();
+      res.status(201).json({ success: true, transaction: tx, journalEntry: autoEntry, bank });
+    } catch (innerError) {
+      await t.rollback();
+      throw innerError;
+    }
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: formatSequelizeError(error) });
   }
 });
 
@@ -3352,8 +3927,13 @@ app.post('/api/tesoreria/cajas/arqueo', async (req, res) => {
     if (difference > 0.05) resultStatus = 'Sobrante';
     if (difference < -0.05) resultStatus = 'Faltante';
 
-    const count = await CashAudit.count();
-    const auditCode = `ARQ-${cashDeskCode}-${String(count + 1).padStart(4, '0')}`;
+    const existingAudits = await CashAudit.findAll({ attributes: ['auditCode'] });
+    const auditSet = new Set(existingAudits.map(a => a.auditCode));
+    let auditSeq = existingAudits.length + 1;
+    while (auditSet.has(`ARQ-${cashDeskCode}-${String(auditSeq).padStart(4, '0')}`)) {
+      auditSeq += 1;
+    }
+    const auditCode = `ARQ-${cashDeskCode}-${String(auditSeq).padStart(4, '0')}`;
     const today = new Date().toISOString().split('T')[0];
 
     const audit = await CashAudit.create({
@@ -3421,8 +4001,19 @@ app.post('/api/tesoreria/cajas/reposicion', async (req, res) => {
     caja.status = 'Cuadrada';
     await caja.save();
 
-    const txCount = await BankTransaction.count();
-    const txCode = `TX-REP-${String(txCount + 1).padStart(4, '0')}`;
+    const txCode = await generateNextBankTxCode('TX-REP');
+    const bankAccCode = bank.accountingCode || '1101-01';
+    const autoEntry = await createAutoJournalEntry({
+      type: 'Egreso',
+      concept: `Póliza de Reposición de Fondo Fijo: ${caja.name} con cargo a ${bank.bankName}`,
+      originModule: 'Tesorería',
+      originReference: txCode,
+      lines: [
+        { accountCode: '6102-05', accountName: 'Gastos Menores Comprobados de Operación', debit: amountToReplenish, credit: 0 },
+        { accountCode: bankAccCode, accountName: `${bank.bankName} (${bank.accountCategory || 'Corriente'})`, debit: 0, credit: amountToReplenish }
+      ]
+    });
+
     await BankTransaction.create({
       txCode,
       bankCode: bank.bankCode,
@@ -3432,18 +4023,9 @@ app.post('/api/tesoreria/cajas/reposicion', async (req, res) => {
       date: new Date().toISOString().split('T')[0],
       concept: `Cheque / Dispersión por Reposición de ${caja.name}`,
       reference: `REP-${caja.code}`,
-      reconciled: true
-    });
-
-    const autoEntry = await createAutoJournalEntry({
-      type: 'Egreso',
-      concept: `Póliza de Reposición de Fondo Fijo: ${caja.name} con cargo a ${bank.bankName}`,
-      originModule: 'Tesorería',
-      originReference: txCode,
-      lines: [
-        { accountCode: '6102-05', accountName: 'Gastos Menores Comprobados de Operación', debit: amountToReplenish, credit: 0 },
-        { accountCode: '1101-01', accountName: `Bancos Nacionales (${bank.bankName})`, debit: 0, credit: amountToReplenish }
-      ]
+      reconciled: true,
+      journalEntryCode: autoEntry.entryCode,
+      counterpartAccountCode: '6102-05'
     });
 
     await AuditLog.create({
@@ -3476,45 +4058,49 @@ app.get('/api/tesoreria/conciliacion', async (req, res) => {
 
     let count = await BankReconciliationItem.count({ where: { bankCode, period } });
     if (count === 0) {
-      await BankReconciliationItem.bulkCreate([
-        {
-          itemCode: `REC-${period}-001`,
-          bankCode,
-          period,
-          date: '2026-10-02',
-          concept: 'Depósito Cliente Maquilas de Centroamérica (En tránsito de compensación)',
-          reference: 'DEP-84920',
-          type: 'Depósito en Tránsito',
-          amount: 4500.00,
-          origin: 'Libro ERP',
-          status: 'Pendiente'
-        },
-        {
-          itemCode: `REC-${period}-002`,
-          bankCode,
-          period,
-          date: '2026-10-04',
-          concept: 'Cheque #4820 a Proveedor Suministros Industriales S.A. (No presentado al cobro)',
-          reference: 'CHQ-4820',
-          type: 'Cheque Flotante',
-          amount: 8750.00,
-          origin: 'Libro ERP',
-          status: 'Pendiente'
-        },
-        {
-          itemCode: `REC-${period}-003`,
-          bankCode,
-          period,
-          date: '2026-10-05',
-          concept: 'Comisión mensual por custodia y token digital bancario',
-          reference: 'ND-COM-01',
-          type: 'Comisión Bancaria',
-          amount: 45.00,
-          origin: 'Extracto Bancario',
-          status: 'Conciliado',
-          reconciledAt: new Date().toISOString()
-        }
-      ]);
+      const recPrefix = `REC-${bankCode}-${period}`;
+      const existingRec1 = await BankReconciliationItem.findOne({ where: { itemCode: `${recPrefix}-001` } });
+      if (!existingRec1) {
+        await BankReconciliationItem.bulkCreate([
+          {
+            itemCode: `${recPrefix}-001`,
+            bankCode,
+            period,
+            date: `${period}-02`,
+            concept: 'Depósito Cliente Maquilas de Centroamérica (En tránsito de compensación)',
+            reference: 'DEP-84920',
+            type: 'Depósito en Tránsito',
+            amount: 4500.00,
+            origin: 'Libro ERP',
+            status: 'Pendiente'
+          },
+          {
+            itemCode: `${recPrefix}-002`,
+            bankCode,
+            period,
+            date: `${period}-04`,
+            concept: 'Cheque #4820 a Proveedor Suministros Industriales S.A. (No presentado al cobro)',
+            reference: 'CHQ-4820',
+            type: 'Cheque Flotante',
+            amount: 8750.00,
+            origin: 'Libro ERP',
+            status: 'Pendiente'
+          },
+          {
+            itemCode: `${recPrefix}-003`,
+            bankCode,
+            period,
+            date: `${period}-05`,
+            concept: 'Comisión mensual por custodia y token digital bancario',
+            reference: 'ND-COM-01',
+            type: 'Comisión Bancaria',
+            amount: 45.00,
+            origin: 'Extracto Bancario',
+            status: 'Conciliado',
+            reconciledAt: new Date().toISOString()
+          }
+        ]);
+      }
     }
 
     const items = await BankReconciliationItem.findAll({
@@ -4246,28 +4832,72 @@ app.post('/api/contabilidad/manual-entry', async (req, res) => {
       });
     }
 
-    const count = await JournalEntry.count();
-    const entryCode = `POL-2026-${String(count + 1).padStart(4, '0')}`;
-    const entry = await JournalEntry.create({
-      entryCode,
-      type: type || 'Diario',
-      date: date || new Date().toISOString().split('T')[0],
-      concept: concept.trim(),
-      originModule: 'Ajuste Manual Contabilidad',
-      originReference: originReference || 'AJUSTE-MANUAL',
-      lines: cleanLines,
-      totalDebit: sumDebit,
-      totalCredit: sumCredit,
-      status: 'Cuadrada'
-    });
+    const t = await sequelize.transaction();
+    try {
+      const entryCode = await generateNextJournalEntryCode(t);
+      const entryDate = date || new Date().toISOString().split('T')[0];
+      const entry = await JournalEntry.create({
+        entryCode,
+        type: type || 'Diario',
+        date: entryDate,
+        concept: concept.trim(),
+        originModule: 'Ajuste Manual Contabilidad',
+        originReference: originReference || 'AJUSTE-MANUAL',
+        lines: cleanLines,
+        totalDebit: sumDebit,
+        totalCredit: sumCredit,
+        status: 'Cuadrada'
+      }, { transaction: t });
 
-    res.json({
-      success: true,
-      message: `Póliza manual ${entry.entryCode} registrada exitosamente con cuadre estricto de partida doble.`,
-      entry
-    });
+      // INTEGRACIÓN BIDIRECCIONAL CONTABILIDAD ➔ TESORERÍA:
+      // Si alguna línea de la póliza manual afecta una cuenta bancaria vinculada, reflejar el saldo y movimiento en Tesorería
+      const allBanks = await BankAccount.findAll({ transaction: t });
+      const bankByAccCode = {};
+      allBanks.forEach(b => {
+        if (b.accountingCode) bankByAccCode[b.accountingCode] = b;
+      });
+
+      const syncedBanks = [];
+      for (const line of cleanLines) {
+        const linkedBank = bankByAccCode[line.accountCode];
+        if (!linkedBank) continue;
+        const delta = Math.round(((line.debit || 0) - (line.credit || 0)) * 100) / 100;
+        if (Math.abs(delta) < 0.01) continue;
+
+        linkedBank.balance = Math.round(((linkedBank.balance || 0) + delta) * 100) / 100;
+        await linkedBank.save({ transaction: t });
+
+        const isIncome = delta > 0;
+        const txCode = await generateNextBankTxCode(isIncome ? 'TX-ING' : 'TX-EGR', t);
+        await BankTransaction.create({
+          txCode,
+          bankCode: linkedBank.bankCode,
+          type: isIncome ? 'Ingreso' : 'Egreso',
+          category: 'Póliza Contable Manual',
+          amount: Math.abs(delta),
+          date: entryDate,
+          concept: `${concept.trim()} (Desde Contabilidad ${entryCode})`,
+          reference: originReference || entryCode,
+          reconciled: true,
+          journalEntryCode: entryCode
+        }, { transaction: t });
+
+        syncedBanks.push(`${linkedBank.bankName} (${isIncome ? '+' : '-'}$${Math.abs(delta).toFixed(2)})`);
+      }
+
+      await t.commit();
+      res.json({
+        success: true,
+        message: `Póliza manual ${entry.entryCode} registrada exitosamente con cuadre estricto de partida doble.${syncedBanks.length > 0 ? ` Tesorería sincronizada: ${syncedBanks.join(', ')}.` : ''}`,
+        entry,
+        syncedTreasury: syncedBanks
+      });
+    } catch (innerErr) {
+      await t.rollback();
+      throw innerErr;
+    }
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: formatSequelizeError(error) });
   }
 });
 
@@ -4566,16 +5196,35 @@ app.get('/api/contabilidad/accounts', async (req, res) => {
 });
 
 app.post('/api/contabilidad/accounts', async (req, res) => {
+  const t = await sequelize.transaction();
   try {
-    const { code, name, level, accountType, nature, parentCode, description } = req.body;
+    const {
+      code,
+      name,
+      level,
+      accountType,
+      nature,
+      parentCode,
+      description,
+      syncTreasury,
+      bankAccountType,
+      accountNumber,
+      currency = 'USD',
+      interestRate = 0,
+      termDays = 0,
+      maturityDate = null,
+      initialBalance = 0
+    } = req.body;
 
     if (!code || !name) {
+      await t.rollback();
       return res.status(400).json({ error: 'El código y el nombre de la cuenta auxiliar son obligatorios.' });
     }
 
     const trimmedCode = code.trim();
-    const existing = await AccountCatalog.findOne({ where: { code: trimmedCode } });
+    const existing = await AccountCatalog.findOne({ where: { code: trimmedCode }, transaction: t });
     if (existing) {
+      await t.rollback();
       return res.status(400).json({ error: `La cuenta con código '${trimmedCode}' ya existe en el catálogo maestro (${existing.name}).` });
     }
 
@@ -4595,24 +5244,111 @@ app.post('/api/contabilidad/accounts', async (req, res) => {
       inferredNature = (firstDigit === '1' || firstDigit === '5' || firstDigit === '6') ? 'Deudora' : 'Acreedora';
     }
 
+    const resolvedLevel = level || (trimmedCode.split('-').length >= 3 ? 'Auxiliar' : trimmedCode.split('-').length === 2 ? 'Subcuenta' : 'Mayor');
+
     const newAccount = await AccountCatalog.create({
       code: trimmedCode,
       name: name.trim(),
-      level: level || (trimmedCode.split('-').length >= 3 ? 'Auxiliar' : trimmedCode.split('-').length === 2 ? 'Subcuenta' : 'Mayor'),
+      level: resolvedLevel,
       accountType: inferredType,
       nature: inferredNature,
       parentCode: parentCode || (trimmedCode.includes('-') ? trimmedCode.substring(0, trimmedCode.lastIndexOf('-')) : null),
       description: description || 'Cuenta auxiliar operativa registrada por el usuario.',
       status: 'Activa'
-    });
+    }, { transaction: t });
 
+    // INTEGRACIÓN REAL CONTABILIDAD ➔ TESORERÍA:
+    // Si la cuenta pertenece a Efectivo y Bancos (1101-*) o el usuario solicitó sincronizar con Tesorería, crear la cuenta bancaria vinculada
+    const isTreasuryAccount = syncTreasury !== false && (syncTreasury === true || (trimmedCode.startsWith('1101-') && resolvedLevel !== 'Mayor'));
+    let linkedBank = null;
+    let openingEntry = null;
+
+    if (isTreasuryAccount) {
+      const existingBank = await BankAccount.findOne({ where: { accountingCode: trimmedCode }, transaction: t });
+      if (!existingBank) {
+        let inferredCategory = bankAccountType;
+        if (!inferredCategory) {
+          const lowerName = name.toLowerCase();
+          if (trimmedCode.startsWith('1101-04') || lowerName.includes('plazo')) inferredCategory = 'Plazo Fijo';
+          else if (trimmedCode.startsWith('1101-03') || lowerName.includes('ahorro')) inferredCategory = 'Ahorros';
+          else if (trimmedCode.startsWith('1101-05') || lowerName.includes('caja')) inferredCategory = 'Caja';
+          else inferredCategory = 'Corriente';
+        }
+        const normCategory = normalizeBankCategory(inferredCategory);
+        const displayType = categoryToDisplayType(normCategory);
+        const generatedBankCode = await generateNextBankCode(normCategory, t);
+        const numInitial = Math.round((parseFloat(initialBalance) || 0) * 100) / 100;
+        const numRate = Math.round((parseFloat(interestRate) || 0) * 100) / 100;
+        const numTerm = parseInt(termDays, 10) || 0;
+
+        let finalMaturity = maturityDate || null;
+        if (normCategory === 'Plazo Fijo' && !finalMaturity && numTerm > 0) {
+          const d = new Date();
+          d.setDate(d.getDate() + numTerm);
+          finalMaturity = d.toISOString().split('T')[0];
+        }
+
+        linkedBank = await BankAccount.create({
+          bankCode: generatedBankCode,
+          bankName: name.trim(),
+          institution: name.trim(),
+          accountNumber: (accountNumber && String(accountNumber).trim())
+            ? String(accountNumber).trim()
+            : `${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
+          currency: currency || 'USD',
+          balance: numInitial,
+          type: displayType,
+          accountCategory: normCategory,
+          accountingCode: trimmedCode,
+          interestRate: numRate,
+          termDays: numTerm,
+          maturityDate: finalMaturity
+        }, { transaction: t });
+
+        if (numInitial > 0) {
+          const txCode = await generateNextBankTxCode('TX-ING', t);
+          openingEntry = await createAutoJournalEntry({
+            type: 'Ingreso',
+            concept: `Apertura de Cuenta ${displayType}: ${newAccount.name} (${trimmedCode})`,
+            originModule: 'Contabilidad & Tesorería',
+            originReference: txCode,
+            lines: [
+              { accountCode: trimmedCode, accountName: newAccount.name, debit: numInitial, credit: 0 },
+              { accountCode: '3101-01', accountName: 'Capital Social Fijo', debit: 0, credit: numInitial }
+            ],
+            transaction: t
+          });
+
+          await BankTransaction.create({
+            txCode,
+            bankCode: generatedBankCode,
+            type: 'Ingreso',
+            category: 'Apertura de Cuenta',
+            amount: numInitial,
+            date: new Date().toISOString().split('T')[0],
+            concept: `Saldo inicial de apertura - ${newAccount.name}`,
+            reference: `APERT-${generatedBankCode}`,
+            reconciled: true,
+            journalEntryCode: openingEntry.entryCode,
+            counterpartAccountCode: '3101-01'
+          }, { transaction: t });
+        }
+      }
+    }
+
+    await t.commit();
     res.json({
       success: true,
-      message: `Cuenta auxiliar ${newAccount.code} - ${newAccount.name} incorporada exitosamente al catálogo contable.`,
-      account: newAccount
+      message: linkedBank
+        ? `Cuenta ${newAccount.code} - ${newAccount.name} creada en Contabilidad y sincronizada automáticamente con Tesorería (${linkedBank.bankCode} • ${linkedBank.type}).`
+        : `Cuenta auxiliar ${newAccount.code} - ${newAccount.name} incorporada exitosamente al catálogo contable.`,
+      account: newAccount,
+      bankAccount: linkedBank,
+      journalEntry: openingEntry
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    await t.rollback();
+    res.status(500).json({ error: formatSequelizeError(error) });
   }
 });
 
@@ -4922,8 +5658,7 @@ app.post('/api/nomina/disburse', async (req, res) => {
     await bank.save();
 
     // 2. Registrar Transacción Bancaria de Egreso
-    const txCount = await BankTransaction.count();
-    const txCode = `TX-NOM-${String(txCount + 1).padStart(4, '0')}`;
+    const txCode = await generateNextBankTxCode('TX-NOM');
     const tx = await BankTransaction.create({
       txCode,
       bankCode: bank.bankCode,
@@ -6559,6 +7294,19 @@ async function startServer() {
       const crmInCols = (await sequelize.query("PRAGMA table_info(CrmInboundEmails)"))[0].map(c => c.name);
       if (!crmInCols.includes('isDismissed')) await sequelize.query("ALTER TABLE CrmInboundEmails ADD COLUMN isDismissed TINYINT(1) DEFAULT 0");
       if (!crmInCols.includes('dismissedAt')) await sequelize.query("ALTER TABLE CrmInboundEmails ADD COLUMN dismissedAt VARCHAR(255)");
+
+      const bankCols = (await sequelize.query("PRAGMA table_info(BankAccounts)"))[0].map(c => c.name);
+      if (!bankCols.includes('accountCategory')) await sequelize.query("ALTER TABLE BankAccounts ADD COLUMN accountCategory VARCHAR(255) DEFAULT 'Corriente'");
+      if (!bankCols.includes('accountingCode')) await sequelize.query("ALTER TABLE BankAccounts ADD COLUMN accountingCode VARCHAR(255)");
+      if (!bankCols.includes('institution')) await sequelize.query("ALTER TABLE BankAccounts ADD COLUMN institution VARCHAR(255)");
+      if (!bankCols.includes('interestRate')) await sequelize.query("ALTER TABLE BankAccounts ADD COLUMN interestRate FLOAT DEFAULT 0");
+      if (!bankCols.includes('termDays')) await sequelize.query("ALTER TABLE BankAccounts ADD COLUMN termDays INTEGER DEFAULT 0");
+      if (!bankCols.includes('maturityDate')) await sequelize.query("ALTER TABLE BankAccounts ADD COLUMN maturityDate VARCHAR(255)");
+
+      const bankTxCols = (await sequelize.query("PRAGMA table_info(BankTransactions)"))[0].map(c => c.name);
+      if (!bankTxCols.includes('destinationBankCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN destinationBankCode VARCHAR(255)");
+      if (!bankTxCols.includes('counterpartAccountCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN counterpartAccountCode VARCHAR(255)");
+      if (!bankTxCols.includes('transferGroupCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN transferGroupCode VARCHAR(255)");
     } catch (e) {
       console.log('Error en migración inicial de columnas SQLite:', e.message);
     }
@@ -6621,6 +7369,8 @@ async function startServer() {
         await AccountCatalog.bulkCreate(initialAccounts);
         console.log('✅ Catálogo Maestro de Cuentas inicializado.');
       }
+      // Garantizar subcuentas de Tesorería (Corriente, Ahorros, Plazo Fijo, Caja) siempre presentes
+      await ensureTreasurySubaccounts();
     } catch (e) {
       console.log('Error inicializando Catálogo de Cuentas:', e.message);
     }
@@ -6722,13 +7472,13 @@ async function startServer() {
       console.log('Seed: Business Partners insertados.');
     }
 
-    // Seed 2: Cuentas Bancarias en Tesorería
+    // Seed 2: Cuentas Bancarias en Tesorería (Corriente, Ahorros, Plazo Fijo, Caja)
     const bankCount = await BankAccount.count();
     if (bankCount === 0) {
       await BankAccount.bulkCreate([
-        { bankCode: 'BCO-BBVA-01', bankName: 'Banco Corporativo Principal', accountNumber: '0129-4820-9912', currency: 'USD', balance: 1450000, type: 'Cheques / Operativa' },
-        { bankCode: 'BCO-BNTE-02', bankName: 'Banco Operativo Central', accountNumber: '0729-1029-4411', currency: 'USD', balance: 680000, type: 'Cheques / Operativa' },
-        { bankCode: 'BCO-CAJA-03', bankName: 'Caja Chica y Efectivo Operativo', accountNumber: 'CAJA-GEN-001', currency: 'USD', balance: 45000, type: 'Caja' }
+        { bankCode: 'BCO-BBVA-01', bankName: 'Banco Corporativo Principal', institution: 'BBVA', accountNumber: '0129-4820-9912', currency: 'USD', balance: 1450000, type: 'Cuenta Corriente', accountCategory: 'Corriente', accountingCode: '1101-01', interestRate: 0, termDays: 0 },
+        { bankCode: 'BCO-BNTE-02', bankName: 'Banco Operativo Central', institution: 'Banorte', accountNumber: '0729-1029-4411', currency: 'USD', balance: 680000, type: 'Cuenta Corriente', accountCategory: 'Corriente', accountingCode: '1101-02', interestRate: 0, termDays: 0 },
+        { bankCode: 'BCO-CAJA-03', bankName: 'Caja Chica y Efectivo Operativo', institution: 'Caja Interna', accountNumber: 'CAJA-GEN-001', currency: 'USD', balance: 45000, type: 'Caja / Efectivo', accountCategory: 'Caja', accountingCode: '1101-05', interestRate: 0, termDays: 0 }
       ]);
 
       await BankTransaction.create({
@@ -6740,9 +7490,81 @@ async function startServer() {
         date: '2026-09-01',
         concept: 'Saldo Inicial de Operaciones Corporativas',
         reference: 'APOR-CAP-001',
-        reconciled: true
+        reconciled: true,
+        journalEntryCode: 'POL-2026-0001',
+        counterpartAccountCode: '3101-01'
       });
       console.log('Seed: Tesorería insertada.');
+    }
+
+    // Backfill y sincronización automática Contabilidad (1101-*) <-> Tesorería (BankAccounts)
+    try {
+      const existingBanks = await BankAccount.findAll();
+      for (const b of existingBanks) {
+        let changed = false;
+        const normCat = normalizeBankCategory(b.accountCategory || b.type);
+        if (!b.accountCategory || b.accountCategory !== normCat) {
+          b.accountCategory = normCat;
+          changed = true;
+        }
+        const dispType = categoryToDisplayType(normCat);
+        if (b.type === 'Cheques / Operativa' || !b.type) {
+          b.type = dispType;
+          changed = true;
+        }
+        if (!b.accountingCode) {
+          if (b.bankCode === 'BCO-BBVA-01') b.accountingCode = '1101-01';
+          else if (b.bankCode === 'BCO-BNTE-02') b.accountingCode = '1101-02';
+          else if (b.bankCode === 'BCO-CAJA-03') b.accountingCode = '1101-05';
+          else {
+            const gen = await generateNextAccountingCodeForBank(normCat);
+            b.accountingCode = gen.code;
+          }
+          changed = true;
+        }
+        if (changed) await b.save();
+      }
+
+      // Sincronizar cuentas auxiliares 1101-* creadas en Contabilidad que aún no existan en Tesorería
+      const linkedCodes = new Set((await BankAccount.findAll()).map(b => b.accountingCode).filter(Boolean));
+      const allCatalog = await AccountCatalog.findAll();
+      const allEntries = await JournalEntry.findAll();
+      const ledgerBalanceMap = {};
+      allEntries.forEach(entry => {
+        (entry.lines || []).forEach(l => {
+          if (!ledgerBalanceMap[l.accountCode]) ledgerBalanceMap[l.accountCode] = 0;
+          ledgerBalanceMap[l.accountCode] += (parseFloat(l.debit) || 0) - (parseFloat(l.credit) || 0);
+        });
+      });
+
+      for (const acc of allCatalog) {
+        if (acc.code && acc.code.startsWith('1101-') && acc.level === 'Auxiliar' && !linkedCodes.has(acc.code)) {
+          const lower = (acc.name || '').toLowerCase();
+          let cat = 'Corriente';
+          if (acc.code.startsWith('1101-04') || lower.includes('plazo')) cat = 'Plazo Fijo';
+          else if (acc.code.startsWith('1101-03') || lower.includes('ahorro')) cat = 'Ahorros';
+          else if (acc.code.startsWith('1101-05') || lower.includes('caja')) cat = 'Caja';
+          const newBCode = await generateNextBankCode(cat);
+          const calcBal = Math.max(0, Math.round((ledgerBalanceMap[acc.code] || 0) * 100) / 100);
+          await BankAccount.create({
+            bankCode: newBCode,
+            bankName: acc.name,
+            institution: acc.name,
+            accountNumber: `${acc.code.replace(/[^0-9]/g, '').padEnd(10, '0')}`,
+            currency: 'USD',
+            balance: calcBal,
+            type: categoryToDisplayType(cat),
+            accountCategory: cat,
+            accountingCode: acc.code,
+            interestRate: 0,
+            termDays: 0
+          });
+          linkedCodes.add(acc.code);
+          console.log(`🔄 Cuenta contable auxiliar ${acc.code} sincronizada automáticamente a Tesorería (${newBCode}).`);
+        }
+      }
+    } catch (e) {
+      console.log('Error en sincronización inicial Contabilidad <-> Tesorería:', e.message);
     }
 
     // Seed 3: Activos Fijos
