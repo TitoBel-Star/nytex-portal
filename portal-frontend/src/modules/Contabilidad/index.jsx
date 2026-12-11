@@ -190,6 +190,48 @@ export default function Contabilidad() {
     }
   };
 
+  // --- AUTOCOMPLETADO INTELIGENTE DE CÓDIGO JERÁRQUICO POR CUENTA PADRE ---
+  const suggestNextAccountCode = (parentCode) => {
+    if (!parentCode) return '';
+    const existing = new Set(accountCatalog.map(a => a.code));
+    let seq = 1;
+    while (existing.has(`${parentCode}-${String(seq).padStart(2, '0')}`)) {
+      seq += 1;
+    }
+    return `${parentCode}-${String(seq).padStart(2, '0')}`;
+  };
+
+  const handleSelectParentAccount = (parentVal) => {
+    setNewAccParent(parentVal);
+    if (!parentVal) return;
+
+    const parentObj = accountCatalog.find(a => a.code === parentVal);
+    const suggested = suggestNextAccountCode(parentVal);
+    setNewAccCode(suggested);
+    setNewAccLevel(suggested.split('-').length >= 3 ? 'Auxiliar' : 'Subcuenta');
+
+    if (parentObj) {
+      setNewAccType(parentObj.accountType || 'Activo');
+      setNewAccNature(parentObj.nature || 'Deudora');
+    } else {
+      const first = parentVal.charAt(0);
+      if (first === '1') { setNewAccType('Activo'); setNewAccNature('Deudora'); }
+      else if (first === '2') { setNewAccType('Pasivo'); setNewAccNature('Acreedora'); }
+      else if (first === '3') { setNewAccType('Patrimonio'); setNewAccNature('Acreedora'); }
+      else if (first === '4') { setNewAccType('Ingresos'); setNewAccNature('Acreedora'); }
+      else if (first === '5') { setNewAccType('Costos'); setNewAccNature('Deudora'); }
+      else if (first === '6') { setNewAccType('Gastos'); setNewAccNature('Deudora'); }
+    }
+
+    if (parentVal.startsWith('1101')) {
+      setNewAccSyncTreasury(true);
+      if (parentVal.startsWith('1101-03')) setNewAccBankType('Ahorros');
+      else if (parentVal.startsWith('1101-04')) setNewAccBankType('Plazo Fijo');
+      else if (parentVal.startsWith('1101-05')) setNewAccBankType('Caja');
+      else setNewAccBankType('Corriente');
+    }
+  };
+
   // --- MANEJADOR DE ALTA DE CUENTA AUXILIAR ---
   const handleCreateAccount = async (e) => {
     e.preventDefault();
@@ -199,7 +241,7 @@ export default function Contabilidad() {
     }
 
     try {
-      const isBankCode = newAccCode.trim().startsWith('1101-') && newAccLevel !== 'Mayor';
+      const isBankCode = (newAccCode.trim().startsWith('1101-') && newAccLevel !== 'Mayor') || newAccParent.startsWith('1101');
       const res = await fetch('/api/contabilidad/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3506,10 +3548,10 @@ export default function Contabilidad() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Cuenta de Mayor / Padre Asociada (Opcional):</label>
+                  <label className="block text-xs font-bold text-gray-700 mb-1">Cuenta de Mayor / Padre Asociada (Autocompleta el código):</label>
                   <select
                     value={newAccParent}
-                    onChange={(e) => setNewAccParent(e.target.value)}
+                    onChange={(e) => handleSelectParentAccount(e.target.value)}
                     className="w-full text-xs p-2 border rounded-lg text-gray-700 focus:ring-2 focus:ring-purple-600 font-mono"
                   >
                     <option value="">-- Sin cuenta padre directa / Raíz --</option>
@@ -3519,10 +3561,11 @@ export default function Contabilidad() {
                       </option>
                     ))}
                   </select>
+                  <span className="text-[10px] text-indigo-600">Tip: Al elegir 1101-01 (Corriente), 1101-03 (Ahorros), 1101-04 (Plazo Fijo) o 1101-05 (Caja) se llena el código siguiente y se activa Tesorería automáticamente.</span>
                 </div>
 
                 {/* Integración Automática con Tesorería [10] cuando es cuenta bancaria (1101-*) */}
-                {newAccCode.trim().startsWith('1101-') && newAccLevel !== 'Mayor' && (
+                {((newAccCode.trim().startsWith('1101-') && newAccLevel !== 'Mayor') || newAccParent.startsWith('1101')) && (
                   <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-3.5 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -3550,7 +3593,15 @@ export default function Contabilidad() {
                             <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">Tipo de Cuenta Bancaria:</label>
                             <select
                               value={newAccBankType}
-                              onChange={(e) => setNewAccBankType(e.target.value)}
+                              onChange={(e) => {
+                                const nextType = e.target.value;
+                                setNewAccBankType(nextType);
+                                const targetParent = nextType === 'Ahorros' ? '1101-03' : nextType === 'Plazo Fijo' ? '1101-04' : nextType === 'Caja' ? '1101-05' : '1101-01';
+                                setNewAccParent(targetParent);
+                                const suggested = suggestNextAccountCode(targetParent);
+                                setNewAccCode(suggested);
+                                setNewAccLevel('Auxiliar');
+                              }}
                               className="w-full text-xs p-2 border border-blue-200 rounded-lg bg-white font-bold text-gray-800"
                             >
                               <option value="Corriente">🏦 Cuenta Corriente</option>
