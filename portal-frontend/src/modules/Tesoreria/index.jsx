@@ -7,6 +7,9 @@ export default function Tesoreria() {
   const [accounts, setAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [accountCatalog, setAccountCatalog] = useState([]);
+  const [partners, setPartners] = useState([]);
+  const [cxpBills, setCxpBills] = useState([]);
+  const [cxcInvoices, setCxcInvoices] = useState([]);
   const [accountFilter, setAccountFilter] = useState('Todas'); // 'Todas', 'Corriente', 'Ahorros', 'Plazo Fijo', 'Caja'
   const [kpiDateStart, setKpiDateStart] = useState('');
   const [kpiDateEnd, setKpiDateEnd] = useState('');
@@ -23,6 +26,9 @@ export default function Tesoreria() {
   const [category, setCategory] = useState('Operación Comercial');
   const [counterpartAccountCode, setCounterpartAccountCode] = useState('4102-01');
   const [counterpartSearch, setCounterpartSearch] = useState('');
+  const [selectedPartnerCode, setSelectedPartnerCode] = useState('');
+  const [partnerSearch, setPartnerSearch] = useState('');
+  const [linkedDocumentCode, setLinkedDocumentCode] = useState('');
   const [amount, setAmount] = useState('');
   const [concept, setConcept] = useState('');
   const [reference, setReference] = useState('');
@@ -81,10 +87,13 @@ export default function Tesoreria() {
 
   const fetchBankData = async () => {
     try {
-      const [resAcc, resTx, resCat] = await Promise.all([
+      const [resAcc, resTx, resCat, resPartners, resBills, resInvoices] = await Promise.all([
         fetch('/api/tesoreria/accounts'),
         fetch('/api/tesoreria/transactions'),
-        fetch('/api/contabilidad/accounts')
+        fetch('/api/contabilidad/accounts'),
+        fetch('/api/business-partners'),
+        fetch('/api/cxp/bills'),
+        fetch('/api/cxc/invoices')
       ]);
       if (resAcc.ok) {
         const accs = await resAcc.json();
@@ -94,6 +103,9 @@ export default function Tesoreria() {
       }
       if (resTx.ok) setTransactions(await resTx.json());
       if (resCat.ok) setAccountCatalog(await resCat.json());
+      if (resPartners.ok) setPartners(await resPartners.json());
+      if (resBills.ok) setCxpBills(await resBills.json());
+      if (resInvoices.ok) setCxcInvoices(await resInvoices.json());
     } catch (err) {
       console.error('Error fetching Tesoreria bank data:', err);
     }
@@ -166,6 +178,9 @@ export default function Tesoreria() {
     setConcept('');
     setReference('');
     setCounterpartSearch('');
+    setSelectedPartnerCode('');
+    setPartnerSearch('');
+    setLinkedDocumentCode('');
     setModalOpen(true);
   };
 
@@ -239,6 +254,8 @@ export default function Tesoreria() {
             type: txType,
             category,
             counterpartAccountCode,
+            partnerCode: selectedPartnerCode || undefined,
+            linkedDocumentCode: linkedDocumentCode || undefined,
             amount: parsedAmount,
             concept,
             reference: reference || `REF-${Math.floor(100000 + Math.random() * 900000)}`
@@ -246,12 +263,15 @@ export default function Tesoreria() {
         });
         const data = await res.json();
         if (res.ok) {
-          setActionMessage(`✓ Movimiento bancario ${data.transaction?.txCode || ''} registrado y póliza contable ${data.journalEntry?.entryCode || ''} generada automáticamente.`);
-          setTimeout(() => setActionMessage(''), 7000);
+          setActionMessage(`✓ Movimiento bancario ${data.transaction?.txCode || ''} registrado${data.partner ? ` (${data.partner.name})` : ''}${data.linkedDocSummary ? ` • ${data.linkedDocSummary}` : ''} y póliza contable ${data.journalEntry?.entryCode || ''} generada automáticamente.`);
+          setTimeout(() => setActionMessage(''), 8000);
           setModalOpen(false);
           setAmount('');
           setConcept('');
           setReference('');
+          setSelectedPartnerCode('');
+          setPartnerSearch('');
+          setLinkedDocumentCode('');
           await fetchBankData();
           await fetchConciliacionData();
         } else {
@@ -698,6 +718,80 @@ export default function Tesoreria() {
         );
       })
     : counterpartAccountOptions;
+
+  // Filtrado de Proveedores (Egreso) o Clientes (Ingreso) y sus facturas pendientes CxP / CxC
+  const relevantPartners = partners.filter(p => {
+    const t = String(p.type || '').toLowerCase();
+    if (txType === 'Egreso') return t !== 'cliente';
+    if (txType === 'Ingreso') return t === 'cliente';
+    return true;
+  });
+  const filteredPartners = partnerSearch.trim()
+    ? (relevantPartners.length > 0 ? relevantPartners : partners).filter(p => {
+        const q = normalizeSearchText(partnerSearch.trim());
+        return (
+          normalizeSearchText(p.name).includes(q) ||
+          normalizeSearchText(p.code).includes(q) ||
+          normalizeSearchText(p.accountingCode).includes(q) ||
+          normalizeSearchText(p.taxId).includes(q)
+        );
+      })
+    : (relevantPartners.length > 0 ? relevantPartners : partners);
+
+  const selectedPartnerObj = partners.find(p => p.code === selectedPartnerCode) || null;
+  const pendingDocsForPartner = selectedPartnerObj
+    ? (txType === 'Egreso'
+        ? cxpBills.filter(b => b.vendorCode === selectedPartnerObj.code && (b.balance || 0) > 0.01)
+        : cxcInvoices.filter(inv => inv.clientCode === selectedPartnerObj.code && (inv.balance || 0) > 0.01))
+    : [];
+
+  const handleSelectPartner = (pCode) => {
+    setSelectedPartnerCode(pCode);
+    setLinkedDocumentCode('');
+    if (!pCode) return;
+    const p = partners.find(x => x.code === pCode);
+    if (!p) return;
+    const targetAcc = p.accountingCode || (txType === 'Egreso' ? '2101-01' : '1105-01');
+    setCounterpartAccountCode(targetAcc);
+    setCounterpartSearch('');
+    setCategory(txType === 'Egreso' ? 'Pago a Proveedores' : 'Cobranza Clientes');
+    if (!concept.trim()) {
+      setConcept(txType === 'Egreso' ? `Pago a proveedor: ${p.name}` : `Cobro a cliente: ${p.name}`);
+    }
+  };
+
+  const handleSelectLinkedDoc = (docCode) => {
+    setLinkedDocumentCode(docCode);
+    if (!docCode) return;
+    if (txType === 'Egreso') {
+      const bill = cxpBills.find(b => b.billCode === docCode);
+      if (bill) {
+        setAmount(String(bill.balance || bill.totalAmount || ''));
+        setConcept(`Pago Factura ${bill.invoiceNumber || bill.billCode} - ${bill.vendorName}`);
+        setReference(bill.invoiceNumber || bill.billCode);
+      }
+    } else if (txType === 'Ingreso') {
+      const inv = cxcInvoices.find(i => i.invoiceCode === docCode);
+      if (inv) {
+        setAmount(String(inv.balance || inv.totalAmount || ''));
+        setConcept(`Cobro Factura ${inv.invoiceCode} - ${inv.clientName}`);
+        setReference(inv.invoiceCode);
+      }
+    }
+  };
+
+  const selectedCounterpartObj = accountCatalog.find(a => a.code === counterpartAccountCode);
+  const previewCounterpartLabel = (() => {
+    const baseName = selectedCounterpartObj
+      ? selectedCounterpartObj.name
+      : (selectedPartnerObj && counterpartAccountCode === selectedPartnerObj.accountingCode
+          ? `${txType === 'Egreso' ? 'Proveedor' : 'Cliente'}: ${selectedPartnerObj.name} (${selectedPartnerObj.code})`
+          : (txType === 'Ingreso' ? 'Otros Ingresos Financieros' : 'Gastos Administrativos'));
+    if (selectedPartnerObj && !baseName.includes(selectedPartnerObj.name)) {
+      return `${baseName} — ${selectedPartnerObj.name}`;
+    }
+    return baseName;
+  })();
 
   return (
     <div className="h-full flex flex-col bg-[#f4f7f9] overflow-y-auto w-full">
@@ -1157,8 +1251,18 @@ export default function Tesoreria() {
                             </td>
                             <td className="px-5 py-4">
                               <div className="font-semibold text-gray-800 text-xs">{tx.concept}</div>
-                              <div className="text-[11px] text-gray-400 font-mono">
-                                Ref: {tx.reference}{tx.counterpartAccountCode ? ` • Cta: ${tx.counterpartAccountCode}` : ''}
+                              <div className="text-[11px] text-gray-400 font-mono flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <span>Ref: {tx.reference}{tx.counterpartAccountCode ? ` • Cta: ${tx.counterpartAccountCode}` : ''}</span>
+                                {tx.partnerName && (
+                                  <span className="font-sans text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded">
+                                    🤝 {tx.partnerName}
+                                  </span>
+                                )}
+                                {tx.linkedDocumentCode && (
+                                  <span className="font-mono text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.2 rounded">
+                                    📄 {tx.linkedDocumentCode}
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td className="px-5 py-4 text-xs">
@@ -1764,6 +1868,10 @@ export default function Tesoreria() {
                         key={opt.val}
                         onClick={() => {
                           setTxType(opt.val);
+                          setSelectedPartnerCode('');
+                          setPartnerSearch('');
+                          setLinkedDocumentCode('');
+                          setCounterpartSearch('');
                           if (opt.val === 'Ingreso') {
                             setCounterpartAccountCode('4102-01');
                             setCategory('Operación Comercial');
@@ -1842,6 +1950,86 @@ export default function Tesoreria() {
                   )}
                 </div>
 
+                {/* Selector de Proveedor (Egreso) o Cliente (Ingreso) + Facturas Pendientes CxP/CxC */}
+                {txType !== 'Traspaso' && (
+                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-bold text-amber-950 uppercase flex items-center gap-1.5">
+                        <span>🤝</span>
+                        {txType === 'Egreso'
+                          ? 'Proveedor / Beneficiario (Amarra cuenta 2101-01-xx y CxP)'
+                          : 'Cliente / Tercero (Amarra cuenta 1105-01-xx y CxC)'}
+                      </label>
+                      {selectedPartnerObj && (
+                        <button
+                          type="button"
+                          onClick={() => { setSelectedPartnerCode(''); setLinkedDocumentCode(''); setPartnerSearch(''); }}
+                          className="text-[10px] font-bold text-amber-800 hover:underline"
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder={txType === 'Egreso' ? '🔍 Buscar proveedor por nombre o código...' : '🔍 Buscar cliente por nombre o código...'}
+                        value={partnerSearch}
+                        onChange={(e) => setPartnerSearch(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-amber-200 rounded-lg text-xs bg-white text-gray-800 focus:outline-none focus:border-amber-500"
+                      />
+                      <select
+                        value={selectedPartnerCode}
+                        onChange={(e) => handleSelectPartner(e.target.value)}
+                        className="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg text-xs font-semibold bg-white text-gray-800 focus:outline-none focus:border-amber-500"
+                      >
+                        <option value="">-- Sin tercero / Movimiento general --</option>
+                        {filteredPartners.map(p => (
+                          <option key={p.code} value={p.code}>
+                            {p.name} [{p.code}{p.accountingCode ? ` • ${p.accountingCode}` : ''}]
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {selectedPartnerObj && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-amber-900 pt-1 border-t border-amber-200/70">
+                        <span>
+                          Subcuenta Contable: <strong className="font-mono text-purple-900">{selectedPartnerObj.accountingCode || (txType === 'Egreso' ? '2101-01' : '1105-01')}</strong>
+                        </span>
+                        <span>
+                          Saldo Actual en Cartera: <strong className="font-mono">${Math.abs(selectedPartnerObj.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedPartnerObj && pendingDocsForPartner.length > 0 && (
+                      <div className="pt-1">
+                        <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">
+                          📄 Aplicar a Factura Pendiente en {txType === 'Egreso' ? 'CxP [9]' : 'CxC [8]'} (Opcional):
+                        </label>
+                        <select
+                          value={linkedDocumentCode}
+                          onChange={(e) => handleSelectLinkedDoc(e.target.value)}
+                          className="w-full px-2.5 py-1.5 border border-blue-200 bg-blue-50/40 rounded-lg text-xs font-mono font-semibold text-gray-800"
+                        >
+                          <option value="">-- Abono general a cuenta del {txType === 'Egreso' ? 'proveedor' : 'cliente'} --</option>
+                          {pendingDocsForPartner.map(doc => {
+                            const code = txType === 'Egreso' ? doc.billCode : doc.invoiceCode;
+                            const num = txType === 'Egreso' ? (doc.invoiceNumber || doc.billCode) : doc.invoiceCode;
+                            return (
+                              <option key={code} value={code}>
+                                {num} ({code}) — Saldo Pendiente: ${(doc.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Contrapartida Contable (solo para Ingreso / Egreso) */}
                 {txType !== 'Traspaso' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1853,6 +2041,8 @@ export default function Tesoreria() {
                         className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs font-semibold"
                       >
                         <option value="Operación Comercial">Operación Comercial</option>
+                        <option value="Pago a Proveedores">Pago a Proveedores</option>
+                        <option value="Cobranza Clientes">Cobranza Clientes</option>
                         <option value="Intereses / Rendimientos">Intereses / Rendimientos</option>
                         <option value="Comisiones Bancarias">Comisiones Bancarias</option>
                         <option value="Aportación de Capital">Aportación de Capital</option>
@@ -1986,25 +2176,35 @@ export default function Tesoreria() {
                       </div>
                     ) : txType === 'Ingreso' ? (
                       <div className="font-mono space-y-0.5 text-slate-600">
-                        <div className="flex justify-between">
-                          <span>DEBE: {selectedSourceBank.accountingCode || '1101-01'} ({selectedSourceBank.bankName})</span>
-                          <strong className="text-emerald-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        <div className="flex justify-between gap-2">
+                          <span className="truncate">DEBE: {selectedSourceBank.accountingCode || '1101-01'} ({selectedSourceBank.bankName})</span>
+                          <strong className="text-emerald-700 shrink-0">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
                         </div>
-                        <div className="flex justify-between">
-                          <span>HABER: {counterpartAccountCode}</span>
-                          <strong className="text-red-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        <div className="flex justify-between gap-2">
+                          <span className="truncate">HABER: {counterpartAccountCode} ({previewCounterpartLabel})</span>
+                          <strong className="text-red-700 shrink-0">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
                         </div>
+                        {linkedDocumentCode && (
+                          <div className="text-[10px] font-sans font-bold text-blue-700 pt-1">
+                            ✓ Amortizará automáticamente factura CxC: {linkedDocumentCode}
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <div className="font-mono space-y-0.5 text-slate-600">
-                        <div className="flex justify-between">
-                          <span>DEBE: {counterpartAccountCode}</span>
-                          <strong className="text-emerald-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        <div className="flex justify-between gap-2">
+                          <span className="truncate">DEBE: {counterpartAccountCode} ({previewCounterpartLabel})</span>
+                          <strong className="text-emerald-700 shrink-0">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
                         </div>
-                        <div className="flex justify-between">
-                          <span>HABER: {selectedSourceBank.accountingCode || '1101-01'} ({selectedSourceBank.bankName})</span>
-                          <strong className="text-red-700">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
+                        <div className="flex justify-between gap-2">
+                          <span className="truncate">HABER: {selectedSourceBank.accountingCode || '1101-01'} ({selectedSourceBank.bankName})</span>
+                          <strong className="text-red-700 shrink-0">${parseFloat(amount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</strong>
                         </div>
+                        {linkedDocumentCode && (
+                          <div className="text-[10px] font-sans font-bold text-blue-700 pt-1">
+                            ✓ Amortizará automáticamente factura CxP: {linkedDocumentCode}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

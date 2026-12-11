@@ -52,7 +52,8 @@ const BusinessPartner = sequelize.define('BusinessPartner', {
   bankClabe: { type: DataTypes.STRING, defaultValue: '012180001294820991' },
   bankSwift: { type: DataTypes.STRING, defaultValue: 'CORPUS33' },
   status: { type: DataTypes.STRING, defaultValue: 'Activo' },
-  notes: { type: DataTypes.TEXT, allowNull: true }
+  notes: { type: DataTypes.TEXT, allowNull: true },
+  accountingCode: { type: DataTypes.STRING, allowNull: true } // Subcuenta auxiliar 2101-01-XX (Proveedor) o 1105-01-XX (Cliente)
 });
 
 // ==========================================
@@ -261,7 +262,10 @@ const BankTransaction = sequelize.define('BankTransaction', {
   journalEntryCode: { type: DataTypes.STRING, allowNull: true },
   destinationBankCode: { type: DataTypes.STRING, allowNull: true },
   counterpartAccountCode: { type: DataTypes.STRING, allowNull: true },
-  transferGroupCode: { type: DataTypes.STRING, allowNull: true }
+  transferGroupCode: { type: DataTypes.STRING, allowNull: true },
+  partnerCode: { type: DataTypes.STRING, allowNull: true },
+  partnerName: { type: DataTypes.STRING, allowNull: true },
+  linkedDocumentCode: { type: DataTypes.STRING, allowNull: true }
 });
 
 // [10.1] Controles de Tesorería: Cajas y Fondos Fijos (Caja General y Caja Chica)
@@ -468,6 +472,50 @@ async function ensureTreasurySubaccounts(transaction = null) {
       transaction
     });
   }
+}
+
+// Helper: Garantiza que cada Proveedor (2101-01-XX) o Cliente (1105-01-XX) tenga su subcuenta auxiliar en Contabilidad [12]
+async function ensurePartnerAccountingAccount(partner, transaction = null) {
+  if (!partner) return null;
+  const isClient = String(partner.type || '').toLowerCase() === 'cliente';
+  const parentCode = isClient ? '1105-01' : '2101-01';
+  const accountType = isClient ? 'Activo' : 'Pasivo';
+  const nature = isClient ? 'Deudora' : 'Acreedora';
+
+  let code = partner.accountingCode;
+  if (!code) {
+    const numSuffix = String(partner.code || '').replace(/\D/g, '');
+    const rows = await AccountCatalog.findAll({ attributes: ['code'], transaction });
+    const existing = new Set(rows.map(r => r.code));
+    if (numSuffix && !existing.has(`${parentCode}-${numSuffix.padStart(2, '0').slice(-2)}`)) {
+      code = `${parentCode}-${numSuffix.padStart(2, '0').slice(-2)}`;
+    } else {
+      let seq = 1;
+      while (existing.has(`${parentCode}-${String(seq).padStart(2, '0')}`)) {
+        seq += 1;
+      }
+      code = `${parentCode}-${String(seq).padStart(2, '0')}`;
+    }
+    partner.accountingCode = code;
+    await partner.save({ transaction });
+  }
+
+  const label = `${isClient ? 'Cliente' : 'Proveedor'}: ${partner.name} (${partner.code})`;
+  const [cat] = await AccountCatalog.findOrCreate({
+    where: { code },
+    defaults: {
+      code,
+      name: label,
+      level: 'Auxiliar',
+      accountType,
+      nature,
+      parentCode,
+      description: `Subcuenta auxiliar automática del Socio de Negocio ${partner.code} - ${partner.name} (NIT/RFC: ${partner.taxId || 'N/A'}).`,
+      status: 'Activa'
+    },
+    transaction
+  });
+  return { code: cat.code, name: cat.name };
 }
 
 // Helper de Generación Automática de Pólizas Contables
@@ -3731,6 +3779,8 @@ app.post('/api/tesoreria/transactions', async (req, res) => {
       concept,
       reference,
       counterpartAccountCode,
+      partnerCode,
+      linkedDocumentCode,
       date
     } = req.body;
 
@@ -3784,14 +3834,103 @@ app.post('/api/tesoreria/transactions', async (req, res) => {
       const bankCatalog = await AccountCatalog.findOne({ where: { code: bankAccCode }, transaction: t });
       const bankAccName = bankCatalog ? bankCatalog.name : `${bank.bankName} (${categoryToDisplayType(bankCategory)})`;
 
-      const defaultCounterpart = type === 'Ingreso' ? '4102-01' : '6102-01';
-      const chosenCounterpartCode = (counterpartAccountCode && String(counterpartAccountCode).trim())
+      // Integración con Tercero (Proveedor / Cliente) y amortización automática de factura CxP / CxC
+      let partner = null;
+      let partnerAccount = null;
+      let linkedDocSummary = null;
+
+      if (partnerCode && String(partnerCode).trim()) {
+        partner = await BusinessPartner.findOne({ where: { code: String(partnerCode).trim() }, transaction: t });
+        if (partner) {
+          partnerAccount = await ensurePartnerAccountingAccount(partner, t);
+        }
+      }
+
+      const defaultCounterpart = partnerAccount
+        ? partnerAccount.code
+        : (type === 'Ingreso' ? '4102-01' : '6102-01');
+      let chosenCounterpartCode = (counterpartAccountCode && String(counterpartAccountCode).trim())
         ? String(counterpartAccountCode).trim()
         : defaultCounterpart;
+
+      // Si eligió un Proveedor y dejó la cuenta genérica 2101-01, o Cliente y dejó 1105-01, usar la subcuenta auxiliar real del tercero
+      if (partnerAccount) {
+        if (type === 'Egreso' && chosenCounterpartCode === '2101-01') {
+          chosenCounterpartCode = partnerAccount.code;
+        } else if (type === 'Ingreso' && chosenCounterpartCode === '1105-01') {
+          chosenCounterpartCode = partnerAccount.code;
+        }
+      }
+
       const counterpartCatalog = await AccountCatalog.findOne({ where: { code: chosenCounterpartCode }, transaction: t });
-      const counterpartAccName = counterpartCatalog
+      let counterpartAccName = counterpartCatalog
         ? counterpartCatalog.name
-        : (type === 'Ingreso' ? 'Otros Ingresos Financieros y Cambiarios' : 'Gastos Administrativos / Financieros Generales');
+        : (partnerAccount && chosenCounterpartCode === partnerAccount.code
+          ? partnerAccount.name
+          : (type === 'Ingreso' ? 'Otros Ingresos Financieros y Cambiarios' : 'Gastos Administrativos / Financieros Generales'));
+
+      // Si el usuario dejó una cuenta de gasto/compra (ej. 5101-01 / 6102-01) pero amarró un tercero, dejar trazabilidad del tercero en el nombre de línea contable
+      if (partner && !counterpartAccName.includes(partner.name)) {
+        counterpartAccName = `${counterpartAccName} — ${partner.name} (${partner.code})`;
+      }
+
+      const txDate = date || new Date().toISOString().split('T')[0];
+      const cleanRef = (reference && String(reference).trim()) ? String(reference).trim() : 'REF-MANUAL';
+
+      // Actualizar saldo del Socio de Negocio y amortizar factura CxP / CxC vinculada si existe
+      if (linkedDocumentCode && String(linkedDocumentCode).trim()) {
+        const docCode = String(linkedDocumentCode).trim();
+        if (type === 'Egreso') {
+          const bill = await AccountPayable.findOne({ where: { billCode: docCode }, transaction: t });
+          if (bill && (bill.balance || 0) > 0) {
+            const applied = Math.min(numAmount, Math.round((bill.balance || 0) * 100) / 100);
+            bill.paidAmount = Math.round(((bill.paidAmount || 0) + applied) * 100) / 100;
+            bill.balance = Math.max(0, Math.round(((bill.totalAmount || 0) - bill.paidAmount) * 100) / 100);
+            bill.status = bill.balance <= 0.01 ? 'Liquidada' : 'Parcial';
+            const logs = Array.isArray(bill.paymentsLog) ? [...bill.paymentsLog] : [];
+            logs.push({
+              date: txDate,
+              amount: applied,
+              method: `Tesorería (${bank.bankName})`,
+              reference: cleanRef,
+              txCode
+            });
+            bill.paymentsLog = logs;
+            await bill.save({ transaction: t });
+            linkedDocSummary = `Factura CxP ${bill.billCode} (${bill.status})`;
+          }
+        } else if (type === 'Ingreso') {
+          const inv = await AccountReceivable.findOne({ where: { invoiceCode: docCode }, transaction: t });
+          if (inv && (inv.balance || 0) > 0) {
+            const applied = Math.min(numAmount, Math.round((inv.balance || 0) * 100) / 100);
+            inv.paidAmount = Math.round(((inv.paidAmount || 0) + applied) * 100) / 100;
+            inv.balance = Math.max(0, Math.round(((inv.totalAmount || 0) - inv.paidAmount) * 100) / 100);
+            inv.status = inv.balance <= 0.01 ? 'Cobrada' : 'Parcial';
+            const logs = Array.isArray(inv.paymentsLog) ? [...inv.paymentsLog] : [];
+            logs.push({
+              date: txDate,
+              amount: applied,
+              method: `Tesorería (${bank.bankName})`,
+              reference: cleanRef,
+              txCode
+            });
+            inv.paymentsLog = logs;
+            await inv.save({ transaction: t });
+            linkedDocSummary = `Factura CxC ${inv.invoiceCode} (${inv.status})`;
+          }
+        }
+      }
+
+      // Actualizar saldo del BusinessPartner cuando se abona cuenta de Proveedor (2101-*) o Cliente (1105-*) o factura vinculada
+      if (partner) {
+        if (type === 'Egreso' && (chosenCounterpartCode.startsWith('2101') || linkedDocumentCode)) {
+          partner.balance = Math.round(((partner.balance || 0) + numAmount) * 100) / 100;
+          await partner.save({ transaction: t });
+        } else if (type === 'Ingreso' && (chosenCounterpartCode.startsWith('1105') || linkedDocumentCode)) {
+          partner.balance = Math.max(0, Math.round(((partner.balance || 0) - numAmount) * 100) / 100);
+          await partner.save({ transaction: t });
+        }
+      }
 
       if (type === 'Ingreso') {
         bank.balance = Math.round(((bank.balance || 0) + numAmount) * 100) / 100;
@@ -3800,15 +3939,15 @@ app.post('/api/tesoreria/transactions', async (req, res) => {
       }
       await bank.save({ transaction: t });
 
-      const txDate = date || new Date().toISOString().split('T')[0];
+      const entryConceptSuffix = partner ? ` [${partner.name} - ${partner.code}]` : '';
 
-      // Póliza contable correspondiente vinculada a la subcuenta REAL del banco
+      // Póliza contable correspondiente vinculada a la subcuenta REAL del banco y del tercero
       const autoEntry = await createAutoJournalEntry({
         type: type === 'Ingreso' ? 'Ingreso' : 'Egreso',
         date: txDate,
-        concept: `Movimiento de Tesorería (${bank.bankName}): ${String(concept).trim()}`,
-        originModule: 'Tesorería',
-        originReference: txCode,
+        concept: `Movimiento de Tesorería (${bank.bankName})${entryConceptSuffix}: ${String(concept).trim()}`,
+        originModule: linkedDocumentCode ? (type === 'Egreso' ? 'Tesorería / CxP' : 'Tesorería / CxC') : 'Tesorería',
+        originReference: linkedDocumentCode || txCode,
         lines: type === 'Ingreso' ? [
           { accountCode: bankAccCode, accountName: bankAccName, debit: numAmount, credit: 0 },
           { accountCode: chosenCounterpartCode, accountName: counterpartAccName, debit: 0, credit: numAmount }
@@ -3823,14 +3962,17 @@ app.post('/api/tesoreria/transactions', async (req, res) => {
         txCode,
         bankCode,
         type,
-        category: category || 'Operación Manual',
+        category: category || (partner ? (type === 'Egreso' ? 'Pago a Proveedores' : 'Cobranza Clientes') : 'Operación Manual'),
         amount: numAmount,
         date: txDate,
         concept: String(concept).trim(),
-        reference: (reference && String(reference).trim()) ? String(reference).trim() : 'REF-MANUAL',
+        reference: cleanRef,
         reconciled: true,
         journalEntryCode: autoEntry.entryCode,
-        counterpartAccountCode: chosenCounterpartCode
+        counterpartAccountCode: chosenCounterpartCode,
+        partnerCode: partner ? partner.code : null,
+        partnerName: partner ? partner.name : null,
+        linkedDocumentCode: (linkedDocumentCode && String(linkedDocumentCode).trim()) ? String(linkedDocumentCode).trim() : null
       }, { transaction: t });
 
       await AuditLog.create({
@@ -3839,12 +3981,19 @@ app.post('/api/tesoreria/transactions', async (req, res) => {
         module: 'Tesorería',
         user: 'finanzas@consultores-nyt.com',
         ipAddress: '192.168.1.105',
-        details: `${type} de $${numAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD en ${bank.bankName} (${bankAccCode}) vs ${chosenCounterpartCode}. Folio ${txCode}, Póliza ${autoEntry.entryCode}.`,
+        details: `${type} de $${numAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD en ${bank.bankName} (${bankAccCode}) vs ${chosenCounterpartCode}${partner ? ` | Tercero: ${partner.name} (${partner.code})` : ''}${linkedDocSummary ? ` | ${linkedDocSummary}` : ''}. Folio ${txCode}, Póliza ${autoEntry.entryCode}.`,
         severity: 'INFO'
       }, { transaction: t });
 
       await t.commit();
-      res.status(201).json({ success: true, transaction: tx, journalEntry: autoEntry, bank });
+      res.status(201).json({
+        success: true,
+        transaction: tx,
+        journalEntry: autoEntry,
+        bank,
+        partner,
+        linkedDocSummary
+      });
     } catch (innerError) {
       await t.rollback();
       throw innerError;
@@ -7655,6 +7804,7 @@ async function startServer() {
       if (!bpCols.includes('bankAccount')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN bankAccount VARCHAR(255) DEFAULT '0129-4820-9912'");
       if (!bpCols.includes('bankClabe')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN bankClabe VARCHAR(255) DEFAULT '072910294411'");
       if (!bpCols.includes('bankSwift')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN bankSwift VARCHAR(255) DEFAULT 'AGRISVSS'");
+      if (!bpCols.includes('accountingCode')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN accountingCode VARCHAR(255)");
 
       const soCols = (await sequelize.query("PRAGMA table_info(SaleOrders)"))[0].map(c => c.name);
       if (!soCols.includes('paymentMethod')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN paymentMethod VARCHAR(255) DEFAULT 'Por Definir'");
@@ -7688,6 +7838,9 @@ async function startServer() {
       if (!bankTxCols.includes('destinationBankCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN destinationBankCode VARCHAR(255)");
       if (!bankTxCols.includes('counterpartAccountCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN counterpartAccountCode VARCHAR(255)");
       if (!bankTxCols.includes('transferGroupCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN transferGroupCode VARCHAR(255)");
+      if (!bankTxCols.includes('partnerCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN partnerCode VARCHAR(255)");
+      if (!bankTxCols.includes('partnerName')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN partnerName VARCHAR(255)");
+      if (!bankTxCols.includes('linkedDocumentCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN linkedDocumentCode VARCHAR(255)");
 
       const cashDeskCols = (await sequelize.query("PRAGMA table_info(CashDesks)"))[0].map(c => c.name);
       if (!cashDeskCols.includes('accountingCode')) await sequelize.query("ALTER TABLE CashDesks ADD COLUMN accountingCode VARCHAR(255)");
@@ -7791,6 +7944,7 @@ async function startServer() {
           updated = true;
         }
         if (updated) await p.save();
+        await ensurePartnerAccountingAccount(p);
       }
     } catch (e) {
       console.log('Error actualizando partners existentes:', e.message);
