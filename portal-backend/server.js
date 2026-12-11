@@ -744,6 +744,107 @@ const CrmBoardState = sequelize.define('CrmBoardState', {
   updatedAtIso: { type: DataTypes.STRING, allowNull: false }
 });
 
+// =========================================================================
+// --- [27] NyTEX ADMINISTRACIÓN & SERVICIOS GENERALES (Segregación Activa) ---
+// =========================================================================
+
+const AdminContract = sequelize.define('AdminContract', {
+  contractCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  title: { type: DataTypes.STRING, allowNull: false },
+  category: { type: DataTypes.STRING, defaultValue: 'Arrendamiento' }, // Arrendamiento, Seguro / Póliza, Licencia / Permiso, Servicios Básicos, Suscripción / Software, Mantenimiento
+  vendorCode: { type: DataTypes.STRING, defaultValue: '' },
+  vendorName: { type: DataTypes.STRING, allowNull: false },
+  accountingCode: { type: DataTypes.STRING, defaultValue: '6102-01' },
+  frequency: { type: DataTypes.STRING, defaultValue: 'Mensual' }, // Mensual, Trimestral, Semestral, Anual, Único
+  amount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  startDate: { type: DataTypes.STRING, allowNull: false },
+  endDate: { type: DataTypes.STRING, allowNull: false },
+  nextBillingDate: { type: DataTypes.STRING, defaultValue: '' },
+  alertDaysBefore: { type: DataTypes.INTEGER, defaultValue: 30 },
+  status: { type: DataTypes.STRING, defaultValue: 'Vigente' }, // Vigente, Renovado, Cancelado
+  lastCxpBillCode: { type: DataTypes.STRING, defaultValue: '' },
+  responsible: { type: DataTypes.STRING, defaultValue: 'Gerencia Administrativa' },
+  notes: { type: DataTypes.TEXT, defaultValue: '' }
+});
+
+const AdminRequest = sequelize.define('AdminRequest', {
+  requestCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  title: { type: DataTypes.STRING, allowNull: false },
+  category: { type: DataTypes.STRING, defaultValue: 'Mantenimiento Edificio' }, // Mantenimiento Edificio, Insumos de Oficina, Servicios Generales, Soporte IT / Equipos, Logística Interna, Trámites Legales
+  department: { type: DataTypes.STRING, defaultValue: 'Administración' },
+  requesterName: { type: DataTypes.STRING, allowNull: false },
+  priority: { type: DataTypes.STRING, defaultValue: 'Media' }, // Baja, Media, Alta, Urgente
+  estimatedAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  vendorCode: { type: DataTypes.STRING, defaultValue: '' },
+  vendorName: { type: DataTypes.STRING, defaultValue: '' },
+  accountingCode: { type: DataTypes.STRING, defaultValue: '6102-01' },
+  status: { type: DataTypes.STRING, defaultValue: 'Pendiente' }, // Pendiente, Aprobada, Enviada a CxP, En Proceso, Completada, Rechazada
+  linkedBillCode: { type: DataTypes.STRING, defaultValue: '' },
+  requestDate: { type: DataTypes.STRING, allowNull: false },
+  approvedBy: { type: DataTypes.STRING, defaultValue: '' },
+  approvedAt: { type: DataTypes.STRING, defaultValue: '' },
+  notes: { type: DataTypes.TEXT, defaultValue: '' }
+});
+
+const AdminAssetCustody = sequelize.define('AdminAssetCustody', {
+  custodyCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  assetCode: { type: DataTypes.STRING, allowNull: false },
+  assetName: { type: DataTypes.STRING, allowNull: false },
+  assetCategory: { type: DataTypes.STRING, defaultValue: 'Equipo de Cómputo' },
+  employeeCode: { type: DataTypes.STRING, defaultValue: '' },
+  employeeName: { type: DataTypes.STRING, allowNull: false },
+  department: { type: DataTypes.STRING, defaultValue: 'Administración' },
+  serialNumber: { type: DataTypes.STRING, defaultValue: '' },
+  condition: { type: DataTypes.STRING, defaultValue: 'Bueno' }, // Nuevo, Bueno, Regular, Requiere Mantenimiento
+  assignedDate: { type: DataTypes.STRING, allowNull: false },
+  returnDate: { type: DataTypes.STRING, defaultValue: '' },
+  status: { type: DataTypes.STRING, defaultValue: 'Asignado' }, // Asignado, Devuelto, En Mantenimiento, Baja
+  notes: { type: DataTypes.TEXT, defaultValue: '' }
+});
+
+const AdminFleetVehicle = sequelize.define('AdminFleetVehicle', {
+  vehicleCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  plate: { type: DataTypes.STRING, allowNull: false },
+  brandModel: { type: DataTypes.STRING, allowNull: false },
+  vehicleType: { type: DataTypes.STRING, defaultValue: 'Pick-up' }, // Pick-up, Sedán, Panel / Carga, Camión, Motocicleta
+  assetCode: { type: DataTypes.STRING, defaultValue: '' },
+  assignedDriver: { type: DataTypes.STRING, defaultValue: 'Pool Administrativo' },
+  odometerKm: { type: DataTypes.INTEGER, defaultValue: 0 },
+  nextServiceKm: { type: DataTypes.INTEGER, defaultValue: 10000 },
+  insuranceExpiry: { type: DataTypes.STRING, defaultValue: '' },
+  registrationExpiry: { type: DataTypes.STRING, defaultValue: '' },
+  monthlyFuelSpent: { type: DataTypes.FLOAT, defaultValue: 0 },
+  monthlyMaintSpent: { type: DataTypes.FLOAT, defaultValue: 0 },
+  status: { type: DataTypes.STRING, defaultValue: 'Operativo' }, // Operativo, En Taller, Fuera de Servicio
+  maintenanceLog: { type: DataTypes.JSON, defaultValue: [] }
+});
+
+const AdminDocument = sequelize.define('AdminDocument', {
+  docCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  title: { type: DataTypes.STRING, allowNull: false },
+  category: { type: DataTypes.STRING, defaultValue: 'Escritura / Acta' }, // Escritura / Acta, Poder Legal, Licencia / Permiso, Póliza de Seguro, Contrato Firmado, Certificación Fiscal / ISO
+  issuer: { type: DataTypes.STRING, defaultValue: '' },
+  issueDate: { type: DataTypes.STRING, allowNull: false },
+  expiryDate: { type: DataTypes.STRING, defaultValue: '' },
+  fileRef: { type: DataTypes.STRING, defaultValue: '' },
+  confidentiality: { type: DataTypes.STRING, defaultValue: 'Confidencial' }, // Uso Interno, Confidencial, Restringido Gerencia
+  custodian: { type: DataTypes.STRING, defaultValue: 'Gerencia Administrativa' },
+  status: { type: DataTypes.STRING, defaultValue: 'Vigente' },
+  notes: { type: DataTypes.TEXT, defaultValue: '' }
+});
+
+const AdminBudgetLine = sequelize.define('AdminBudgetLine', {
+  budgetCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  period: { type: DataTypes.STRING, defaultValue: '2026' },
+  category: { type: DataTypes.STRING, allowNull: false },
+  accountingCode: { type: DataTypes.STRING, defaultValue: '6102-01' },
+  budgetedAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  baseExecutedAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  responsible: { type: DataTypes.STRING, defaultValue: 'Gerencia Administrativa' },
+  notes: { type: DataTypes.TEXT, defaultValue: '' }
+});
+
+
 // ==========================================
 // --- ENDPOINTS COMUNES Y DE AUTENTICACIÓN ---
 // ==========================================
@@ -752,7 +853,7 @@ const ALL_25_MODULES = [
   'Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP',
   'Tesoreria', 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS',
   'ProcessSuite', 'ProcessMining', 'Dashboards', 'BI', 'Planeacion',
-  'BigData', 'MineriaDatos', 'IA', 'Predictivos', 'BusinessPartners', 'Configuracion'
+  'BigData', 'MineriaDatos', 'IA', 'Predictivos', 'BusinessPartners', 'Configuracion', 'Administracion'
 ];
 const ALL_26_MODULES = ALL_25_MODULES; // Compatibilidad
 
@@ -765,7 +866,7 @@ app.post('/api/auth/login', async (req, res) => {
       subscriptions = [...ALL_25_MODULES];
     } else if (role === 'Client') {
       const p1 = ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP'];
-      const p2 = [...p1, 'Tesoreria', 'BusinessPartners', 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS'];
+      const p2 = [...p1, 'Tesoreria', 'Administracion', 'BusinessPartners', 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS'];
       const p3 = [...p2, 'ProcessSuite', 'ProcessMining', 'Dashboards', 'BI', 'Planeacion'];
       const pVal = parseInt(phaseId, 10) || 1;
       if (pVal === 1) subscriptions = p1;
@@ -7784,6 +7885,704 @@ app.post('/api/fases/fase4/simulate', async (req, res) => {
   }
 });
 
+// =========================================================================
+// --- [27] API MÓDULO ADMINISTRACIÓN & SERVICIOS GENERALES ---
+// Segregación estricta: genera obligaciones hacia CxP [9] y consulta estado
+// real de pago en Tesorería [10], SIN manipular cuentas bancarias ni saldos.
+// =========================================================================
+
+async function generateNextAdminCode(Model, field, prefix, pad = 4, transaction = null) {
+  const rows = await Model.findAll({ attributes: [field], raw: true, transaction });
+  let maxNum = 0;
+  const rx = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\d+)$`);
+  for (const r of rows) {
+    const val = String(r[field] || '');
+    const m = val.match(rx);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return `${prefix}${String(maxNum + 1).padStart(pad, '0')}`;
+}
+
+async function generateNextCxpBillCode(transaction = null) {
+  const rows = await AccountPayable.findAll({ attributes: ['billCode'], raw: true, transaction });
+  let maxNum = 0;
+  for (const r of rows) {
+    const m = String(r.billCode || '').match(/^CXP-2026-(\d+)$/);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return `CXP-2026-${String(maxNum + 1).padStart(4, '0')}`;
+}
+
+function computeDaysUntil(dateStr) {
+  if (!dateStr) return null;
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.round((d.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+function mapAdminCategoryToBudgetAccount(category) {
+  const c = String(category || '').toLowerCase();
+  if (c.includes('arrend') || c.includes('alquil') || c.includes('inmueb')) return '6102-02';
+  if (c.includes('básic') || c.includes('basic') || c.includes('telecom') || c.includes('suscrip') || c.includes('software')) return '6102-03';
+  if (c.includes('segur') || c.includes('póliz') || c.includes('poliz') || c.includes('licenc') || c.includes('permis')) return '6102-04';
+  if (c.includes('manten') || c.includes('flota') || c.includes('veh') || c.includes('combus') || c.includes('taller')) return '6102-06';
+  if (c.includes('insum') || c.includes('papeler') || c.includes('oficin')) return '6102-05';
+  return '6102-01';
+}
+
+async function createAdminCxpProvision({
+  originCode,
+  concept,
+  vendorCode,
+  vendorName,
+  subtotal,
+  accountingCode = '6102-01',
+  creditDays = 15,
+  invoiceNumber = ''
+}) {
+  const sub = Math.round(parseFloat(subtotal) * 100) / 100;
+  if (isNaN(sub) || sub <= 0) throw new Error('El monto debe ser mayor a cero');
+  const tax = Math.round(sub * 0.13 * 100) / 100;
+  const total = Math.round((sub + tax) * 100) / 100;
+
+  const billCode = await generateNextCxpBillCode();
+  const invNum = invoiceNumber || `ADM-${billCode.replace('CXP-2026-', '')}`;
+  const satUuid = `DTE-ADM-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+
+  const today = new Date();
+  const dueDate = new Date();
+  dueDate.setDate(today.getDate() + (parseInt(creditDays, 10) || 15));
+
+  let partner = vendorCode ? await BusinessPartner.findOne({ where: { code: vendorCode } }) : null;
+  if (!partner && vendorName) {
+    partner = await BusinessPartner.findOne({ where: { name: vendorName } });
+  }
+  const resolvedVendorCode = partner ? partner.code : (vendorCode || 'PRV-ADM-01');
+  const resolvedVendorName = partner ? partner.name : (vendorName || 'Proveedor de Servicios Administrativos');
+
+  const newBill = await AccountPayable.create({
+    billCode,
+    poCode: originCode,
+    vendorCode: resolvedVendorCode,
+    vendorName: resolvedVendorName,
+    invoiceNumber: invNum,
+    uuid: satUuid,
+    subtotal: sub,
+    tax,
+    retentionType: 'Ninguna',
+    retentionAmount: 0,
+    issueDate: today.toISOString().split('T')[0],
+    dueDate: dueDate.toISOString().split('T')[0],
+    totalAmount: total,
+    paidAmount: 0,
+    balance: total,
+    creditDays: parseInt(creditDays, 10) || 15,
+    status: 'Al Corriente',
+    paymentsLog: []
+  });
+
+  if (partner) {
+    partner.balance = Math.round(((partner.balance || 0) + total) * 100) / 100;
+    await partner.save();
+  }
+
+  let vendorAccCode = '2101-01';
+  let vendorAccName = 'Proveedores Nacionales (CxP)';
+  if (partner) {
+    const ensured = await ensurePartnerAccountingAccount(partner);
+    if (ensured) {
+      vendorAccCode = ensured.code;
+      vendorAccName = ensured.name;
+    }
+  }
+
+  const expAcc = await AccountCatalog.findOne({ where: { code: accountingCode } });
+  const expAccCode = expAcc ? expAcc.code : '6102-01';
+  const expAccName = expAcc ? expAcc.name : 'Gastos Administrativos / Financieros Generales';
+
+  const autoEntry = await createAutoJournalEntry({
+    type: 'Diario',
+    concept: `Provisión Administrativa [${originCode}] - ${concept} (${resolvedVendorName})`,
+    originModule: 'Administracion',
+    originReference: billCode,
+    lines: [
+      { accountCode: expAccCode, accountName: expAccName, debit: sub, credit: 0 },
+      { accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (13%)', debit: tax, credit: 0 },
+      { accountCode: vendorAccCode, accountName: vendorAccName, debit: 0, credit: total }
+    ]
+  });
+
+  await AuditLog.create({
+    timestamp: new Date().toISOString(),
+    action: 'ADMIN_SENT_TO_CXP',
+    module: 'Administracion',
+    user: 'admin@consultores-nyt.com',
+    details: `Administración envió obligación ${originCode} (${concept}) a CxP [9] como factura ${billCode} por $${total.toFixed(2)} USD (Póliza ${autoEntry.entryCode}). Pago reservado para Tesorería [10].`,
+    severity: 'INFO'
+  });
+
+  return { bill: newBill, journalEntry: autoEntry };
+}
+
+// 1. Vista integral del módulo de Administración
+app.get('/api/administracion/overview', async (req, res) => {
+  try {
+    const [contracts, requests, custodies, fleet, documents, budgetLines, cxpBills, vendors, assets, employees, accounts] = await Promise.all([
+      AdminContract.findAll({ order: [['endDate', 'ASC']] }),
+      AdminRequest.findAll({ order: [['id', 'DESC']] }),
+      AdminAssetCustody.findAll({ order: [['id', 'DESC']] }),
+      AdminFleetVehicle.findAll({ order: [['vehicleCode', 'ASC']] }),
+      AdminDocument.findAll({ order: [['id', 'DESC']] }),
+      AdminBudgetLine.findAll({ order: [['budgetCode', 'ASC']] }),
+      AccountPayable.findAll({ raw: true }),
+      BusinessPartner.findAll({ order: [['name', 'ASC']], raw: true }),
+      FixedAsset.findAll({ order: [['assetCode', 'ASC']], raw: true }),
+      Employee.findAll({ order: [['fullName', 'ASC']], raw: true }),
+      AccountCatalog.findAll({ order: [['code', 'ASC']], raw: true })
+    ]);
+
+    const billByCode = {};
+    for (const b of cxpBills) billByCode[b.billCode] = b;
+
+    const resolveCxpBadge = (billCode) => {
+      if (!billCode || !billByCode[billCode]) {
+        return { cxpStatus: 'Sin enviar a CxP', cxpTotal: 0, cxpPaid: 0, cxpBalance: 0 };
+      }
+      const b = billByCode[billCode];
+      if (b.status === 'Pagada' || (b.balance || 0) <= 0.01) {
+        return { cxpStatus: 'Pagado en Tesorería', cxpTotal: b.totalAmount || 0, cxpPaid: b.paidAmount || b.totalAmount || 0, cxpBalance: 0 };
+      }
+      if ((b.paidAmount || 0) > 0) {
+        return { cxpStatus: 'Abono Parcial (CxP)', cxpTotal: b.totalAmount || 0, cxpPaid: b.paidAmount || 0, cxpBalance: b.balance || 0 };
+      }
+      return { cxpStatus: 'Pendiente en CxP [9]', cxpTotal: b.totalAmount || 0, cxpPaid: 0, cxpBalance: b.balance || b.totalAmount || 0 };
+    };
+
+    const enrichedContracts = contracts.map(c => {
+      const plain = c.toJSON();
+      const daysToExpiry = computeDaysUntil(plain.endDate);
+      let computedStatus = plain.status;
+      if (plain.status !== 'Cancelado') {
+        if (daysToExpiry !== null && daysToExpiry < 0) computedStatus = 'Vencido';
+        else if (daysToExpiry !== null && daysToExpiry <= (plain.alertDaysBefore || 30)) computedStatus = 'Por Vencer';
+        else computedStatus = 'Vigente';
+      }
+      return {
+        ...plain,
+        daysToExpiry,
+        computedStatus,
+        ...resolveCxpBadge(plain.lastCxpBillCode)
+      };
+    });
+
+    const enrichedRequests = requests.map(r => {
+      const plain = r.toJSON();
+      return {
+        ...plain,
+        ...resolveCxpBadge(plain.linkedBillCode)
+      };
+    });
+
+    const enrichedDocs = documents.map(d => {
+      const plain = d.toJSON();
+      const daysToExpiry = computeDaysUntil(plain.expiryDate);
+      let computedStatus = plain.status || 'Vigente';
+      if (plain.expiryDate && plain.status !== 'Archivado') {
+        if (daysToExpiry !== null && daysToExpiry < 0) computedStatus = 'Vencido';
+        else if (daysToExpiry !== null && daysToExpiry <= 30) computedStatus = 'Por Vencer';
+        else computedStatus = 'Vigente';
+      }
+      return { ...plain, daysToExpiry, computedStatus };
+    });
+
+    // Sumar facturas de CxP generadas desde Administración por cuenta contable / categoría para Presupuesto vs Real en vivo
+    const adminBills = cxpBills.filter(b =>
+      String(b.poCode || '').startsWith('CTR-') ||
+      String(b.poCode || '').startsWith('SOL-ADM-') ||
+      String(b.poCode || '').startsWith('FLT-')
+    );
+
+    const extraExecutedByAcc = {};
+    for (const c of enrichedContracts) {
+      if (c.lastCxpBillCode && billByCode[c.lastCxpBillCode]) {
+        const acc = c.accountingCode || mapAdminCategoryToBudgetAccount(c.category);
+        extraExecutedByAcc[acc] = (extraExecutedByAcc[acc] || 0) + (billByCode[c.lastCxpBillCode].subtotal || 0);
+      }
+    }
+    for (const r of enrichedRequests) {
+      if (r.linkedBillCode && billByCode[r.linkedBillCode]) {
+        const acc = r.accountingCode || mapAdminCategoryToBudgetAccount(r.category);
+        extraExecutedByAcc[acc] = (extraExecutedByAcc[acc] || 0) + (billByCode[r.linkedBillCode].subtotal || 0);
+      }
+    }
+    for (const v of fleet) {
+      const logs = Array.isArray(v.maintenanceLog) ? v.maintenanceLog : [];
+      for (const l of logs) {
+        if (l.billCode && billByCode[l.billCode]) {
+          extraExecutedByAcc['6102-06'] = (extraExecutedByAcc['6102-06'] || 0) + (billByCode[l.billCode].subtotal || 0);
+        }
+      }
+    }
+
+    const enrichedBudget = budgetLines.map(b => {
+      const plain = b.toJSON();
+      const liveExtra = Math.round((extraExecutedByAcc[plain.accountingCode] || 0) * 100) / 100;
+      const executedAmount = Math.round(((plain.baseExecutedAmount || 0) + liveExtra) * 100) / 100;
+      const variance = Math.round(((plain.budgetedAmount || 0) - executedAmount) * 100) / 100;
+      const executionPct = plain.budgetedAmount > 0 ? Math.round((executedAmount / plain.budgetedAmount) * 1000) / 10 : 0;
+      return {
+        ...plain,
+        liveCxpExecuted: liveExtra,
+        executedAmount,
+        variance,
+        executionPct
+      };
+    });
+
+    const totalBudget = Math.round(enrichedBudget.reduce((s, b) => s + (b.budgetedAmount || 0), 0) * 100) / 100;
+    const totalExecuted = Math.round(enrichedBudget.reduce((s, b) => s + (b.executedAmount || 0), 0) * 100) / 100;
+    const executionPct = totalBudget > 0 ? Math.round((totalExecuted / totalBudget) * 1000) / 10 : 0;
+
+    const pendingInCxpAmount = Math.round(adminBills.reduce((s, b) => s + (b.balance || 0), 0) * 100) / 100;
+    const paidByTreasuryAmount = Math.round(adminBills.reduce((s, b) => s + (b.paidAmount || 0), 0) * 100) / 100;
+
+    const kpis = {
+      totalContracts: enrichedContracts.length,
+      activeContracts: enrichedContracts.filter(c => c.computedStatus === 'Vigente').length,
+      expiringSoonCount: enrichedContracts.filter(c => c.computedStatus === 'Por Vencer').length,
+      expiredCount: enrichedContracts.filter(c => c.computedStatus === 'Vencido').length,
+      openRequests: enrichedRequests.filter(r => ['Pendiente', 'Aprobada', 'En Proceso', 'Enviada a CxP'].includes(r.status)).length,
+      urgentRequests: enrichedRequests.filter(r => r.priority === 'Urgente' && !['Completada', 'Rechazada'].includes(r.status)).length,
+      assignedAssetsCount: custodies.filter(c => c.status === 'Asignado').length,
+      activeVehiclesCount: fleet.filter(v => v.status === 'Operativo').length,
+      totalVehicles: fleet.length,
+      docsExpiringCount: enrichedDocs.filter(d => d.computedStatus === 'Por Vencer' || d.computedStatus === 'Vencido').length,
+      totalBudget,
+      totalExecuted,
+      executionPct,
+      pendingInCxpAmount,
+      paidByTreasuryAmount
+    };
+
+    const supplierCatalog = vendors.filter(v => v.type === 'Proveedor' || v.type === 'Ambos');
+    const expenseAccounts = accounts.filter(a => String(a.code || '').startsWith('6') || String(a.code || '').startsWith('5'));
+
+    res.json({
+      kpis,
+      contracts: enrichedContracts,
+      requests: enrichedRequests,
+      custodies,
+      fleet,
+      documents: enrichedDocs,
+      budgetLines: enrichedBudget,
+      catalogs: {
+        vendors: supplierCatalog.length > 0 ? supplierCatalog : vendors,
+        assets,
+        employees,
+        expenseAccounts
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// 2. Contratos, Licencias y Pólizas
+app.post('/api/administracion/contracts', async (req, res) => {
+  try {
+    const { title, category, vendorCode, vendorName, accountingCode, frequency, amount, startDate, endDate, alertDaysBefore, responsible, notes } = req.body;
+    if (!title || !startDate || !endDate) {
+      return res.status(400).json({ error: 'Título, fecha de inicio y fecha de vencimiento son obligatorios' });
+    }
+    const partner = vendorCode ? await BusinessPartner.findOne({ where: { code: vendorCode } }) : null;
+    const contractCode = await generateNextAdminCode(AdminContract, 'contractCode', 'CTR-2026-', 4);
+    const created = await AdminContract.create({
+      contractCode,
+      title: title.trim(),
+      category: category || 'Arrendamiento',
+      vendorCode: partner ? partner.code : (vendorCode || ''),
+      vendorName: partner ? partner.name : (vendorName || 'Proveedor Administrativo'),
+      accountingCode: accountingCode || mapAdminCategoryToBudgetAccount(category),
+      frequency: frequency || 'Mensual',
+      amount: parseFloat(amount) || 0,
+      startDate,
+      endDate,
+      nextBillingDate: startDate,
+      alertDaysBefore: parseInt(alertDaysBefore, 10) || 30,
+      status: 'Vigente',
+      responsible: responsible || 'Gerencia Administrativa',
+      notes: notes || ''
+    });
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'ADMIN_CONTRACT_CREATED',
+      module: 'Administracion',
+      user: 'admin@consultores-nyt.com',
+      details: `Contrato ${contractCode} (${created.title}) registrado con vencimiento ${created.endDate}.`,
+      severity: 'INFO'
+    });
+    res.json({ success: true, message: `Contrato ${contractCode} registrado exitosamente.`, contract: created });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.put('/api/administracion/contracts/:contractCode', async (req, res) => {
+  try {
+    const contract = await AdminContract.findOne({ where: { contractCode: req.params.contractCode } });
+    if (!contract) return res.status(404).json({ error: 'Contrato no encontrado' });
+    const fields = ['title', 'category', 'vendorCode', 'vendorName', 'accountingCode', 'frequency', 'amount', 'startDate', 'endDate', 'nextBillingDate', 'alertDaysBefore', 'status', 'responsible', 'notes'];
+    for (const f of fields) {
+      if (req.body[f] !== undefined) contract[f] = f === 'amount' ? (parseFloat(req.body[f]) || 0) : req.body[f];
+    }
+    await contract.save();
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'ADMIN_CONTRACT_UPDATED',
+      module: 'Administracion',
+      user: 'admin@consultores-nyt.com',
+      details: `Contrato ${contract.contractCode} actualizado/renovado. Nuevo vencimiento: ${contract.endDate}, estado: ${contract.status}.`,
+      severity: 'INFO'
+    });
+    res.json({ success: true, message: `Contrato ${contract.contractCode} actualizado.`, contract });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// Enviar obligación de contrato a CxP [9] (NO mueve bancos — Tesorería [10] paga)
+app.post('/api/administracion/contracts/:contractCode/send-to-cxp', async (req, res) => {
+  try {
+    const contract = await AdminContract.findOne({ where: { contractCode: req.params.contractCode } });
+    if (!contract) return res.status(404).json({ error: 'Contrato no encontrado' });
+    const amountToSend = parseFloat(req.body.amount) || contract.amount;
+    if (!amountToSend || amountToSend <= 0) {
+      return res.status(400).json({ error: 'El contrato debe tener un monto mayor a cero para enviarlo a CxP [9]' });
+    }
+    const { bill, journalEntry } = await createAdminCxpProvision({
+      originCode: contract.contractCode,
+      concept: `${contract.title} (${contract.frequency})`,
+      vendorCode: contract.vendorCode,
+      vendorName: contract.vendorName,
+      subtotal: amountToSend,
+      accountingCode: contract.accountingCode || mapAdminCategoryToBudgetAccount(contract.category),
+      creditDays: parseInt(req.body.creditDays, 10) || 15,
+      invoiceNumber: req.body.invoiceNumber || ''
+    });
+    contract.lastCxpBillCode = bill.billCode;
+    await contract.save();
+    res.json({
+      success: true,
+      message: `Obligación enviada a CxP [9] como factura ${bill.billCode} ($${bill.totalAmount.toFixed(2)} USD con IVA) y provisionada en Contabilidad [12] (${journalEntry.entryCode}). Lista para autorización y pago en Tesorería [10].`,
+      bill,
+      journalEntry,
+      contract
+    });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// 3. Solicitudes Internas & Mantenimiento
+app.post('/api/administracion/requests', async (req, res) => {
+  try {
+    const { title, category, department, requesterName, priority, estimatedAmount, vendorCode, vendorName, accountingCode, notes } = req.body;
+    if (!title || !requesterName) {
+      return res.status(400).json({ error: 'Título y nombre del solicitante son obligatorios' });
+    }
+    const partner = vendorCode ? await BusinessPartner.findOne({ where: { code: vendorCode } }) : null;
+    const requestCode = await generateNextAdminCode(AdminRequest, 'requestCode', 'SOL-ADM-2026-', 4);
+    const created = await AdminRequest.create({
+      requestCode,
+      title: title.trim(),
+      category: category || 'Mantenimiento Edificio',
+      department: department || 'Administración',
+      requesterName: requesterName.trim(),
+      priority: priority || 'Media',
+      estimatedAmount: parseFloat(estimatedAmount) || 0,
+      vendorCode: partner ? partner.code : (vendorCode || ''),
+      vendorName: partner ? partner.name : (vendorName || ''),
+      accountingCode: accountingCode || mapAdminCategoryToBudgetAccount(category),
+      status: 'Pendiente',
+      requestDate: new Date().toISOString().split('T')[0],
+      notes: notes || ''
+    });
+    res.json({ success: true, message: `Solicitud interna ${requestCode} creada.`, request: created });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.put('/api/administracion/requests/:requestCode/status', async (req, res) => {
+  try {
+    const request = await AdminRequest.findOne({ where: { requestCode: req.params.requestCode } });
+    if (!request) return res.status(404).json({ error: 'Solicitud no encontrada' });
+    const { status, sendToCxp, amount, vendorCode, vendorName } = req.body;
+
+    let cxpResult = null;
+    if (sendToCxp) {
+      const sub = parseFloat(amount) || request.estimatedAmount;
+      if (!sub || sub <= 0) {
+        return res.status(400).json({ error: 'Indique un monto mayor a cero para enviar la solicitud a CxP [9]' });
+      }
+      cxpResult = await createAdminCxpProvision({
+        originCode: request.requestCode,
+        concept: `${request.title} [${request.department}]`,
+        vendorCode: vendorCode || request.vendorCode,
+        vendorName: vendorName || request.vendorName || 'Proveedor de Servicios Generales',
+        subtotal: sub,
+        accountingCode: request.accountingCode || mapAdminCategoryToBudgetAccount(request.category),
+        creditDays: 15
+      });
+      request.linkedBillCode = cxpResult.bill.billCode;
+      request.status = 'Enviada a CxP';
+      request.approvedBy = 'Gerencia Administrativa';
+      request.approvedAt = new Date().toISOString().split('T')[0];
+    } else if (status) {
+      request.status = status;
+      if (status === 'Aprobada') {
+        request.approvedBy = 'Gerencia Administrativa';
+        request.approvedAt = new Date().toISOString().split('T')[0];
+      }
+    }
+    await request.save();
+    res.json({
+      success: true,
+      message: cxpResult
+        ? `Solicitud ${request.requestCode} enviada a CxP [9] (${cxpResult.bill.billCode}) y provisionada en Contabilidad [12] (${cxpResult.journalEntry.entryCode}).`
+        : `Solicitud ${request.requestCode} actualizada a "${request.status}".`,
+      request,
+      bill: cxpResult?.bill || null
+    });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// 4. Resguardos de Activos por Empleado (enlazado a Activos Fijos [11] y RRHH [13])
+app.post('/api/administracion/custodies', async (req, res) => {
+  try {
+    const { assetCode, assetName, assetCategory, employeeCode, employeeName, department, serialNumber, condition, notes } = req.body;
+    const asset = assetCode ? await FixedAsset.findOne({ where: { assetCode } }) : null;
+    const emp = employeeCode ? await Employee.findOne({ where: { employeeCode } }) : null;
+
+    const resolvedAssetCode = asset ? asset.assetCode : (assetCode || `EQ-${Date.now().toString().slice(-4)}`);
+    const resolvedAssetName = asset ? asset.name : (assetName || 'Equipo Asignado');
+    const resolvedEmpName = emp ? emp.fullName : (employeeName || '');
+    if (!resolvedEmpName) return res.status(400).json({ error: 'Debe seleccionar o indicar el empleado responsable' });
+
+    const custodyCode = await generateNextAdminCode(AdminAssetCustody, 'custodyCode', 'RES-2026-', 4);
+    const created = await AdminAssetCustody.create({
+      custodyCode,
+      assetCode: resolvedAssetCode,
+      assetName: resolvedAssetName,
+      assetCategory: asset ? asset.category : (assetCategory || 'Equipo de Cómputo'),
+      employeeCode: emp ? emp.employeeCode : (employeeCode || ''),
+      employeeName: resolvedEmpName,
+      department: emp ? emp.department : (department || 'Administración'),
+      serialNumber: serialNumber || '',
+      condition: condition || 'Bueno',
+      assignedDate: new Date().toISOString().split('T')[0],
+      status: 'Asignado',
+      notes: notes || ''
+    });
+
+    // Sincronizar custodio real en Activos Fijos [11]
+    if (asset) {
+      asset.assignedTo = `${resolvedEmpName} (${custodyCode})`;
+      await asset.save();
+    }
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'ADMIN_ASSET_CUSTODY_ASSIGNED',
+      module: 'Administracion',
+      user: 'admin@consultores-nyt.com',
+      details: `Acta de resguardo ${custodyCode}: Activo ${resolvedAssetCode} (${resolvedAssetName}) asignado a ${resolvedEmpName}.`,
+      severity: 'INFO'
+    });
+
+    res.json({ success: true, message: `Acta de resguardo ${custodyCode} emitida y sincronizada con Activos Fijos [11].`, custody: created });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.put('/api/administracion/custodies/:custodyCode/return', async (req, res) => {
+  try {
+    const custody = await AdminAssetCustody.findOne({ where: { custodyCode: req.params.custodyCode } });
+    if (!custody) return res.status(404).json({ error: 'Resguardo no encontrado' });
+    custody.status = req.body.status || 'Devuelto';
+    custody.condition = req.body.condition || custody.condition;
+    custody.returnDate = new Date().toISOString().split('T')[0];
+    if (req.body.notes) custody.notes = req.body.notes;
+    await custody.save();
+
+    const asset = await FixedAsset.findOne({ where: { assetCode: custody.assetCode } });
+    if (asset) {
+      asset.assignedTo = custody.status === 'En Mantenimiento' ? 'En Taller / Mantenimiento' : 'Bodega Administrativa (Disponible)';
+      if (custody.status === 'En Mantenimiento') asset.status = 'En Mantenimiento';
+      await asset.save();
+    }
+    res.json({ success: true, message: `Resguardo ${custody.custodyCode} marcado como "${custody.status}".`, custody });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// 5. Control de Flota Vehicular
+app.post('/api/administracion/fleet', async (req, res) => {
+  try {
+    const { plate, brandModel, vehicleType, assetCode, assignedDriver, odometerKm, nextServiceKm, insuranceExpiry, registrationExpiry } = req.body;
+    if (!plate || !brandModel) return res.status(400).json({ error: 'Placa y marca/modelo son obligatorios' });
+    const vehicleCode = await generateNextAdminCode(AdminFleetVehicle, 'vehicleCode', 'FLT-', 3);
+    const created = await AdminFleetVehicle.create({
+      vehicleCode,
+      plate: plate.trim().toUpperCase(),
+      brandModel: brandModel.trim(),
+      vehicleType: vehicleType || 'Pick-up',
+      assetCode: assetCode || '',
+      assignedDriver: assignedDriver || 'Pool Administrativo',
+      odometerKm: parseInt(odometerKm, 10) || 0,
+      nextServiceKm: parseInt(nextServiceKm, 10) || ((parseInt(odometerKm, 10) || 0) + 5000),
+      insuranceExpiry: insuranceExpiry || '',
+      registrationExpiry: registrationExpiry || '',
+      status: 'Operativo',
+      maintenanceLog: []
+    });
+    res.json({ success: true, message: `Vehículo ${vehicleCode} (${created.plate}) agregado a la flota.`, vehicle: created });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.post('/api/administracion/fleet/:vehicleCode/log', async (req, res) => {
+  try {
+    const vehicle = await AdminFleetVehicle.findOne({ where: { vehicleCode: req.params.vehicleCode } });
+    if (!vehicle) return res.status(404).json({ error: 'Vehículo no encontrado' });
+    const { logType, km, cost, vendorCode, vendorName, notes, sendToCxp, nextServiceKm, status } = req.body;
+    const numCost = Math.round((parseFloat(cost) || 0) * 100) / 100;
+    const numKm = parseInt(km, 10) || vehicle.odometerKm;
+
+    let billCode = '';
+    if (sendToCxp && numCost > 0) {
+      const cxpRes = await createAdminCxpProvision({
+        originCode: vehicle.vehicleCode,
+        concept: `Flota ${vehicle.plate} (${vehicle.brandModel}) - ${logType || 'Mantenimiento'}`,
+        vendorCode: vendorCode || '',
+        vendorName: vendorName || 'Taller / Estación de Servicio',
+        subtotal: numCost,
+        accountingCode: '6102-06',
+        creditDays: 15
+      });
+      billCode = cxpRes.bill.billCode;
+    }
+
+    const logItem = {
+      date: new Date().toISOString().split('T')[0],
+      type: logType || 'Combustible',
+      km: numKm,
+      cost: numCost,
+      vendor: vendorName || 'Servicio Flota',
+      notes: notes || '',
+      billCode
+    };
+    const logs = Array.isArray(vehicle.maintenanceLog) ? [...vehicle.maintenanceLog] : [];
+    logs.unshift(logItem);
+
+    vehicle.maintenanceLog = logs;
+    if (numKm > vehicle.odometerKm) vehicle.odometerKm = numKm;
+    if (nextServiceKm) vehicle.nextServiceKm = parseInt(nextServiceKm, 10);
+    if (status) vehicle.status = status;
+    if ((logType || '').toLowerCase().includes('combus')) {
+      vehicle.monthlyFuelSpent = Math.round(((vehicle.monthlyFuelSpent || 0) + numCost) * 100) / 100;
+    } else {
+      vehicle.monthlyMaintSpent = Math.round(((vehicle.monthlyMaintSpent || 0) + numCost) * 100) / 100;
+    }
+    await vehicle.save();
+
+    res.json({
+      success: true,
+      message: billCode
+        ? `Bitácora registrada para ${vehicle.plate} y enviada a CxP [9] (${billCode}).`
+        : `Bitácora de ${logItem.type} registrada para ${vehicle.plate}.`,
+      vehicle
+    });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// 6. Bóveda Documental Corporativa
+app.post('/api/administracion/documents', async (req, res) => {
+  try {
+    const { title, category, issuer, issueDate, expiryDate, fileRef, confidentiality, custodian, notes } = req.body;
+    if (!title) return res.status(400).json({ error: 'El título del documento es obligatorio' });
+    const docCode = await generateNextAdminCode(AdminDocument, 'docCode', 'DOC-CORP-', 4);
+    const created = await AdminDocument.create({
+      docCode,
+      title: title.trim(),
+      category: category || 'Escritura / Acta',
+      issuer: issuer || 'Corporativo',
+      issueDate: issueDate || new Date().toISOString().split('T')[0],
+      expiryDate: expiryDate || '',
+      fileRef: fileRef || `BOVEDA/${docCode}.pdf`,
+      confidentiality: confidentiality || 'Confidencial',
+      custodian: custodian || 'Gerencia Administrativa',
+      status: 'Vigente',
+      notes: notes || ''
+    });
+    res.json({ success: true, message: `Documento ${docCode} archivado en la Bóveda Corporativa.`, document: created });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// 7. Presupuesto Administrativo
+app.post('/api/administracion/budget', async (req, res) => {
+  try {
+    const { category, accountingCode, budgetedAmount, baseExecutedAmount, period, responsible, notes } = req.body;
+    if (!category) return res.status(400).json({ error: 'La categoría presupuestaria es obligatoria' });
+    const budgetCode = await generateNextAdminCode(AdminBudgetLine, 'budgetCode', 'PRES-ADM-', 2);
+    const created = await AdminBudgetLine.create({
+      budgetCode,
+      period: period || '2026',
+      category: category.trim(),
+      accountingCode: accountingCode || mapAdminCategoryToBudgetAccount(category),
+      budgetedAmount: parseFloat(budgetedAmount) || 0,
+      baseExecutedAmount: parseFloat(baseExecutedAmount) || 0,
+      responsible: responsible || 'Gerencia Administrativa',
+      notes: notes || ''
+    });
+    res.json({ success: true, message: `Partida presupuestaria ${budgetCode} creada.`, budgetLine: created });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.put('/api/administracion/budget/:budgetCode', async (req, res) => {
+  try {
+    const line = await AdminBudgetLine.findOne({ where: { budgetCode: req.params.budgetCode } });
+    if (!line) return res.status(404).json({ error: 'Partida no encontrada' });
+    if (req.body.budgetedAmount !== undefined) line.budgetedAmount = parseFloat(req.body.budgetedAmount) || 0;
+    if (req.body.baseExecutedAmount !== undefined) line.baseExecutedAmount = parseFloat(req.body.baseExecutedAmount) || 0;
+    if (req.body.responsible !== undefined) line.responsible = req.body.responsible;
+    if (req.body.notes !== undefined) line.notes = req.body.notes;
+    await line.save();
+    res.json({ success: true, message: `Presupuesto ${line.budgetCode} actualizado.`, budgetLine: line });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
 // ==========================================
 // --- SINCRONIZACIÓN Y SEEDS COMPLETOS ---
 // ==========================================
@@ -8556,6 +9355,294 @@ async function startServer() {
         }
       ]);
       console.log('Seed: Bitácora de Auditoría inicial insertada.');
+    }
+
+    // --- SEED [27] ADMINISTRACIÓN & SERVICIOS GENERALES + SUBCUENTAS 6102-xx ---
+    const adminExpenseAccounts = [
+      { code: '6102-02', name: 'Arrendamientos de Oficinas y Bodegas', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102' },
+      { code: '6102-03', name: 'Servicios Básicos, Internet y Licencias SaaS', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102' },
+      { code: '6102-04', name: 'Seguros Corporativos, Permisos y Licencias', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102' },
+      { code: '6102-06', name: 'Mantenimiento de Instalaciones y Flota Vehicular', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102' }
+    ];
+    for (const acc of adminExpenseAccounts) {
+      const exists = await AccountCatalog.findOne({ where: { code: acc.code } });
+      if (!exists) {
+        await AccountCatalog.create({ ...acc, balance: 0, description: 'Subcuenta integrada automáticamente con Módulo [27] Administración' });
+      }
+    }
+
+    const adminContractCount = await AdminContract.count();
+    if (adminContractCount === 0) {
+      const todayIso = new Date().toISOString().split('T')[0];
+      const addDaysIso = (d) => {
+        const dt = new Date();
+        dt.setDate(dt.getDate() + d);
+        return dt.toISOString().split('T')[0];
+      };
+      await AdminContract.bulkCreate([
+        {
+          contractCode: 'CTR-2026-0001',
+          title: 'Arrendamiento Oficinas Corporativas Torre Futura Nivel 8',
+          category: 'Arrendamiento',
+          vendorCode: 'PRV-001',
+          vendorName: 'Inmobiliaria Corporativa Centroamericana S.A.',
+          accountingCode: '6102-02',
+          frequency: 'Mensual',
+          amount: 2800.00,
+          startDate: '2026-01-01',
+          endDate: addDaysIso(185),
+          nextBillingDate: addDaysIso(15),
+          alertDaysBefore: 30,
+          status: 'Vigente',
+          responsible: 'Lic. Patricia Morales (Gerencia Administrativa)',
+          notes: 'Incluye 6 parqueos y mantenimiento de áreas comunes.'
+        },
+        {
+          contractCode: 'CTR-2026-0002',
+          title: 'Póliza Multirriesgo de Instalaciones y Flota Vehicular',
+          category: 'Seguro / Póliza',
+          vendorCode: 'PRV-002',
+          vendorName: 'Aseguradora SISA El Salvador',
+          accountingCode: '6102-04',
+          frequency: 'Anual',
+          amount: 4200.00,
+          startDate: '2026-01-10',
+          endDate: addDaysIso(14),
+          nextBillingDate: addDaysIso(14),
+          alertDaysBefore: 30,
+          status: 'Vigente',
+          responsible: 'Lic. Patricia Morales',
+          notes: 'Renovación próxima: solicitar cotización comparativa antes de enviar a CxP.'
+        },
+        {
+          contractCode: 'CTR-2026-0003',
+          title: 'Licencia Municipal de Funcionamiento y Permiso Ambiental',
+          category: 'Licencia / Permiso',
+          vendorCode: 'PRV-001',
+          vendorName: 'Alcaldía Municipal de San Salvador Centro',
+          accountingCode: '6102-04',
+          frequency: 'Anual',
+          amount: 650.00,
+          startDate: '2025-11-01',
+          endDate: addDaysIso(-5),
+          nextBillingDate: todayIso,
+          alertDaysBefore: 30,
+          status: 'Vigente',
+          responsible: 'Coordinación Legal & Administrativa',
+          notes: 'Requiere solvencia municipal actualizada para renovación.'
+        },
+        {
+          contractCode: 'CTR-2026-0004',
+          title: 'Enlace Fibra Óptica Dedicada 1Gbps + Telefonía IP',
+          category: 'Servicios Básicos',
+          vendorCode: 'PRV-002',
+          vendorName: 'Tigo Business El Salvador',
+          accountingCode: '6102-03',
+          frequency: 'Mensual',
+          amount: 490.00,
+          startDate: '2026-02-01',
+          endDate: addDaysIso(95),
+          nextBillingDate: addDaysIso(10),
+          alertDaysBefore: 30,
+          status: 'Vigente',
+          responsible: 'Servicios Generales & IT',
+          notes: 'SLA 99.9% con respaldo LTE.'
+        }
+      ]);
+      console.log('Seed: Contratos de Administración insertados.');
+    }
+
+    if ((await AdminRequest.count()) === 0) {
+      const todayIso = new Date().toISOString().split('T')[0];
+      await AdminRequest.bulkCreate([
+        {
+          requestCode: 'SOL-ADM-2026-0001',
+          title: 'Mantenimiento preventivo aires acondicionados sala de juntas',
+          category: 'Mantenimiento Edificio',
+          department: 'Administración',
+          requesterName: 'Carlos Méndez',
+          priority: 'Alta',
+          estimatedAmount: 380.00,
+          vendorCode: 'PRV-001',
+          vendorName: 'ClimaTech Servicios Industriales',
+          accountingCode: '6102-06',
+          status: 'Aprobada',
+          requestDate: todayIso,
+          approvedBy: 'Gerencia Administrativa',
+          approvedAt: todayIso,
+          notes: 'Limpieza de 4 unidades inverter y recarga de gas.'
+        },
+        {
+          requestCode: 'SOL-ADM-2026-0002',
+          title: 'Abastecimiento trimestral de papelería, tóner y suministros de oficina',
+          category: 'Insumos de Oficina',
+          department: 'Ventas & Comercial',
+          requesterName: 'Andrea López',
+          priority: 'Media',
+          estimatedAmount: 245.50,
+          vendorCode: 'PRV-002',
+          vendorName: 'Office Depot Corporativo',
+          accountingCode: '6102-05',
+          status: 'Pendiente',
+          requestDate: todayIso,
+          notes: 'Resmas carta/oficio, carpetas y 3 cartuchos láser.'
+        },
+        {
+          requestCode: 'SOL-ADM-2026-0003',
+          title: 'Reparación de cerradura biométrica acceso principal',
+          category: 'Servicios Generales',
+          department: 'RRHH',
+          requesterName: 'Sofía Ramírez',
+          priority: 'Urgente',
+          estimatedAmount: 195.00,
+          vendorCode: 'PRV-001',
+          vendorName: 'Seguridad Electrónica Integral',
+          accountingCode: '6102-06',
+          status: 'En Proceso',
+          requestDate: todayIso,
+          notes: 'Técnico programado para hoy 3:00 PM.'
+        }
+      ]);
+    }
+
+    if ((await AdminAssetCustody.count()) === 0) {
+      await AdminAssetCustody.bulkCreate([
+        {
+          custodyCode: 'RES-2026-0001',
+          assetCode: 'AF-CMP-03',
+          assetName: 'Servidor Central Dell PowerEdge R750',
+          assetCategory: 'Equipo de Cómputo',
+          employeeCode: 'EMP-001',
+          employeeName: 'Ing. Roberto Carlos Herrera',
+          department: 'TI & Operaciones',
+          serialNumber: 'DL-R750-SV9921',
+          condition: 'Bueno',
+          assignedDate: '2026-01-15',
+          status: 'Asignado',
+          notes: 'Ubicado en Rack Principal Sala Servidores con acceso biométrico.'
+        },
+        {
+          custodyCode: 'RES-2026-0002',
+          assetCode: 'AF-VEH-02',
+          assetName: 'Camión Isuzu Forward 800 (Caja Seca)',
+          assetCategory: 'Vehículos de Transporte',
+          employeeCode: 'EMP-003',
+          employeeName: 'José Antonio Hernández',
+          department: 'Logística & WMS',
+          serialNumber: 'VIN-ISU-800-4410',
+          condition: 'Bueno',
+          assignedDate: '2026-02-01',
+          status: 'Asignado',
+          notes: 'Entregado con kit de herramientas, tarjeta de circulación y póliza vigente.'
+        }
+      ]);
+    }
+
+    if ((await AdminFleetVehicle.count()) === 0) {
+      const addDaysIso = (d) => {
+        const dt = new Date();
+        dt.setDate(dt.getDate() + d);
+        return dt.toISOString().split('T')[0];
+      };
+      await AdminFleetVehicle.bulkCreate([
+        {
+          vehicleCode: 'FLT-001',
+          plate: 'P 845-219',
+          brandModel: 'Toyota Hilux 4x4 2024',
+          vehicleType: 'Pick-up',
+          assetCode: 'AF-VEH-02',
+          assignedDriver: 'José Antonio Hernández',
+          odometerKm: 28450,
+          nextServiceKm: 30000,
+          insuranceExpiry: addDaysIso(22),
+          registrationExpiry: addDaysIso(110),
+          monthlyFuelSpent: 340.00,
+          monthlyMaintSpent: 185.00,
+          status: 'Operativo',
+          maintenanceLog: [
+            { date: '2026-10-02', type: 'Mantenimiento Preventivo', km: 25000, cost: 185.00, vendor: 'Excel Talleres', notes: 'Cambio de aceite, filtros y rotación de llantas.', billCode: '' },
+            { date: '2026-10-18', type: 'Combustible', km: 27900, cost: 120.00, vendor: 'Estación Puma Corporativa', notes: 'Recarga quincenal diésel.', billCode: '' }
+          ]
+        },
+        {
+          vehicleCode: 'FLT-002',
+          plate: 'C 118-904',
+          brandModel: 'Isuzu Forward 800 Caja Seca',
+          vehicleType: 'Camión',
+          assetCode: 'AF-VEH-02',
+          assignedDriver: 'Flota Distribución Zona Central',
+          odometerKm: 64200,
+          nextServiceKm: 65000,
+          insuranceExpiry: addDaysIso(85),
+          registrationExpiry: addDaysIso(40),
+          monthlyFuelSpent: 620.00,
+          monthlyMaintSpent: 410.00,
+          status: 'Operativo',
+          maintenanceLog: [
+            { date: '2026-10-08', type: 'Revisión Frenos y Suspensión', km: 62800, cost: 410.00, vendor: 'Taller Diésel Centro', notes: 'Cambio de zapatas y revisión hidráulica.', billCode: '' }
+          ]
+        }
+      ]);
+    }
+
+    if ((await AdminDocument.count()) === 0) {
+      const addDaysIso = (d) => {
+        const dt = new Date();
+        dt.setDate(dt.getDate() + d);
+        return dt.toISOString().split('T')[0];
+      };
+      await AdminDocument.bulkCreate([
+        {
+          docCode: 'DOC-CORP-0001',
+          title: 'Escritura Pública de Constitución y Modificación Social',
+          category: 'Escritura / Acta',
+          issuer: 'Centro Nacional de Registros (CNR)',
+          issueDate: '2022-03-14',
+          expiryDate: '',
+          fileRef: 'BOVEDA/LEGAL/CNR-Escritura-2022.pdf',
+          confidentiality: 'Restringido Gerencia',
+          custodian: 'Secretaría de Junta Directiva',
+          status: 'Vigente',
+          notes: 'Inscrita en Registro de Comercio al No. 45 del Libro 4120.'
+        },
+        {
+          docCode: 'DOC-CORP-0002',
+          title: 'Matrícula de Empresa y Establecimientos Renovada',
+          category: 'Licencia / Permiso',
+          issuer: 'CNR Registro de Comercio',
+          issueDate: '2026-01-20',
+          expiryDate: addDaysIso(25),
+          fileRef: 'BOVEDA/PERMISOS/Matricula-2026.pdf',
+          confidentiality: 'Uso Interno',
+          custodian: 'Gerencia Administrativa',
+          status: 'Vigente',
+          notes: 'Presentar balance general auditado para renovación anual.'
+        },
+        {
+          docCode: 'DOC-CORP-0003',
+          title: 'Poder General Administrativo con Cláusula Especial',
+          category: 'Poder Legal',
+          issuer: 'Notaría Corporativa Asociada',
+          issueDate: '2025-06-10',
+          expiryDate: '2028-06-10',
+          fileRef: 'BOVEDA/LEGAL/Poder-General-2025.pdf',
+          confidentiality: 'Restringido Gerencia',
+          custodian: 'Dirección General',
+          status: 'Vigente',
+          notes: 'Faculta firmas administrativas ante bancos e instituciones.'
+        }
+      ]);
+    }
+
+    if ((await AdminBudgetLine.count()) === 0) {
+      await AdminBudgetLine.bulkCreate([
+        { budgetCode: 'PRES-ADM-01', period: '2026', category: 'Arrendamientos e Inmuebles', accountingCode: '6102-02', budgetedAmount: 33600.00, baseExecutedAmount: 25200.00, responsible: 'Gerencia Administrativa', notes: 'Canon mensual oficinas Torre Futura.' },
+        { budgetCode: 'PRES-ADM-02', period: '2026', category: 'Servicios Básicos y Telecom', accountingCode: '6102-03', budgetedAmount: 10800.00, baseExecutedAmount: 7850.00, responsible: 'Servicios Generales & IT', notes: 'Energía, agua, fibra óptica y telefonía.' },
+        { budgetCode: 'PRES-ADM-03', period: '2026', category: 'Seguros, Licencias y Permisos', accountingCode: '6102-04', budgetedAmount: 7200.00, baseExecutedAmount: 5900.00, responsible: 'Gerencia Administrativa', notes: 'Póliza multirriesgo, matrículas y alcaldía.' },
+        { budgetCode: 'PRES-ADM-04', period: '2026', category: 'Mantenimiento y Flota Vehicular', accountingCode: '6102-06', budgetedAmount: 12000.00, baseExecutedAmount: 8420.00, responsible: 'Coordinación de Flota', notes: 'Combustible, talleres y mantenimiento edificio.' },
+        { budgetCode: 'PRES-ADM-05', period: '2026', category: 'Papelería e Insumos de Oficina', accountingCode: '6102-05', budgetedAmount: 4200.00, baseExecutedAmount: 2680.00, responsible: 'Asistente Administrativo', notes: 'Útiles de oficina, café, limpieza y mensajería.' }
+      ]);
+      console.log('Seed: Presupuesto y registros iniciales de Módulo [27] Administración insertados.');
     }
 
     app.use(express.static(path.join(__dirname, 'public')));

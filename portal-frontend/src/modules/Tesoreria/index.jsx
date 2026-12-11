@@ -826,6 +826,12 @@ export default function Tesoreria() {
               [12] Contabilidad
             </button>
             <button 
+              onClick={() => navigate('/app/administracion')}
+              className="bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
+            >
+              [27] Administración
+            </button>
+            <button 
               onClick={() => navigate('/app/circuito-financiero')}
               className="bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition"
             >

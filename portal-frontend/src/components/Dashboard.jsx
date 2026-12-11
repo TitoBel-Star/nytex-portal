@@ -18,6 +18,7 @@ const modulesList = [
 
   // FASE 2: EXPRESS
   { id: 'Tesoreria', name: 'NyTEX Tesorería', description: 'Control de flujo de caja y bancos.' },
+  { id: 'Administracion', name: 'NyTEX Administración & Servicios Generales', description: 'Contratos, vencimientos, solicitudes internas, resguardos, flota y presupuesto operativo.' },
   { id: 'BusinessPartners', name: 'NyTEX Business Partners', description: 'Ficha única de clientes y proveedores.' },
   { id: 'CRM', name: 'NyTEX CRM', description: 'Gestión de relaciones con los clientes.' },
   { id: 'Rop', name: 'NyTEX Reabastecimiento ROP Inteligente', description: 'Cálculo dinámico de punto de reorden (ROP), stock de seguridad y control de pedidos.' },
@@ -57,9 +58,9 @@ const phases = [
     id: 2,
     name: 'Fase 2: NyTEX Express',
     subtitle: 'Productividad y Flujo',
-    moduleCount: '15 MÓDULOS:',
-    modulesText: 'Incluye Fase 1 + Tesorería & Cajas, Business Partners, CRM, ROP Inteligente, WMS, Logística, Producción, RRHH, Nómina',
-    modulesArray: ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP', 'Tesoreria', 'BusinessPartners', 'CRM', 'Rop', 'WMS', 'Logistica', 'Produccion', 'RRHH', 'Nomina'],
+    moduleCount: '16 MÓDULOS:',
+    modulesText: 'Incluye Fase 1 + Tesorería & Cajas, Administración & Serv., Business Partners, CRM, ROP Inteligente, WMS, Logística, Producción, RRHH, Nómina',
+    modulesArray: ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP', 'Tesoreria', 'Administracion', 'BusinessPartners', 'CRM', 'Rop', 'WMS', 'Logistica', 'Produccion', 'RRHH', 'Nomina'],
     imp: '$1,500 USD',
     lic: '$149 USD / mes'
   },
@@ -67,9 +68,9 @@ const phases = [
     id: 3,
     name: 'Fase 3: NyTEX Advanced',
     subtitle: 'Inteligencia y Rentabilidad',
-    moduleCount: '20 MÓDULOS:',
+    moduleCount: '21 MÓDULOS:',
     modulesText: 'Incluye Fase 2 + Process Suite, Process Mining, Dashboards, BI Cubo OLAP, Planeación',
-    modulesArray: ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP', 'Tesoreria', 'BusinessPartners', 'CRM', 'Rop', 'WMS', 'Logistica', 'Produccion', 'RRHH', 'Nomina', 'ProcessSuite', 'ProcessMining', 'Dashboards', 'BIyReportes', 'Planeacion'],
+    modulesArray: ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP', 'Tesoreria', 'Administracion', 'BusinessPartners', 'CRM', 'Rop', 'WMS', 'Logistica', 'Produccion', 'RRHH', 'Nomina', 'ProcessSuite', 'ProcessMining', 'Dashboards', 'BIyReportes', 'Planeacion'],
     imp: '$4,500 USD',
     lic: '$299 USD / mes'
   },
@@ -77,7 +78,7 @@ const phases = [
     id: 4,
     name: 'Fase 4: NyTEX Enterprise',
     subtitle: 'Anticipación y Escala',
-    moduleCount: '25 MÓDULOS:',
+    moduleCount: '26 MÓDULOS:',
     modulesText: 'Todo el Ecosistema: Fase 3 + Big Data, IA, Modelos Predictivos, Minería de Datos, Configuración',
     modulesArray: modulesList.map(m => m.id),
     imp: 'Cotización a Medida',

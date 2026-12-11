@@ -13,6 +13,7 @@ import Logistica from '../modules/Logistica';
 import CxcView from './CxcView';
 import CxpView from './CxpView';
 import Tesoreria from '../modules/Tesoreria';
+import Administracion from '../modules/Administracion';
 import ActivosFijos from '../modules/ActivosFijos';
 import Contabilidad from '../modules/Contabilidad';
 import RRHH from '../modules/RRHH';
@@ -57,7 +58,7 @@ const PHASES_CONFIG = {
   2: {
     id: 2,
     name: 'Fase 2: NyTEX Express',
-    badge: 'Express (15 Módulos)',
+    badge: 'Express (16 Módulos)',
     price: '$149 USD/mes',
     imp: '$1,500 USD',
     color: 'amber',
@@ -73,6 +74,7 @@ const PHASES_CONFIG = {
       { id: 'cxc', name: '[8] CxC', label: 'CxC', icon: '📄' },
       { id: 'cxp', name: '[9] CxP', label: 'CxP', icon: '💳' },
       { id: 'tesoreria', name: '[10] Finanzas & Tesorería', label: 'Tesorería & Cajas', icon: '🏦' },
+      { id: 'administracion', name: '[27] Administración', label: 'Administración & Serv.', icon: '🏢' },
       { id: 'contabilidad', name: '[12] Contabilidad', label: 'Contabilidad', icon: '⚖️' },
       { id: 'rrhh', name: '[13] RRHH', label: 'RRHH', icon: '🧑‍💼' },
       { id: 'nomina', name: '[14] Nómina', label: 'Nómina', icon: '💵' },
@@ -82,7 +84,7 @@ const PHASES_CONFIG = {
   3: {
     id: 3,
     name: 'Fase 3: NyTEX Advanced',
-    badge: 'Advanced (20 Módulos)',
+    badge: 'Advanced (21 Módulos)',
     price: '$299 USD/mes',
     imp: '$4,500 USD',
     color: 'cyan',
@@ -98,6 +100,7 @@ const PHASES_CONFIG = {
       { id: 'cxc', name: '[8] CxC', label: 'CxC', icon: '📄' },
       { id: 'cxp', name: '[9] CxP', label: 'CxP', icon: '💳' },
       { id: 'tesoreria', name: '[10] Finanzas & Tesorería', label: 'Tesorería & Cajas', icon: '🏦' },
+      { id: 'administracion', name: '[27] Administración', label: 'Administración & Serv.', icon: '🏢' },
       { id: 'contabilidad', name: '[12] Contabilidad', label: 'Contabilidad', icon: '⚖️' },
       { id: 'rrhh', name: '[13] RRHH', label: 'RRHH', icon: '🧑‍💼' },
       { id: 'nomina', name: '[14] Nómina', label: 'Nómina', icon: '💵' },
@@ -112,7 +115,7 @@ const PHASES_CONFIG = {
   4: {
     id: 4,
     name: 'Fase 4: NyTEX Enterprise',
-    badge: 'Enterprise (25 Módulos)',
+    badge: 'Enterprise (26 Módulos)',
     price: '$499 USD/mes',
     imp: 'A Medida',
     color: 'purple',
@@ -129,6 +132,7 @@ const PHASES_CONFIG = {
       { id: 'businesspartners', name: '[6] Partners', label: 'Partners', icon: '🤝' },
       { id: 'logistica', name: '[7] Logística', label: 'Logística', icon: '🚚' },
       { id: 'tesoreria', name: '[10] Finanzas & Tesorería', label: 'Tesorería & Cajas', icon: '🏦' },
+      { id: 'administracion', name: '[27] Administración', label: 'Administración & Serv.', icon: '🏢' },
       { id: 'rrhh', name: '[13] RRHH', label: 'RRHH', icon: '🧑‍💼' },
       { id: 'nomina', name: '[14] Nómina', label: 'Nómina', icon: '💵' },
       { id: 'wms', name: '[17] WMS', label: 'WMS', icon: '🏷️' },
@@ -271,6 +275,7 @@ export default function PhaseWorkspaceView() {
       case 'cxc': return <CxcView />;
       case 'cxp': return <CxpView />;
       case 'tesoreria': return <Tesoreria />;
+      case 'administracion': return <Administracion />;
       case 'activosfijos': return <ActivosFijos />;
       case 'contabilidad': return <Contabilidad />;
       case 'rrhh': return <RRHH />;

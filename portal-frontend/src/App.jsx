@@ -165,6 +165,7 @@ function AppRoutes() {
         <Route path="/app/produccion" element={<Navigate to="/app/workspace?mod=produccion" replace />} />
         <Route path="/app/contabilidad" element={<Navigate to="/app/workspace?mod=contabilidad" replace />} />
         <Route path="/app/tesoreria" element={<Navigate to="/app/workspace?mod=tesoreria" replace />} />
+        <Route path="/app/administracion" element={<Navigate to="/app/workspace?mod=administracion" replace />} />
         <Route path="/app/activosfijos" element={<Navigate to="/app/workspace?mod=activosfijos" replace />} />
         <Route path="/app/logistica" element={<Navigate to="/app/workspace?mod=logistica" replace />} />
         <Route path="/app/rrhh" element={<Navigate to="/app/workspace?mod=rrhh" replace />} />
