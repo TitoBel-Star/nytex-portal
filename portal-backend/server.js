@@ -275,7 +275,9 @@ const CashDesk = sequelize.define('CashDesk', {
   pendingVouchers: { type: DataTypes.FLOAT, defaultValue: 0 },
   responsible: { type: DataTypes.STRING, allowNull: false },
   status: { type: DataTypes.STRING, defaultValue: 'Abierta' }, // 'Abierta', 'Cuadrada', 'Arqueo Pendiente', 'Cerrada'
-  lastAuditDate: { type: DataTypes.STRING }
+  lastAuditDate: { type: DataTypes.STRING },
+  accountingCode: { type: DataTypes.STRING, allowNull: true }, // Subcuenta contable 1101-05-xx
+  sourceBankCode: { type: DataTypes.STRING, defaultValue: 'BCO-BBVA-01' } // Banco de fondeo y reposición
 });
 
 const CashAudit = sequelize.define('CashAudit', {
@@ -3905,9 +3907,388 @@ app.get('/api/tesoreria/cajas', async (req, res) => {
       CashAudit.findAll({ order: [['id', 'DESC']], limit: 15 })
     ]);
 
+    // Backfill accountingCode para cajas existentes si aún no lo tienen
+    await ensureTreasurySubaccounts();
+    for (const c of cajas) {
+      if (!c.accountingCode) {
+        const gen = await generateNextAccountingCodeForBank('Caja');
+        c.accountingCode = gen.code;
+        if (!c.sourceBankCode) c.sourceBankCode = 'BCO-BBVA-01';
+        await c.save();
+        await AccountCatalog.findOrCreate({
+          where: { code: c.accountingCode },
+          defaults: {
+            code: c.accountingCode,
+            name: `${c.name} (${c.code})`,
+            level: 'Auxiliar',
+            accountType: 'Activo',
+            nature: 'Deudora',
+            parentCode: '1101-05',
+            description: `Fondo fijo / Caja vinculado automáticamente a Tesorería [${c.code}].`,
+            status: 'Activa'
+          }
+        });
+      }
+    }
+
     res.json({ cajas, audits });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// Alta de Nuevo Fondo Autorizado / Caja (Caja Chica o Caja General) con integración contable 1101-05-xx
+app.post('/api/tesoreria/cajas', async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const {
+      code,
+      name,
+      type = 'Caja Chica',
+      currency = 'USD',
+      authorizedFund,
+      initialBalance,
+      responsible,
+      sourceBankCode = 'BCO-BBVA-01',
+      fundFromBank = true,
+      accountingCode
+    } = req.body;
+
+    if (!name || !String(name).trim()) {
+      await t.rollback();
+      return res.status(400).json({ error: 'El nombre de la caja o fondo autorizado es obligatorio.' });
+    }
+    if (!responsible || !String(responsible).trim()) {
+      await t.rollback();
+      return res.status(400).json({ error: 'El responsable custodio del fondo es obligatorio.' });
+    }
+    const numFund = Math.round((parseFloat(authorizedFund) || 0) * 100) / 100;
+    if (isNaN(numFund) || numFund <= 0) {
+      await t.rollback();
+      return res.status(400).json({ error: 'El monto del Fondo Autorizado debe ser mayor a $0.00.' });
+    }
+
+    const numInit = initialBalance !== undefined && initialBalance !== '' && initialBalance !== null
+      ? Math.round((parseFloat(initialBalance) || 0) * 100) / 100
+      : numFund;
+    if (isNaN(numInit) || numInit < 0) {
+      await t.rollback();
+      return res.status(400).json({ error: 'El saldo inicial de efectivo no puede ser negativo.' });
+    }
+
+    await ensureTreasurySubaccounts(t);
+
+    // Código único sin colisiones
+    const normType = type === 'Caja General' ? 'Caja General' : 'Caja Chica';
+    const prefix = normType === 'Caja General' ? 'CAJA-GEN' : 'CAJA-CHIC';
+    let finalCode = (code && String(code).trim()) ? String(code).trim().toUpperCase() : null;
+    if (!finalCode) {
+      const existingRows = await CashDesk.findAll({ attributes: ['code'], transaction: t });
+      const existingSet = new Set(existingRows.map(r => r.code));
+      let seq = 1;
+      while (existingSet.has(`${prefix}-${String(seq).padStart(2, '0')}`)) {
+        seq += 1;
+      }
+      finalCode = `${prefix}-${String(seq).padStart(2, '0')}`;
+    } else {
+      const dup = await CashDesk.findOne({ where: { code: finalCode }, transaction: t });
+      if (dup) {
+        await t.rollback();
+        return res.status(400).json({ error: `Ya existe una caja con el código ${finalCode} (${dup.name}).` });
+      }
+    }
+
+    // Subcuenta contable 1101-05-xx
+    let finalAccCode = (accountingCode && String(accountingCode).trim()) ? String(accountingCode).trim() : null;
+    if (!finalAccCode) {
+      const gen = await generateNextAccountingCodeForBank('Caja', t);
+      finalAccCode = gen.code;
+    }
+
+    let catalogAccount = await AccountCatalog.findOne({ where: { code: finalAccCode }, transaction: t });
+    if (!catalogAccount) {
+      catalogAccount = await AccountCatalog.create({
+        code: finalAccCode,
+        name: `${String(name).trim()} (${finalCode})`,
+        level: 'Auxiliar',
+        accountType: 'Activo',
+        nature: 'Deudora',
+        parentCode: '1101-05',
+        description: `Fondo autorizado (${normType}) custodiado por ${String(responsible).trim()}.`,
+        status: 'Activa'
+      }, { transaction: t });
+    }
+
+    let journalEntry = null;
+    let bankTx = null;
+    const today = new Date().toISOString().split('T')[0];
+
+    if (numInit > 0 && fundFromBank && sourceBankCode) {
+      const bank = await BankAccount.findOne({ where: { bankCode: sourceBankCode }, transaction: t });
+      if (!bank) {
+        await t.rollback();
+        return res.status(404).json({ error: `Cuenta bancaria de fondeo (${sourceBankCode}) no encontrada.` });
+      }
+      if ((bank.balance || 0) < numInit) {
+        await t.rollback();
+        return res.status(400).json({
+          error: `Saldo insuficiente en ${bank.bankName} (Disponible: $${(bank.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${bank.currency}) para constituir el fondo por $${numInit.toLocaleString('es-MX', { minimumFractionDigits: 2 })}.`
+        });
+      }
+
+      bank.balance = Math.round(((bank.balance || 0) - numInit) * 100) / 100;
+      await bank.save({ transaction: t });
+
+      const txCode = await generateNextBankTxCode('TX-FND', t);
+      const bankAccCode = bank.accountingCode || '1101-01';
+      journalEntry = await createAutoJournalEntry({
+        type: 'Diario',
+        date: today,
+        concept: `Constitución de Fondo Autorizado: ${String(name).trim()} (${finalCode}) con cargo a ${bank.bankName}`,
+        originModule: 'Tesorería - Fondo Fijo',
+        originReference: txCode,
+        lines: [
+          { accountCode: finalAccCode, accountName: catalogAccount.name, debit: numInit, credit: 0 },
+          { accountCode: bankAccCode, accountName: `${bank.bankName} (${bank.accountCategory || 'Corriente'})`, debit: 0, credit: numInit }
+        ],
+        transaction: t
+      });
+
+      bankTx = await BankTransaction.create({
+        txCode,
+        bankCode: bank.bankCode,
+        type: 'Traspaso Salida',
+        category: 'Constitución Fondo Autorizado',
+        amount: numInit,
+        date: today,
+        concept: `Fondeo inicial de ${String(name).trim()} (${finalCode})`,
+        reference: `FONDO-${finalCode}`,
+        reconciled: true,
+        journalEntryCode: journalEntry.entryCode,
+        counterpartAccountCode: finalAccCode
+      }, { transaction: t });
+    } else if (numInit > 0) {
+      journalEntry = await createAutoJournalEntry({
+        type: 'Ingreso',
+        date: today,
+        concept: `Apertura de Fondo Autorizado (Saldo Inicial): ${String(name).trim()} (${finalCode})`,
+        originModule: 'Tesorería - Fondo Fijo',
+        originReference: finalCode,
+        lines: [
+          { accountCode: finalAccCode, accountName: catalogAccount.name, debit: numInit, credit: 0 },
+          { accountCode: '3101-01', accountName: 'Capital Social Fijo', debit: 0, credit: numInit }
+        ],
+        transaction: t
+      });
+    }
+
+    const newCaja = await CashDesk.create({
+      code: finalCode,
+      name: String(name).trim(),
+      type: normType,
+      currency: currency || 'USD',
+      authorizedFund: numFund,
+      currentBalance: numInit,
+      pendingVouchers: 0,
+      responsible: String(responsible).trim(),
+      status: 'Cuadrada',
+      lastAuditDate: today,
+      accountingCode: finalAccCode,
+      sourceBankCode: sourceBankCode || 'BCO-BBVA-01'
+    }, { transaction: t });
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'ALTA_FONDO_AUTORIZADO',
+      module: 'Tesorería',
+      user: 'finanzas@consultores-nyt.com',
+      ipAddress: '192.168.1.105',
+      details: `Alta de ${normType} "${newCaja.name}" (${finalCode}) con Fondo Autorizado de $${numFund.toFixed(2)} ${newCaja.currency}, responsable: ${newCaja.responsible}, subcuenta ${finalAccCode}.${journalEntry ? ` Póliza ${journalEntry.entryCode}.` : ''}`,
+      severity: 'INFO'
+    }, { transaction: t });
+
+    await t.commit();
+    res.status(201).json({
+      success: true,
+      message: `Fondo autorizado "${newCaja.name}" (${finalCode}) creado por $${numFund.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${newCaja.currency} y vinculado a Contabilidad (${finalAccCode}).`,
+      caja: newCaja,
+      catalogAccount,
+      bankTransaction: bankTx,
+      journalEntry
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(500).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// Editar / Ajustar Fondo Autorizado, Responsable, Nombre y Banco de Fondeo
+app.put('/api/tesoreria/cajas/:code', async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const { code } = req.params;
+    const {
+      name,
+      responsible,
+      authorizedFund,
+      sourceBankCode,
+      adjustCashAndAccounting = true,
+      notes = ''
+    } = req.body;
+
+    const caja = await CashDesk.findOne({ where: { code }, transaction: t });
+    if (!caja) {
+      await t.rollback();
+      return res.status(404).json({ error: `Caja ${code} no encontrada.` });
+    }
+
+    const oldFund = Math.round((caja.authorizedFund || 0) * 100) / 100;
+    const newFund = authorizedFund !== undefined ? Math.round((parseFloat(authorizedFund) || 0) * 100) / 100 : oldFund;
+    if (isNaN(newFund) || newFund <= 0) {
+      await t.rollback();
+      return res.status(400).json({ error: 'El Fondo Autorizado debe ser mayor a $0.00.' });
+    }
+
+    const delta = Math.round((newFund - oldFund) * 100) / 100;
+    const targetBankCode = sourceBankCode || caja.sourceBankCode || 'BCO-BBVA-01';
+    const today = new Date().toISOString().split('T')[0];
+
+    await ensureTreasurySubaccounts(t);
+    if (!caja.accountingCode) {
+      const gen = await generateNextAccountingCodeForBank('Caja', t);
+      caja.accountingCode = gen.code;
+      await AccountCatalog.findOrCreate({
+        where: { code: caja.accountingCode },
+        defaults: {
+          code: caja.accountingCode,
+          name: `${caja.name} (${caja.code})`,
+          level: 'Auxiliar',
+          accountType: 'Activo',
+          nature: 'Deudora',
+          parentCode: '1101-05',
+          status: 'Activa'
+        },
+        transaction: t
+      });
+    }
+
+    let journalEntry = null;
+    if (Math.abs(delta) >= 0.01 && adjustCashAndAccounting) {
+      const bank = await BankAccount.findOne({ where: { bankCode: targetBankCode }, transaction: t });
+      if (!bank) {
+        await t.rollback();
+        return res.status(404).json({ error: `Cuenta bancaria (${targetBankCode}) no encontrada para ajustar el fondo.` });
+      }
+      const bankAccCode = bank.accountingCode || '1101-01';
+      const absDelta = Math.abs(delta);
+
+      if (delta > 0) {
+        if ((bank.balance || 0) < absDelta) {
+          await t.rollback();
+          return res.status(400).json({
+            error: `Saldo insuficiente en ${bank.bankName} ($${(bank.balance || 0).toFixed(2)}) para ampliar el fondo en $${absDelta.toFixed(2)}.`
+          });
+        }
+        bank.balance = Math.round(((bank.balance || 0) - absDelta) * 100) / 100;
+        await bank.save({ transaction: t });
+        caja.currentBalance = Math.round(((caja.currentBalance || 0) + absDelta) * 100) / 100;
+
+        const txCode = await generateNextBankTxCode('TX-AMP', t);
+        journalEntry = await createAutoJournalEntry({
+          type: 'Diario',
+          date: today,
+          concept: `Ampliación de Fondo Autorizado ${caja.name} (${caja.code}): +$${absDelta.toFixed(2)} desde ${bank.bankName}`,
+          originModule: 'Tesorería - Fondo Fijo',
+          originReference: txCode,
+          lines: [
+            { accountCode: caja.accountingCode, accountName: `${caja.name} (${caja.code})`, debit: absDelta, credit: 0 },
+            { accountCode: bankAccCode, accountName: `${bank.bankName} (${bank.accountCategory || 'Corriente'})`, debit: 0, credit: absDelta }
+          ],
+          transaction: t
+        });
+
+        await BankTransaction.create({
+          txCode,
+          bankCode: bank.bankCode,
+          type: 'Traspaso Salida',
+          category: 'Ampliación Fondo Autorizado',
+          amount: absDelta,
+          date: today,
+          concept: `Ampliación de Fondo Fijo ${caja.name} (${oldFund.toFixed(2)} ➔ ${newFund.toFixed(2)})`,
+          reference: `AMP-${caja.code}`,
+          reconciled: true,
+          journalEntryCode: journalEntry.entryCode,
+          counterpartAccountCode: caja.accountingCode
+        }, { transaction: t });
+      } else {
+        bank.balance = Math.round(((bank.balance || 0) + absDelta) * 100) / 100;
+        await bank.save({ transaction: t });
+        caja.currentBalance = Math.max(0, Math.round(((caja.currentBalance || 0) - absDelta) * 100) / 100);
+
+        const txCode = await generateNextBankTxCode('TX-RED', t);
+        journalEntry = await createAutoJournalEntry({
+          type: 'Diario',
+          date: today,
+          concept: `Reducción de Fondo Autorizado ${caja.name} (${caja.code}): -$${absDelta.toFixed(2)} reintegrado a ${bank.bankName}`,
+          originModule: 'Tesorería - Fondo Fijo',
+          originReference: txCode,
+          lines: [
+            { accountCode: bankAccCode, accountName: `${bank.bankName} (${bank.accountCategory || 'Corriente'})`, debit: absDelta, credit: 0 },
+            { accountCode: caja.accountingCode, accountName: `${caja.name} (${caja.code})`, debit: 0, credit: absDelta }
+          ],
+          transaction: t
+        });
+
+        await BankTransaction.create({
+          txCode,
+          bankCode: bank.bankCode,
+          type: 'Traspaso Entrada',
+          category: 'Reducción Fondo Autorizado',
+          amount: absDelta,
+          date: today,
+          concept: `Reintegro por reducción de Fondo Fijo ${caja.name} (${oldFund.toFixed(2)} ➔ ${newFund.toFixed(2)})`,
+          reference: `RED-${caja.code}`,
+          reconciled: true,
+          journalEntryCode: journalEntry.entryCode,
+          counterpartAccountCode: caja.accountingCode
+        }, { transaction: t });
+      }
+    }
+
+    if (name && String(name).trim()) caja.name = String(name).trim();
+    if (responsible && String(responsible).trim()) caja.responsible = String(responsible).trim();
+    caja.authorizedFund = newFund;
+    caja.sourceBankCode = targetBankCode;
+    await caja.save({ transaction: t });
+
+    if (caja.accountingCode) {
+      await AccountCatalog.update(
+        { name: `${caja.name} (${caja.code})` },
+        { where: { code: caja.accountingCode }, transaction: t }
+      );
+    }
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'EDITAR_FONDO_AUTORIZADO',
+      module: 'Tesorería',
+      user: 'finanzas@consultores-nyt.com',
+      ipAddress: '192.168.1.105',
+      details: `Fondo autorizado de ${caja.name} (${caja.code}) actualizado: $${oldFund.toFixed(2)} ➔ $${newFund.toFixed(2)} ${caja.currency}. Responsable: ${caja.responsible}.${notes ? ` Nota: ${notes}` : ''}${journalEntry ? ` Póliza: ${journalEntry.entryCode}.` : ''}`,
+      severity: 'INFO'
+    }, { transaction: t });
+
+    await t.commit();
+    res.json({
+      success: true,
+      message: `Fondo autorizado de ${caja.name} actualizado a $${newFund.toLocaleString('es-MX', { minimumFractionDigits: 2 })} ${caja.currency}.${journalEntry ? ` Póliza contable ${journalEntry.entryCode} generada.` : ''}`,
+      caja,
+      delta,
+      journalEntry
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(500).json({ error: formatSequelizeError(error) });
   }
 });
 
@@ -7307,6 +7688,10 @@ async function startServer() {
       if (!bankTxCols.includes('destinationBankCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN destinationBankCode VARCHAR(255)");
       if (!bankTxCols.includes('counterpartAccountCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN counterpartAccountCode VARCHAR(255)");
       if (!bankTxCols.includes('transferGroupCode')) await sequelize.query("ALTER TABLE BankTransactions ADD COLUMN transferGroupCode VARCHAR(255)");
+
+      const cashDeskCols = (await sequelize.query("PRAGMA table_info(CashDesks)"))[0].map(c => c.name);
+      if (!cashDeskCols.includes('accountingCode')) await sequelize.query("ALTER TABLE CashDesks ADD COLUMN accountingCode VARCHAR(255)");
+      if (!cashDeskCols.includes('sourceBankCode')) await sequelize.query("ALTER TABLE CashDesks ADD COLUMN sourceBankCode VARCHAR(255) DEFAULT 'BCO-BBVA-01'");
     } catch (e) {
       console.log('Error en migración inicial de columnas SQLite:', e.message);
     }
@@ -7502,13 +7887,14 @@ async function startServer() {
       const existingBanks = await BankAccount.findAll();
       for (const b of existingBanks) {
         let changed = false;
-        const normCat = normalizeBankCategory(b.accountCategory || b.type);
+        const isCajaBank = b.bankCode === 'BCO-CAJA-03' || String(b.type || '').toLowerCase().includes('caja') || String(b.bankName || '').toLowerCase().includes('caja');
+        const normCat = isCajaBank ? 'Caja' : normalizeBankCategory(b.accountCategory || b.type);
         if (!b.accountCategory || b.accountCategory !== normCat) {
           b.accountCategory = normCat;
           changed = true;
         }
         const dispType = categoryToDisplayType(normCat);
-        if (b.type === 'Cheques / Operativa' || !b.type) {
+        if (b.type === 'Cheques / Operativa' || b.type === 'Caja' || !b.type || (isCajaBank && b.type !== dispType)) {
           b.type = dispType;
           changed = true;
         }

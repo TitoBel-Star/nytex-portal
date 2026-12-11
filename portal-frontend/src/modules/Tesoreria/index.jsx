@@ -44,6 +44,24 @@ export default function Tesoreria() {
   const [vouchersAmount, setVouchersAmount] = useState('');
   const [arqueoNotes, setArqueoNotes] = useState('');
 
+  // Modal Alta / Edición de Fondo Autorizado (Caja General / Caja Chica)
+  const [cajaModalOpen, setCajaModalOpen] = useState(false);
+  const [editingCaja, setEditingCaja] = useState(null);
+  const [cajaName, setCajaName] = useState('');
+  const [cajaType, setCajaType] = useState('Caja Chica');
+  const [cajaResponsible, setCajaResponsible] = useState('');
+  const [cajaCurrency, setCajaCurrency] = useState('USD');
+  const [cajaAuthorizedFund, setCajaAuthorizedFund] = useState('');
+  const [cajaSourceBankCode, setCajaSourceBankCode] = useState('BCO-BBVA-01');
+  const [cajaFundFromBank, setCajaFundFromBank] = useState(true);
+  const [cajaAccountingCode, setCajaAccountingCode] = useState('');
+  const [cajaAdjustNotes, setCajaAdjustNotes] = useState('');
+
+  // Modal Reponer Fondo Fijo (con selector de banco)
+  const [repModalOpen, setRepModalOpen] = useState(false);
+  const [repCaja, setRepCaja] = useState(null);
+  const [repBankCode, setRepBankCode] = useState('BCO-BBVA-01');
+
   // Estado Conciliación Bancaria
   const [reconciliation, setReconciliation] = useState(null);
   const [recBankCode, setRecBankCode] = useState('BCO-BBVA-01');
@@ -330,35 +348,139 @@ export default function Tesoreria() {
     }
   };
 
-  const handleReposicionCaja = async (caja) => {
+  const handleOpenNewCajaModal = () => {
+    setEditingCaja(null);
+    setCajaName('');
+    setCajaType('Caja Chica');
+    setCajaResponsible('');
+    setCajaCurrency('USD');
+    setCajaAuthorizedFund('500');
+    setCajaSourceBankCode(accounts[0]?.bankCode || 'BCO-BBVA-01');
+    setCajaFundFromBank(true);
+    setCajaAccountingCode('');
+    setCajaAdjustNotes('');
+    setCajaModalOpen(true);
+  };
+
+  const handleOpenEditCajaModal = (caja) => {
+    setEditingCaja(caja);
+    setCajaName(caja.name || '');
+    setCajaType(caja.type || 'Caja Chica');
+    setCajaResponsible(caja.responsible || '');
+    setCajaCurrency(caja.currency || 'USD');
+    setCajaAuthorizedFund(String(caja.authorizedFund ?? 0));
+    setCajaSourceBankCode(caja.sourceBankCode || accounts[0]?.bankCode || 'BCO-BBVA-01');
+    setCajaFundFromBank(true);
+    setCajaAccountingCode(caja.accountingCode || '');
+    setCajaAdjustNotes('');
+    setCajaModalOpen(true);
+  };
+
+  const handleSaveCaja = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+    const fundNum = parseFloat(cajaAuthorizedFund);
+    if (!cajaName.trim() || !cajaResponsible.trim() || isNaN(fundNum) || fundNum <= 0) {
+      alert('Complete el nombre, responsable y un monto de Fondo Autorizado mayor a $0.00.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (editingCaja) {
+        const res = await fetch(`/api/tesoreria/cajas/${encodeURIComponent(editingCaja.code)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: cajaName.trim(),
+            responsible: cajaResponsible.trim(),
+            authorizedFund: fundNum,
+            sourceBankCode: cajaSourceBankCode,
+            adjustCashAndAccounting: cajaFundFromBank,
+            notes: cajaAdjustNotes.trim()
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setActionMessage(`✓ ${data.message}`);
+          setTimeout(() => setActionMessage(''), 8000);
+          setCajaModalOpen(false);
+          await Promise.all([fetchCajasData(), fetchBankData()]);
+        } else {
+          alert(data.error || 'Error al actualizar el fondo autorizado');
+        }
+      } else {
+        const res = await fetch('/api/tesoreria/cajas', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: cajaName.trim(),
+            type: cajaType,
+            responsible: cajaResponsible.trim(),
+            currency: cajaCurrency,
+            authorizedFund: fundNum,
+            sourceBankCode: cajaSourceBankCode,
+            fundFromBank: cajaFundFromBank,
+            accountingCode: cajaAccountingCode.trim() || undefined
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setActionMessage(`✓ ${data.message}${data.journalEntry ? ` Póliza: ${data.journalEntry.entryCode}.` : ''}`);
+          setTimeout(() => setActionMessage(''), 8000);
+          setCajaModalOpen(false);
+          await Promise.all([fetchCajasData(), fetchBankData()]);
+        } else {
+          alert(data.error || 'Error al crear el fondo autorizado');
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Error de conexión: ' + err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReposicionCaja = (caja) => {
     const toRep = Math.round((caja.authorizedFund - caja.currentBalance) * 100) / 100;
     if (toRep <= 0) {
       alert('La caja ya cuenta con su fondo completo autorizado ($' + caja.authorizedFund + ' USD).');
       return;
     }
-    const confirmed = window.confirm(`¿Desea solicitar y emitir la reposición de fondo fijo para ${caja.name} por un monto de $${toRep.toFixed(2)} USD con cargo a Banco BBVA/Agrícola?`);
-    if (!confirmed) return;
+    setRepCaja(caja);
+    setRepBankCode(caja.sourceBankCode || accounts[0]?.bankCode || 'BCO-BBVA-01');
+    setRepModalOpen(true);
+  };
 
+  const handleConfirmReposicion = async (e) => {
+    e.preventDefault();
+    if (!repCaja || submitting) return;
+    const toRep = Math.round((repCaja.authorizedFund - repCaja.currentBalance) * 100) / 100;
+    setSubmitting(true);
     try {
       const res = await fetch('/api/tesoreria/cajas/reposicion', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          cashDeskCode: caja.code,
-          bankCode: 'BCO-BBVA-01'
+          cashDeskCode: repCaja.code,
+          bankCode: repBankCode
         })
       });
       const data = await res.json();
       if (res.ok) {
-        setActionMessage(`✓ Reposición de fondo fijo completada por $${toRep.toFixed(2)} USD. Póliza contable ${data.journalEntry?.entryCode} generada.`);
-        setTimeout(() => setActionMessage(''), 6000);
-        fetchCajasData();
-        fetchBankData();
+        setActionMessage(`✓ Reposición de fondo fijo completada por $${toRep.toFixed(2)} USD desde ${repBankCode}. Póliza contable ${data.journalEntry?.entryCode} generada.`);
+        setTimeout(() => setActionMessage(''), 7000);
+        setRepModalOpen(false);
+        await Promise.all([fetchCajasData(), fetchBankData()]);
       } else {
         alert(data.error || 'Error en reposición de caja');
       }
     } catch (err) {
       console.error(err);
+      alert('Error de conexión: ' + err.message);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -887,7 +1009,13 @@ export default function Tesoreria() {
                   Arqueo periódico con cálculo de sobrante/faltante, control de comprobantes por rendir y generación automática de pólizas de reposición.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={handleOpenNewCajaModal}
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-sm transition flex items-center gap-1.5"
+                >
+                  <span>➕</span> Nuevo Fondo Autorizado
+                </button>
                 <button
                   onClick={() => handleOpenArqueo(cajas[0] || { code: 'CAJA-GEN-01', name: 'Caja General', currentBalance: 2840.50 })}
                   className="bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-sm transition flex items-center gap-1.5"
@@ -908,10 +1036,19 @@ export default function Tesoreria() {
                   <div key={caja.id} className="bg-white rounded-2xl p-6 border border-gray-200 shadow-sm flex flex-col justify-between space-y-4 relative overflow-hidden">
                     <div className="flex justify-between items-start">
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center flex-wrap gap-1.5">
                           <span className="text-[10px] font-mono font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded">
                             {caja.code}
                           </span>
+                          {caja.accountingCode && (
+                            <span
+                              onClick={() => navigate('/app/contabilidad')}
+                              title="Ver subcuenta en Catálogo Contable [12]"
+                              className="text-[10px] font-mono font-bold bg-purple-50 text-purple-800 border border-purple-200 px-2 py-0.5 rounded cursor-pointer hover:bg-purple-100"
+                            >
+                              📖 {caja.accountingCode}
+                            </span>
+                          )}
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                             caja.status === 'Cuadrada' ? 'bg-emerald-100 text-emerald-800' :
                             caja.status === 'Faltante' ? 'bg-red-100 text-red-800' :
@@ -946,7 +1083,14 @@ export default function Tesoreria() {
                       </div>
                     </div>
 
-                    <div className="flex gap-2 pt-1">
+                    <div className="flex gap-2 pt-1 flex-wrap">
+                      <button
+                        onClick={() => handleOpenEditCajaModal(caja)}
+                        className="px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold py-2 rounded-xl transition text-center"
+                        title="Modificar Fondo Autorizado, responsable o banco de fondeo"
+                      >
+                        ✏️ Editar Fondo
+                      </button>
                       <button
                         onClick={() => handleOpenArqueo(caja)}
                         className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold py-2 rounded-xl transition text-center"
@@ -1807,6 +1951,269 @@ export default function Tesoreria() {
                     className="px-5 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shadow-sm transition disabled:opacity-50"
                   >
                     {submitting ? 'Guardando...' : 'Crear Cuenta e Integrar Contabilidad'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Alta / Edición de Fondo Autorizado (Caja Chica / Caja General) */}
+        {cajaModalOpen && (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 animate-fade-in max-h-[92vh] overflow-y-auto">
+              <div className="flex justify-between items-center border-b pb-3">
+                <div>
+                  <h3 className="text-lg font-bold text-[#0A2540]">
+                    {editingCaja ? `✏️ Editar Fondo Autorizado (${editingCaja.code})` : '➕ Nuevo Fondo Autorizado / Caja'}
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    {editingCaja
+                      ? 'Modifica el monto autorizado, custodio o banco de fondeo con ajuste contable automático'
+                      : 'Registra una nueva Caja Chica o Caja General vinculada automáticamente a Contabilidad (1101-05-xx)'}
+                  </p>
+                </div>
+                <button onClick={() => setCajaModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+              </div>
+
+              <form onSubmit={handleSaveCaja} className="space-y-4 text-sm">
+                {!editingCaja && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">Tipo de Caja / Fondo</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { val: 'Caja Chica', icon: '💼', title: 'Caja Chica / Fondo Fijo', sub: 'Gastos menores y reposiciones' },
+                        { val: 'Caja General', icon: '🏦', title: 'Caja General / Ventanilla', sub: 'Cobranza diaria y mostrador' }
+                      ].map(opt => (
+                        <button
+                          type="button"
+                          key={opt.val}
+                          onClick={() => setCajaType(opt.val)}
+                          className={`p-2.5 rounded-xl border text-left transition ${
+                            cajaType === opt.val
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                              : 'bg-gray-50 text-gray-800 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          <div className="font-bold text-xs flex items-center gap-1.5">
+                            <span>{opt.icon}</span> {opt.title}
+                          </div>
+                          <div className={`text-[10px] mt-0.5 ${cajaType === opt.val ? 'text-slate-300' : 'text-gray-500'}`}>
+                            {opt.sub}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Nombre de la Caja / Fondo Autorizado</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="ej. Caja Chica - Sucursal Norte / Fondo Fijo Logística"
+                    value={cajaName}
+                    onChange={(e) => setCajaName(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Responsable Custodio</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="ej. Lic. Sofía Ramírez (Jefa de Sucursal)"
+                    value={cajaResponsible}
+                    onChange={(e) => setCajaResponsible(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Monto Fondo Autorizado ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={cajaAuthorizedFund}
+                      onChange={(e) => setCajaAuthorizedFund(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono font-bold text-base text-gray-900 focus:outline-none focus:border-emerald-600"
+                    />
+                    {editingCaja && (() => {
+                      const diff = Math.round(((parseFloat(cajaAuthorizedFund) || 0) - (editingCaja.authorizedFund || 0)) * 100) / 100;
+                      if (Math.abs(diff) < 0.01) return <span className="text-[10px] text-gray-400">Sin cambio en el monto autorizado</span>;
+                      return (
+                        <span className={`text-[10px] font-bold block mt-0.5 ${diff > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                          {diff > 0 ? `▲ Ampliación de +$${diff.toFixed(2)} USD` : `▼ Reducción de -$${Math.abs(diff).toFixed(2)} USD`}
+                        </span>
+                      );
+                    })()}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
+                      {editingCaja ? 'Subcuenta Contable [12]' : 'Moneda'}
+                    </label>
+                    {editingCaja ? (
+                      <input
+                        type="text"
+                        disabled
+                        value={editingCaja.accountingCode || '1101-05'}
+                        className="w-full px-3 py-2 border border-purple-200 bg-purple-50/50 rounded-lg font-mono font-bold text-xs text-purple-900"
+                      />
+                    ) : (
+                      <select
+                        value={cajaCurrency}
+                        onChange={(e) => setCajaCurrency(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs font-bold text-gray-800"
+                      >
+                        <option value="USD">USD ($ Dólares)</option>
+                        <option value="MXN">MXN ($ Pesos)</option>
+                        <option value="EUR">EUR (€ Euros)</option>
+                      </select>
+                    )}
+                  </div>
+                </div>
+
+                {/* Fondeo bancario e integración contable */}
+                <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 space-y-2.5">
+                  <label className="flex items-start gap-2 text-xs font-bold text-blue-950 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cajaFundFromBank}
+                      onChange={(e) => setCajaFundFromBank(e.target.checked)}
+                      className="mt-0.5 rounded text-blue-600"
+                    />
+                    <span>
+                      {editingCaja
+                        ? 'Ajustar saldo de efectivo y generar póliza de ampliación/reducción contra banco'
+                        : 'Fondear la constitución de esta caja desde una cuenta bancaria (genera póliza de Diario automática)'}
+                    </span>
+                  </label>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-blue-900 uppercase mb-1">Cuenta Bancaria de Fondeo / Reposición:</label>
+                    <select
+                      value={cajaSourceBankCode}
+                      onChange={(e) => setCajaSourceBankCode(e.target.value)}
+                      className="w-full px-3 py-2 border border-blue-200 bg-white rounded-lg text-xs font-semibold text-gray-800"
+                    >
+                      {accounts.map(acc => (
+                        <option key={acc.bankCode} value={acc.bankCode}>
+                          {acc.bankName} [{acc.accountCategory || 'Corriente'}] (${(acc.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {!editingCaja && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-purple-900 uppercase mb-1">Subcuenta Contable (Opcional - auto 1101-05-xx):</label>
+                      <input
+                        type="text"
+                        placeholder="Dejar vacío para asignar automático (ej. 1101-05-04)"
+                        value={cajaAccountingCode}
+                        onChange={(e) => setCajaAccountingCode(e.target.value)}
+                        className="w-full px-3 py-1.5 border border-purple-200 bg-white rounded-lg font-mono text-xs"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {editingCaja && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Motivo / Autorización del Cambio (Opcional)</label>
+                    <input
+                      type="text"
+                      placeholder="ej. Aprobado por Dirección Financiera según memo FIN-2026-14"
+                      value={cajaAdjustNotes}
+                      onChange={(e) => setCajaAdjustNotes(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs text-gray-800"
+                    />
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <button
+                    type="button"
+                    onClick={() => setCajaModalOpen(false)}
+                    className="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-5 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg shadow-sm transition disabled:opacity-50"
+                  >
+                    {submitting ? 'Guardando...' : editingCaja ? 'Guardar Cambios del Fondo' : 'Crear Fondo Autorizado'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Reponer Fondo Fijo (con selector de cuenta bancaria) */}
+        {repModalOpen && repCaja && (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-fade-in">
+              <div className="flex justify-between items-center border-b pb-3">
+                <div>
+                  <h3 className="text-lg font-bold text-[#0A2540]">🔄 Reposición de Fondo Fijo</h3>
+                  <p className="text-xs text-gray-500">{repCaja.name} ({repCaja.code})</p>
+                </div>
+                <button onClick={() => setRepModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+              </div>
+
+              <form onSubmit={handleConfirmReposicion} className="space-y-4 text-sm">
+                <div className="bg-amber-50 p-3.5 rounded-xl border border-amber-200 text-xs space-y-1.5">
+                  <div className="flex justify-between text-amber-900">
+                    <span>Fondo Autorizado:</span>
+                    <strong className="font-mono">${(repCaja.authorizedFund || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {repCaja.currency}</strong>
+                  </div>
+                  <div className="flex justify-between text-amber-800">
+                    <span>Saldo Actual en Efectivo:</span>
+                    <strong className="font-mono">${(repCaja.currentBalance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {repCaja.currency}</strong>
+                  </div>
+                  <div className="flex justify-between pt-1.5 border-t border-amber-200 text-sm font-black text-amber-950">
+                    <span>Monto Exacto a Reponer:</span>
+                    <span className="font-mono">${Math.max(0, (repCaja.authorizedFund || 0) - (repCaja.currentBalance || 0)).toLocaleString('es-MX', { minimumFractionDigits: 2 })} {repCaja.currency}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Cuenta Bancaria de Dispersión</label>
+                  <select
+                    value={repBankCode}
+                    onChange={(e) => setRepBankCode(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-xs font-semibold text-gray-800"
+                  >
+                    {accounts.map(acc => (
+                      <option key={acc.bankCode} value={acc.bankCode}>
+                        {acc.bankName} [{acc.accountCategory || 'Corriente'}] (${(acc.balance || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-3 border-t">
+                  <button
+                    type="button"
+                    onClick={() => setRepModalOpen(false)}
+                    className="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-5 py-2 text-sm bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg shadow-sm disabled:opacity-50"
+                  >
+                    {submitting ? 'Procesando...' : 'Confirmar Reposición y Contabilizar'}
                   </button>
                 </div>
               </form>
