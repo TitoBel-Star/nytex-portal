@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import BuzonDtePanel from './BuzonDtePanel';
 
 export default function Contabilidad() {
   const navigate = useNavigate();
@@ -10,6 +11,7 @@ export default function Contabilidad() {
   const [retencionesF910, setRetencionesF910] = useState(null);
   const [financialStatements, setFinancialStatements] = useState(null);
   const [accountCatalog, setAccountCatalog] = useState([]);
+  const [buzonDteData, setBuzonDteData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('Pólizas');
   const [finReportType, setFinReportType] = useState('Balance'); // 'Balance' | 'Resultados' | 'FlujoEfectivo' | 'CambiosPatrimonio'
@@ -66,7 +68,7 @@ export default function Contabilidad() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [resEntries, resTB, resDecl, resLibros, resRet, resFin, resAccounts, resTreasury] = await Promise.all([
+      const [resEntries, resTB, resDecl, resLibros, resRet, resFin, resAccounts, resTreasury, resBuzon] = await Promise.all([
         fetch('/api/contabilidad/entries'),
         fetch('/api/contabilidad/trial-balance'),
         fetch('/api/contabilidad/declaraciones'),
@@ -74,7 +76,8 @@ export default function Contabilidad() {
         fetch('/api/contabilidad/retenciones-f910'),
         fetch('/api/contabilidad/financial-statements'),
         fetch('/api/contabilidad/accounts'),
-        fetch('/api/tesoreria/accounts')
+        fetch('/api/tesoreria/accounts'),
+        fetch('/api/contabilidad/buzon-dte')
       ]);
       if (resEntries.ok) setEntries(await resEntries.json());
       if (resTB.ok) setTrialBalance(await resTB.json());
@@ -84,6 +87,7 @@ export default function Contabilidad() {
       if (resFin.ok) setFinancialStatements(await resFin.json());
       if (resAccounts.ok) setAccountCatalog(await resAccounts.json());
       if (resTreasury.ok) setTreasuryAccounts(await resTreasury.json());
+      if (resBuzon.ok) setBuzonDteData(await resBuzon.json());
     } catch (err) {
       console.error('Error fetching Contabilidad data:', err);
     } finally {
@@ -1037,6 +1041,22 @@ export default function Contabilidad() {
                 }`}
               >
                 🔒 Candado Fiscal
+              </button>
+              <button
+                onClick={() => setActiveTab('BuzonDTE')}
+                className={`px-3.5 py-2 text-xs font-bold rounded-lg transition flex items-center gap-1.5 ${
+                  activeTab === 'BuzonDTE'
+                    ? 'bg-emerald-700 text-white shadow-sm'
+                    : 'bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100'
+                }`}
+              >
+                <span>📥</span>
+                <span>Buzón DTE Correo (Auto)</span>
+                {buzonDteData?.metrics?.cuarentenaCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-black">
+                    {buzonDteData.metrics.cuarentenaCount}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -3391,6 +3411,18 @@ export default function Contabilidad() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* VISTA 10: BUZÓN FISCAL AUTOMÁTICO DTE & CONSUMIDOR FINAL (ZERO-TOUCH) */}
+          {activeTab === 'BuzonDTE' && (
+            <BuzonDtePanel
+              buzonData={buzonDteData}
+              entries={entries}
+              accountCatalog={accountCatalog}
+              onRefresh={fetchData}
+              onSelectEntry={setSelectedEntry}
+              onNotify={setNotif}
+            />
           )}
 
         </div>

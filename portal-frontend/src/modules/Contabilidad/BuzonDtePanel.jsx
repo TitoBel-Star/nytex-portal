@@ -1,0 +1,828 @@
+import React, { useState } from 'react';
+
+export default function BuzonDtePanel({
+  buzonData,
+  entries = [],
+  accountCatalog = [],
+  onRefresh,
+  onSelectEntry,
+  onNotify
+}) {
+  const [subTab, setSubTab] = useState('Bandeja'); // 'Bandeja' | 'Reglas' | 'Configuracion'
+  const [statusFilter, setStatusFilter] = useState('Todas'); // 'Todas' | 'Contabilizada' | 'Cuarentena' | 'Duplicada'
+  const [busyAction, setBusyAction] = useState(null);
+  const [uploadingJson, setUploadingJson] = useState(false);
+
+  // Estado formulario nueva regla automática
+  const [ruleName, setRuleName] = useState('');
+  const [ruleMatchType, setRuleMatchType] = useState('keyword');
+  const [rulePattern, setRulePattern] = useState('');
+  const [ruleCategory, setRuleCategory] = useState('Gasto Administrativo');
+  const [ruleAccountCode, setRuleAccountCode] = useState('6102-01');
+  const [ruleAccountName, setRuleAccountName] = useState('Gastos Administrativos / Financieros Generales');
+  const [ruleCostCenter, setRuleCostCenter] = useState('CC-100 Administración General');
+  const [rulePriority, setRulePriority] = useState(25);
+
+  const invoices = buzonData?.invoices || [];
+  const rules = buzonData?.rules || [];
+  const metrics = buzonData?.metrics || {
+    totalRecibidas: 0,
+    contabilizadasCount: 0,
+    cuarentenaCount: 0,
+    duplicadasCount: 0,
+    totalContabilizado: 0,
+    totalIvaAcreditable: 0,
+    totalConsumidorFinal: 0,
+    tasaAutomatizacion: 100
+  };
+  const cfg = buzonData?.config || {
+    configured: false,
+    user: 'facturas@nytex.com',
+    host: 'imap.tudominio.com',
+    port: 993,
+    companyNit: '0614-290524-101-8',
+    webhookPath: '/api/contabilidad/buzon-dte/webhook'
+  };
+
+  const filteredInvoices = invoices.filter(inv => {
+    if (statusFilter === 'Todas') return true;
+    return inv.status === statusFilter;
+  });
+
+  const handleSimulate = async (scenario, label) => {
+    setBusyAction(scenario);
+    try {
+      const res = await fetch('/api/contabilidad/buzon-dte/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        onNotify?.({
+          type: data.quarantined ? 'warning' : 'success',
+          msg: data.message || `Correo simulado (${label}) procesado.`
+        });
+        await onRefresh?.();
+        window.dispatchEvent(new Event('nytex:data-sync'));
+      } else {
+        onNotify?.({ type: 'error', msg: data.error || data.message || 'Error al procesar simulación.' });
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUploadJsonFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingJson(true);
+    try {
+      const text = await file.text();
+      const jsonObj = JSON.parse(text);
+      const res = await fetch('/api/contabilidad/buzon-dte/ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payload: jsonObj,
+          attachmentName: file.name,
+          channel: 'Carga JSON DTE',
+          emailSubject: `Archivo DTE cargado: ${file.name}`
+        })
+      });
+      const data = await res.json();
+      if (res.ok || res.status === 409) {
+        onNotify?.({
+          type: data.duplicate ? 'error' : data.quarantined ? 'warning' : 'success',
+          msg: data.message || 'Archivo JSON DTE procesado.'
+        });
+        await onRefresh?.();
+        window.dispatchEvent(new Event('nytex:data-sync'));
+      } else {
+        onNotify?.({ type: 'error', msg: data.error || 'JSON DTE inválido.' });
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: `Error leyendo archivo JSON: ${err.message}` });
+    } finally {
+      setUploadingJson(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleSyncImap = async () => {
+    setBusyAction('sync_imap');
+    try {
+      const res = await fetch('/api/contabilidad/buzon-dte/sync-imap', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        onNotify?.({ type: 'success', msg: data.message });
+        await onRefresh?.();
+      } else {
+        onNotify?.({ type: 'warning', msg: data.error || 'Buzón IMAP no configurado aún en el servidor.' });
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleApproveQuarantine = async (inv) => {
+    setBusyAction(`approve_${inv.id}`);
+    try {
+      const res = await fetch(`/api/contabilidad/buzon-dte/${inv.id}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accountCode: inv.targetAccountCode,
+          accountName: inv.targetAccountName,
+          costCenter: inv.costCenter
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        onNotify?.({ type: 'success', msg: data.message });
+        await onRefresh?.();
+        window.dispatchEvent(new Event('nytex:data-sync'));
+      } else {
+        onNotify?.({ type: 'error', msg: data.error || 'No se pudo aprobar el documento.' });
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRejectQuarantine = async (inv) => {
+    setBusyAction(`reject_${inv.id}`);
+    try {
+      const res = await fetch(`/api/contabilidad/buzon-dte/${inv.id}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Rechazada por Auditoría Fiscal (documento inválido o sin sello MH).' })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        onNotify?.({ type: 'warning', msg: data.message });
+        await onRefresh?.();
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAddRule = async (e) => {
+    e.preventDefault();
+    if (!ruleName.trim() || !rulePattern.trim()) return;
+    setBusyAction('add_rule');
+    try {
+      const res = await fetch('/api/contabilidad/buzon-dte/rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: ruleName,
+          matchType: ruleMatchType,
+          matchPattern: rulePattern,
+          category: ruleCategory,
+          accountCode: ruleAccountCode,
+          accountName: ruleAccountName,
+          costCenter: ruleCostCenter,
+          priority: rulePriority
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setRuleName('');
+        setRulePattern('');
+        onNotify?.({ type: 'success', msg: `Regla automática "${data.rule.name}" creada y activa.` });
+        await onRefresh?.();
+      } else {
+        onNotify?.({ type: 'error', msg: data.error || 'Error creando regla.' });
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeleteRule = async (ruleId) => {
+    try {
+      const res = await fetch(`/api/contabilidad/buzon-dte/rules/${ruleId}`, { method: 'DELETE' });
+      if (res.ok) {
+        onNotify?.({ type: 'success', msg: 'Regla eliminada del motor automático.' });
+        await onRefresh?.();
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    }
+  };
+
+  const openLinkedEntry = (entryCode) => {
+    const found = entries.find(e => e.entryCode === entryCode);
+    if (found) {
+      onSelectEntry?.(found);
+    } else {
+      onNotify?.({ type: 'warning', msg: `Refresque el módulo para abrir la póliza ${entryCode}.` });
+    }
+  };
+
+  const getDteBadge = (dteType) => {
+    switch (dteType) {
+      case 'DTE-03': return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+      case 'DTE-01': return 'bg-amber-100 text-amber-900 border-amber-300';
+      case 'DTE-14': return 'bg-purple-100 text-purple-800 border-purple-200';
+      case 'DTE-05': return 'bg-rose-100 text-rose-800 border-rose-200';
+      default: return 'bg-gray-100 text-gray-800 border-gray-200';
+    }
+  };
+
+  const getDteLabel = (dteType) => {
+    switch (dteType) {
+      case 'DTE-03': return 'DTE-03 Crédito Fiscal (CCF)';
+      case 'DTE-01': return 'DTE-01 Consumidor Final';
+      case 'DTE-14': return 'DTE-14 Sujeto Excluido';
+      case 'DTE-05': return 'DTE-05 Nota de Crédito';
+      default: return dteType;
+    }
+  };
+
+  const getStatusBadge = (st) => {
+    switch (st) {
+      case 'Contabilizada': return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+      case 'Cuarentena': return 'bg-amber-100 text-amber-900 border-amber-300';
+      case 'Duplicada': return 'bg-red-100 text-red-800 border-red-200';
+      case 'Rechazada': return 'bg-gray-200 text-gray-700 border-gray-300';
+      default: return 'bg-gray-100 text-gray-700 border-gray-200';
+    }
+  };
+
+  const webhookFullUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}${cfg.webhookPath}`
+    : cfg.webhookPath;
+
+  return (
+    <div className="p-6 space-y-6">
+      {/* Encabezado Ejecutivo y Flujo Zero-Touch */}
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-purple-950 text-white rounded-2xl p-6 shadow-md space-y-5">
+        <div className="flex flex-wrap justify-between items-start gap-4">
+          <div className="space-y-1.5 max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                ⚡ Contabilidad Autónoma Zero-Touch (Cero Digitación Manual)
+              </span>
+              <span className={`px-2.5 py-0.5 text-[11px] font-bold rounded-full border ${
+                cfg.configured
+                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
+                  : 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+              }`}>
+                {cfg.configured ? `🟢 IMAP Activo: ${cfg.user}` : `🟡 Buzón: ${cfg.user} (Webhook & JSON Listos)`}
+              </span>
+            </div>
+            <h3 className="text-xl font-black">
+              Buzón Fiscal Automático de Proveedores (DTE-03, Consumidor Final DTE-01, Sujeto Excluido DTE-14)
+            </h3>
+            <p className="text-xs text-indigo-100 leading-relaxed">
+              Las facturas que envían los proveedores al correo corporativo son capturadas automáticamente, validadas contra reglas fiscales del Ministerio de Hacienda, clasificadas entre <strong>Costo Inventariable vs. Gasto Operacional</strong> y convertidas al instante en <strong>Cuenta por Pagar [9] + Partida Contable Cuadrada [12] + Libros de IVA / F-07 / F-14</strong> sin ingresar un solo dato a mano.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <label className="cursor-pointer px-3.5 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-lg shadow transition flex items-center gap-1.5">
+              <span>📎</span>
+              <span>{uploadingJson ? 'Procesando JSON...' : 'Subir JSON DTE Real'}</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={handleUploadJsonFile}
+                className="hidden"
+                disabled={uploadingJson}
+              />
+            </label>
+            <button
+              onClick={handleSyncImap}
+              disabled={busyAction === 'sync_imap'}
+              className="px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold rounded-lg transition flex items-center gap-1.5"
+            >
+              <span>🔄</span>
+              <span>{busyAction === 'sync_imap' ? 'Sincronizando...' : 'Sincronizar Correo IMAP'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Diagrama de 5 Etapas del Ciclo Completo */}
+        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2 border-t border-white/10 text-[11px]">
+          {[
+            { step: '1. Correo Proveedor', desc: 'IMAP / Webhook recibe adjuntos .JSON (DTE) y .PDF' },
+            { step: '2. Validación Fiscal', desc: 'Anti-duplicidad UUID, Sello MH y cuadre aritmético' },
+            { step: '3. Motor Reglas IA', desc: 'Separa Inventario vs. Gasto + Centro de Costos' },
+            { step: '4. Partida & CxP', desc: 'DTE-03 acredita 13% IVA; DTE-01 sin crédito fiscal' },
+            { step: '5. Cierre Fiscal', desc: 'Actualiza Balanza, F-07, F-14, F-910 y Tesorería' }
+          ].map((s, idx) => (
+            <div key={idx} className="bg-white/10 rounded-xl p-2.5 border border-white/10">
+              <div className="font-bold text-amber-300">{s.step}</div>
+              <div className="text-indigo-100/90 mt-0.5 leading-snug">{s.desc}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* KPIs en Vivo */}
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 pt-2">
+          <div className="bg-slate-900/60 border border-white/10 rounded-xl p-3">
+            <div className="text-[10px] uppercase font-bold text-indigo-300">Contabilizadas Auto</div>
+            <div className="text-xl font-black font-mono text-emerald-300">{metrics.contabilizadasCount}</div>
+            <div className="text-[10px] text-indigo-200">{metrics.tasaAutomatizacion}% Zero-Touch</div>
+          </div>
+          <div className="bg-slate-900/60 border border-white/10 rounded-xl p-3">
+            <div className="text-[10px] uppercase font-bold text-indigo-300">Monto Contabilizado</div>
+            <div className="text-xl font-black font-mono text-white">
+              ${(metrics.totalContabilizado || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+            </div>
+            <div className="text-[10px] text-indigo-200">Sin captura manual</div>
+          </div>
+          <div className="bg-slate-900/60 border border-white/10 rounded-xl p-3">
+            <div className="text-[10px] uppercase font-bold text-indigo-300">Crédito Fiscal (DTE-03)</div>
+            <div className="text-xl font-black font-mono text-cyan-300">
+              ${(metrics.totalIvaAcreditable || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+            </div>
+            <div className="text-[10px] text-indigo-200">Directo al F-07</div>
+          </div>
+          <div className="bg-slate-900/60 border border-white/10 rounded-xl p-3">
+            <div className="text-[10px] uppercase font-bold text-indigo-300">Consumidor Final (DTE-01)</div>
+            <div className="text-xl font-black font-mono text-amber-300">
+              ${(metrics.totalConsumidorFinal || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+            </div>
+            <div className="text-[10px] text-indigo-200">100% Gasto (Sin IVA F-07)</div>
+          </div>
+          <div className="bg-slate-900/60 border border-white/10 rounded-xl p-3">
+            <div className="text-[10px] uppercase font-bold text-indigo-300">En Cuarentena / Bloq.</div>
+            <div className="text-xl font-black font-mono text-rose-300">
+              {metrics.cuarentenaCount} <span className="text-xs text-gray-400">/ {metrics.duplicadasCount} dup</span>
+            </div>
+            <div className="text-[10px] text-indigo-200">Errores prevenidos</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-pestañas del Buzón Fiscal */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'Bandeja', label: `📬 Bandeja de Correos & Pólizas (${invoices.length})` },
+            { id: 'Reglas', label: `🧠 Motor de Reglas Costo vs. Gasto (${rules.length})` },
+            { id: 'Configuracion', label: '⚙️ Conexión Correo IMAP, Webhook & Ciclo Completo' }
+          ].map(t => (
+            <button
+              key={t.id}
+              onClick={() => setSubTab(t.id)}
+              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition ${
+                subTab === t.id
+                  ? 'bg-indigo-700 text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {subTab === 'Bandeja' && (
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-gray-500 font-bold">Estado:</span>
+            {['Todas', 'Contabilizada', 'Cuarentena', 'Duplicada'].map(st => (
+              <button
+                key={st}
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1 rounded font-semibold ${
+                  statusFilter === st ? 'bg-indigo-100 text-indigo-900 font-bold' : 'text-gray-500 hover:bg-gray-100'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ================================================================ */}
+      {/* SUB-VISTA 1: BANDEJA DE CORREOS Y CONTABILIZACIÓN AUTOMÁTICA     */}
+      {/* ================================================================ */}
+      {subTab === 'Bandeja' && (
+        <div className="space-y-5">
+          {/* Panel de Pruebas en Vivo (Simulador de Llegada de Correos de Proveedores) */}
+          <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <div>
+                <h4 className="text-xs font-black text-indigo-950 uppercase tracking-wide">
+                  ⚡ Simulador en Vivo: Llegada de Facturas de Proveedores al Correo Corporativo
+                </h4>
+                <p className="text-[11px] text-indigo-800">
+                  Haga clic en cualquier escenario para simular un correo entrante con DTE adjunto y observar cómo se contabiliza automáticamente (CxP + Partida Doble + Balanza + Libros IVA).
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => handleSimulate('dte03_materia_prima', 'DTE-03 Materia Prima')}
+                disabled={Boolean(busyAction)}
+                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              >
+                {busyAction === 'dte03_materia_prima' ? '⏳ Procesando...' : '📦 Recibir DTE-03 (CCF Materia Prima + Ret. 1%)'}
+              </button>
+              <button
+                onClick={() => handleSimulate('dte01_consumidor_final', 'DTE-01 Consumidor Final')}
+                disabled={Boolean(busyAction)}
+                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              >
+                {busyAction === 'dte01_consumidor_final' ? '⏳ Procesando...' : '🧾 Recibir DTE-01 (Consumidor Final - Sin Crédito IVA)'}
+              </button>
+              <button
+                onClick={() => handleSimulate('dte03_servicios_gasto', 'DTE-03 Energía / Gasto')}
+                disabled={Boolean(busyAction)}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              >
+                {busyAction === 'dte03_servicios_gasto' ? '⏳ Procesando...' : '💡 Recibir DTE-03 (Energía Eléctrica / Gasto Admin)'}
+              </button>
+              <button
+                onClick={() => handleSimulate('dte14_sujeto_excluido', 'DTE-14 Sujeto Excluido')}
+                disabled={Boolean(busyAction)}
+                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              >
+                {busyAction === 'dte14_sujeto_excluido' ? '⏳ Procesando...' : '🧑‍🔧 Recibir DTE-14 (Sujeto Excluido + 10% Renta)'}
+              </button>
+              <button
+                onClick={() => handleSimulate('dte05_nota_credito', 'DTE-05 Nota de Crédito')}
+                disabled={Boolean(busyAction)}
+                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              >
+                {busyAction === 'dte05_nota_credito' ? '⏳ Procesando...' : '↩️ Recibir DTE-05 (Nota de Crédito Proveedor)'}
+              </button>
+              <button
+                onClick={() => handleSimulate('cuarentena_sin_sello', 'Error Sin Sello MH')}
+                disabled={Boolean(busyAction)}
+                className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              >
+                {busyAction === 'cuarentena_sin_sello' ? '⏳ Procesando...' : '🛡️ Probar Bloqueo Cuarentena (Sin Sello MH)'}
+              </button>
+            </div>
+          </div>
+
+          {/* Tabla de Facturas Procesadas desde Correo */}
+          <div className="overflow-x-auto border border-gray-200 rounded-xl">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-gray-100 text-gray-600 uppercase font-bold border-b">
+                <tr>
+                  <th className="p-3">Tipo DTE & Folio</th>
+                  <th className="p-3">Proveedor & Correo Origen</th>
+                  <th className="p-3">Clasificación Automática</th>
+                  <th className="p-3 text-right">Subtotal / IVA / Total</th>
+                  <th className="p-3 text-center">Crédito IVA</th>
+                  <th className="p-3">CxP & Partida Contable</th>
+                  <th className="p-3 text-center">Estado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {filteredInvoices.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="p-10 text-center text-gray-400">
+                      Aún no hay facturas en esta vista. Use los botones del simulador arriba o cargue un archivo <strong>.JSON DTE</strong> real para ver la contabilización instantánea sin digitación manual.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredInvoices.map(inv => (
+                    <tr key={inv.id} className="hover:bg-indigo-50/20 align-top">
+                      <td className="p-3 space-y-1">
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${getDteBadge(inv.dteType)}`}>
+                          {getDteLabel(inv.dteType)}
+                        </span>
+                        <div className="font-mono font-bold text-gray-900">{inv.numeroControl}</div>
+                        <div className="text-[10px] font-mono text-gray-400">UUID: {String(inv.codigoGeneracion || '').slice(0, 18)}...</div>
+                        <div className="text-[10px] text-gray-500">Fecha: {inv.issueDate} • {inv.conditionOperacion}</div>
+                      </td>
+
+                      <td className="p-3 space-y-0.5">
+                        <div className="font-bold text-gray-900">{inv.vendorName}</div>
+                        <div className="font-mono text-[11px] text-gray-500">NIT: {inv.vendorNit}</div>
+                        <div className="text-[11px] text-indigo-700">✉️ {inv.senderEmail}</div>
+                        <div className="text-[10px] text-gray-400 truncate max-w-[220px]" title={inv.emailSubject}>
+                          📎 {inv.attachmentName} ({inv.channel})
+                        </div>
+                      </td>
+
+                      <td className="p-3 space-y-1">
+                        <span className="inline-block px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold text-[10px]">
+                          {inv.classificationCategory}
+                        </span>
+                        <div className="font-mono font-bold text-indigo-800">
+                          {inv.targetAccountCode}
+                        </div>
+                        <div className="text-[11px] text-gray-700 leading-tight">{inv.targetAccountName}</div>
+                        <div className="text-[10px] text-gray-500">Centro Costo: {inv.costCenter}</div>
+                      </td>
+
+                      <td className="p-3 text-right font-mono space-y-0.5">
+                        <div className="text-gray-600">Sub: ${(inv.subtotal || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</div>
+                        {inv.grantsIvaCredit ? (
+                          <div className="text-emerald-700 font-bold">IVA 13%: ${(inv.ivaAmount || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</div>
+                        ) : (
+                          <div className="text-amber-700 text-[10px]">Sin Crédito IVA</div>
+                        )}
+                        {inv.retentionIva > 0 && (
+                          <div className="text-rose-700 text-[10px]">Ret. IVA 1%: -${inv.retentionIva.toFixed(2)}</div>
+                        )}
+                        {inv.retentionRenta > 0 && (
+                          <div className="text-purple-700 text-[10px] font-bold">Ret. Renta 10%: -${inv.retentionRenta.toFixed(2)}</div>
+                        )}
+                        <div className="font-black text-gray-900 text-sm border-t border-gray-200 pt-0.5">
+                          ${(inv.totalAmount || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                        </div>
+                      </td>
+
+                      <td className="p-3 text-center">
+                        {inv.grantsIvaCredit ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                            ✓ Acredita F-07
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">
+                            ✗ No Acredita
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="p-3 space-y-1.5">
+                        {inv.billCode && (
+                          <div className="font-mono text-[11px] bg-blue-50 text-blue-800 px-2 py-0.5 rounded font-bold inline-block">
+                            CxP: {inv.billCode}
+                          </div>
+                        )}
+                        {inv.journalEntryCode && (
+                          <div>
+                            <button
+                              onClick={() => openLinkedEntry(inv.journalEntryCode)}
+                              className="font-mono text-[11px] bg-purple-100 hover:bg-purple-200 text-purple-900 px-2 py-1 rounded font-bold transition"
+                            >
+                              📑 Ver {inv.journalEntryCode}
+                            </button>
+                          </div>
+                        )}
+                        {inv.quarantineReason && (
+                          <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 p-2 rounded max-w-[220px]">
+                            ⚠️ {inv.quarantineReason}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="p-3 text-center space-y-2">
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadge(inv.status)}`}>
+                          {inv.status === 'Contabilizada' ? '✓ Contabilizada' : inv.status}
+                        </span>
+                        {inv.status === 'Cuarentena' && (
+                          <div className="flex flex-col gap-1">
+                            <button
+                              onClick={() => handleApproveQuarantine(inv)}
+                              disabled={busyAction === `approve_${inv.id}`}
+                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded shadow-sm"
+                            >
+                              ✅ Aprobar y Contabilizar
+                            </button>
+                            <button
+                              onClick={() => handleRejectQuarantine(inv)}
+                              disabled={busyAction === `reject_${inv.id}`}
+                              className="px-2 py-1 bg-gray-200 hover:bg-gray-300 text-gray-800 text-[10px] font-bold rounded"
+                            >
+                              ✕ Rechazar
+                            </button>
+                          </div>
+                        )}
+                        {inv.autoReplySent && inv.status === 'Contabilizada' && (
+                          <div className="text-[10px] text-emerald-600 font-semibold">✉️ Acuse enviado</div>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* SUB-VISTA 2: MOTOR DE REGLAS CONTABLES (COSTO VS. GASTO)         */}
+      {/* ================================================================ */}
+      {subTab === 'Reglas' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-3">
+            <div className="bg-purple-50 border border-purple-200 rounded-xl p-4 text-xs text-purple-900">
+              <strong>Regla de Oro Costo vs. Gasto:</strong> El motor analiza automáticamente el NIT del proveedor y las descripciones de los ítems del JSON/PDF recibido por correo. Las compras de mercadería/materias primas entran a <strong>Activo Inventario (1106-01)</strong>, mientras que los servicios, alquileres, fletes de entrega y papelería (incluidos Consumidor Final DTE-01) se cargan directo a su <strong>Cuenta de Gasto (Clase 6) + Centro de Costos</strong>.
+            </div>
+
+            <div className="overflow-x-auto border border-gray-200 rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-gray-100 text-gray-600 uppercase font-bold border-b">
+                  <tr>
+                    <th className="p-3">Prioridad</th>
+                    <th className="p-3">Regla & Patrón de Detección</th>
+                    <th className="p-3">Categoría</th>
+                    <th className="p-3">Cuenta Destino & Centro Costos</th>
+                    <th className="p-3 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {rules.map(r => (
+                    <tr key={r.id} className="hover:bg-gray-50">
+                      <td className="p-3 font-mono font-bold text-purple-800">#{r.priority}</td>
+                      <td className="p-3 space-y-0.5">
+                        <div className="font-bold text-gray-900">{r.name}</div>
+                        <div className="text-[10px] font-mono text-gray-500">
+                          [{r.matchType}] {r.matchPattern}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <span className="px-2 py-0.5 bg-indigo-50 text-indigo-800 rounded font-semibold text-[11px]">
+                          {r.category}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        <div className="font-mono font-bold text-emerald-800">{r.accountCode}</div>
+                        <div className="text-[11px] text-gray-700">{r.accountName}</div>
+                        <div className="text-[10px] text-gray-500">{r.costCenter}</div>
+                      </td>
+                      <td className="p-3 text-right">
+                        <button
+                          onClick={() => handleDeleteRule(r.id)}
+                          className="text-rose-600 hover:underline font-bold text-[11px]"
+                        >
+                          Eliminar
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Formulario para agregar nueva regla */}
+          <form onSubmit={handleAddRule} className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm space-y-3 h-fit">
+            <h4 className="font-bold text-sm text-gray-900 border-b pb-2">+ Nueva Regla de Auto-Contabilización</h4>
+            <div>
+              <label className="block text-[11px] font-bold text-gray-600 mb-1">Nombre de la Regla</label>
+              <input
+                type="text"
+                required
+                value={ruleName}
+                onChange={e => setRuleName(e.target.value)}
+                placeholder="Ej. Combustible Flota Logística"
+                className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Tipo de Coincidencia</label>
+                <select
+                  value={ruleMatchType}
+                  onChange={e => setRuleMatchType(e.target.value)}
+                  className="w-full px-2 py-2 text-xs border border-gray-300 rounded-lg"
+                >
+                  <option value="keyword">Palabras Clave (|)</option>
+                  <option value="vendor_nit">NIT Exacto Proveedor</option>
+                  <option value="dte_type">Tipo de DTE</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Prioridad (menor = antes)</label>
+                <input
+                  type="number"
+                  value={rulePriority}
+                  onChange={e => setRulePriority(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-gray-600 mb-1">Patrón (palabras separadas por | o NIT)</label>
+              <input
+                type="text"
+                required
+                value={rulePattern}
+                onChange={e => setRulePattern(e.target.value)}
+                placeholder="ej. diesel|gasolina|puma|uno|texaco"
+                className="w-full px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-gray-600 mb-1">Categoría Financiera</label>
+              <select
+                value={ruleCategory}
+                onChange={e => setRuleCategory(e.target.value)}
+                className="w-full px-2 py-2 text-xs border border-gray-300 rounded-lg"
+              >
+                <option value="Inventario / Costo Mercadería">Inventario / Costo Mercadería (Activo)</option>
+                <option value="Gasto Administrativo">Gasto Administrativo</option>
+                <option value="Gasto de Ventas / Distribución">Gasto de Ventas / Distribución</option>
+                <option value="Servicios Básicos / Alquiler">Servicios Básicos / Alquiler</option>
+                <option value="Servicios Profesionales">Servicios Profesionales</option>
+                <option value="Activo Fijo (Capitalizable)">Activo Fijo (Capitalizable)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-gray-600 mb-1">Cuenta Contable Destino</label>
+              <select
+                value={ruleAccountCode}
+                onChange={e => {
+                  const code = e.target.value;
+                  setRuleAccountCode(code);
+                  const found = accountCatalog.find(a => a.code === code);
+                  if (found) setRuleAccountName(found.name);
+                }}
+                className="w-full px-2 py-2 text-xs font-mono border border-gray-300 rounded-lg"
+              >
+                {accountCatalog.filter(a => a.level !== 'Mayor').map(acc => (
+                  <option key={acc.code} value={acc.code}>
+                    {acc.code} — {acc.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-gray-600 mb-1">Centro de Costos</label>
+              <select
+                value={ruleCostCenter}
+                onChange={e => setRuleCostCenter(e.target.value)}
+                className="w-full px-2 py-2 text-xs border border-gray-300 rounded-lg"
+              >
+                <option value="CC-100 Administración General">CC-100 Administración General</option>
+                <option value="CC-200 Ventas y Mercadeo">CC-200 Ventas y Mercadeo</option>
+                <option value="CC-300 Finanzas y Tesorería">CC-300 Finanzas y Tesorería</option>
+                <option value="CC-400 Producción y Almacén">CC-400 Producción y Almacén</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={busyAction === 'add_rule'}
+              className="w-full py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold rounded-lg shadow transition"
+            >
+              💾 Guardar Regla Automática
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* SUB-VISTA 3: CONFIGURACIÓN IMAP, WEBHOOK & CICLO COMPLETO        */}
+      {/* ================================================================ */}
+      {subTab === 'Configuracion' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
+            <h4 className="font-bold text-sm text-gray-900 border-b pb-2">
+              📬 Opción A (Directa): Buzón Dedicado IMAP (Gmail / Microsoft 365 / cPanel)
+            </h4>
+            <p className="text-gray-600 leading-relaxed">
+              Cree un correo exclusivo para proveedores (ej. <code className="bg-gray-100 px-1.5 py-0.5 rounded font-bold">facturas@suempresa.com</code>) y defina estas variables de entorno en el servidor (o en Render Environment Variables). El worker revisará correos cada 2 minutos automáticamente:
+            </p>
+            <div className="bg-slate-900 text-emerald-300 font-mono text-[11px] p-4 rounded-xl space-y-1 overflow-x-auto">
+              <div>DTE_IMAP_HOST=imap.gmail.com <span className="text-slate-400"># o outlook.office365.com</span></div>
+              <div>DTE_IMAP_PORT=993</div>
+              <div>DTE_IMAP_USER=facturas@suempresa.com</div>
+              <div>DTE_IMAP_PASS=clave_de_aplicacion_16_digitos</div>
+              <div>DTE_COMPANY_NIT=0614-290524-101-8</div>
+              <div>DTE_IMAP_POLL_SECONDS=120</div>
+            </div>
+            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900">
+              <strong>Estado Actual en Servidor:</strong> {cfg.configured ? `Conectado a ${cfg.user} (${cfg.host})` : 'Pendiente de configurar credenciales IMAP en variables de entorno. Mientras tanto, el Webhook y la Carga JSON están 100% activos.'}
+            </div>
+          </div>
+
+          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
+            <h4 className="font-bold text-sm text-gray-900 border-b pb-2">
+              🌐 Opción B (En la Nube): Inbound Email Webhook (SendGrid / Mailgun / Make / n8n)
+            </h4>
+            <p className="text-gray-600 leading-relaxed">
+              Configure su reenviador de correo (SendGrid Inbound Parse, Mailgun Routes, Microsoft Power Automate o Make/n8n) para enviar cada JSON DTE recibido directamente a este endpoint:
+            </p>
+            <div className="p-3 bg-gray-100 border border-gray-300 rounded-lg font-mono text-[11px] break-all font-bold text-indigo-900">
+              POST {webhookFullUrl}
+            </div>
+            <div className="space-y-1.5 text-gray-700">
+              <div className="font-bold text-gray-900">Tratamiento Tributario Automático Garantizado:</div>
+              <ul className="list-disc pl-5 space-y-1">
+                <li><strong>DTE-03 (Crédito Fiscal):</strong> Carga Costo/Gasto + <strong>13% IVA Crédito Fiscal (1108-01)</strong>, calcula retención 1% si aplica y alimenta Libro de Compras + <strong>F-07</strong>.</li>
+                <li><strong>DTE-01 (Consumidor Final):</strong> <strong>NO acredita IVA</strong> (evita multas del MH); carga 100% a Gasto Operacional/Centro de Costos y lo excluye del Crédito Fiscal F-07.</li>
+                <li><strong>DTE-14 (Sujeto Excluido):</strong> Retiene automáticamente <strong>10% ISR (2106-08)</strong> y alimenta <strong>F-14</strong> + <strong>F-910</strong>.</li>
+                <li><strong>DTE-05 (Nota de Crédito):</strong> Revierte CxP y reduce Crédito Fiscal IVA en F-07.</li>
+                <li><strong>Pago Bancario ([10] Tesorería):</strong> Al dispersar el pago de la CxP generada, cierra el ciclo con la <strong>Póliza de Egreso</strong> (Cargo Proveedor 2101-01-XX / Abono Bancos 1101-01).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

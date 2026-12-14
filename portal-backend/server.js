@@ -5525,6 +5525,1027 @@ app.post('/api/contabilidad/candado-fiscal', async (req, res) => {
   }
 });
 
+// =========================================================================
+// --- [12.H] BUZÓN FISCAL AUTOMÁTICO (CORREO -> DTE / CONSUMIDOR FINAL -> CONTABILIDAD ZERO-TOUCH) ---
+// =========================================================================
+
+const dteImapSyncState = {
+  isRunning: false,
+  lastSyncAt: null,
+  lastProcessedCount: 0,
+  lastQuarantinedCount: 0,
+  lastDuplicateCount: 0,
+  lastCheckedCount: 0,
+  lastError: null
+};
+
+function getDteImapConfig() {
+  const host = (process.env.DTE_IMAP_HOST || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_HOST : '') || '').trim();
+  const user = (process.env.DTE_IMAP_USER || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_USER : '') || '').trim();
+  const pass = (process.env.DTE_IMAP_PASS || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_PASS : '') || '').trim();
+  const port = parseInt(process.env.DTE_IMAP_PORT || '993', 10);
+  const secure = process.env.DTE_IMAP_SECURE
+    ? String(process.env.DTE_IMAP_SECURE).toLowerCase() === 'true'
+    : port === 993;
+  const mailbox = (process.env.DTE_IMAP_MAILBOX || 'INBOX').trim();
+  const pollSeconds = Math.max(60, parseInt(process.env.DTE_IMAP_POLL_SECONDS || '120', 10));
+  const companyNit = (process.env.DTE_COMPANY_NIT || '0614-290524-101-8').trim();
+  const displayEmail = user || 'facturas@nytex.com';
+
+  return {
+    configured: Boolean(host && user && pass),
+    host: host || 'imap.tudominio.com',
+    port,
+    secure,
+    user: displayEmail,
+    pass,
+    mailbox,
+    pollSeconds,
+    companyNit,
+    webhookPath: '/api/contabilidad/buzon-dte/webhook'
+  };
+}
+
+function normalizeDteTypeCode(rawType) {
+  const s = String(rawType || '').trim().toUpperCase();
+  if (s === '01' || s === 'DTE-01' || s === 'FCF' || s.includes('CONSUMIDOR')) return 'DTE-01';
+  if (s === '03' || s === 'DTE-03' || s === 'CCF' || s.includes('CREDITO') || s.includes('CRÉDITO')) return 'DTE-03';
+  if (s === '05' || s === 'DTE-05' || s === 'NC' || s.includes('NOTA DE CR')) return 'DTE-05';
+  if (s === '14' || s === 'DTE-14' || s === 'FSE' || s.includes('EXCLUIDO')) return 'DTE-14';
+  return 'DTE-03';
+}
+
+// Parser Universal: Soporta JSON Oficial del Ministerio de Hacienda (El Salvador) y payloads normalizados / OCR
+function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
+  const p = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : (rawPayload || {});
+  const isOfficialMH = Boolean(p.identificacion && (p.emisor || p.sujetoExcluido) && p.resumen);
+
+  if (isOfficialMH) {
+    const idf = p.identificacion || {};
+    const emisor = p.emisor || p.sujetoExcluido || {};
+    const resumen = p.resumen || {};
+    const cuerpo = Array.isArray(p.cuerpoDocumento) ? p.cuerpoDocumento : [];
+    const dteType = normalizeDteTypeCode(idf.tipoDte);
+
+    // Extraer IVA desde resumen.totalIva o desde resumen.tributos (código '20' = IVA 13%)
+    let ivaFromTributos = 0;
+    if (Array.isArray(resumen.tributos)) {
+      const ivaTrib = resumen.tributos.find(t => String(t.codigo) === '20');
+      if (ivaTrib) ivaFromTributos = parseFloat(ivaTrib.valor) || 0;
+    }
+
+    const totalGravada = parseFloat(resumen.totalGravada ?? resumen.totalCompra ?? resumen.subTotalVentas ?? 0) || 0;
+    const totalExenta = parseFloat(resumen.totalExenta ?? resumen.totalNoSuj ?? 0) || 0;
+    const rawTotalPagar = parseFloat(resumen.totalPagar ?? resumen.montoTotalOperacion ?? 0) || 0;
+    const retentionIva = parseFloat(resumen.ivaRete1 ?? 0) || 0;
+    const retentionRenta = parseFloat(resumen.reteRenta ?? 0) || 0;
+
+    let subtotal = Math.round((totalGravada + totalExenta) * 100) / 100;
+    let ivaAmount = Math.round((parseFloat(resumen.totalIva ?? 0) || ivaFromTributos) * 100) / 100;
+
+    if (dteType === 'DTE-01') {
+      // En Consumidor Final (DTE-01), el IVA ya viene incluido dentro del precio y NO otorga crédito fiscal
+      ivaAmount = parseFloat(resumen.totalIva || 0) || Math.round((rawTotalPagar - rawTotalPagar / 1.13) * 100) / 100;
+      subtotal = Math.round((rawTotalPagar - ivaAmount) * 100) / 100;
+    } else if (dteType === 'DTE-03' && ivaAmount === 0 && subtotal > 0 && rawTotalPagar > subtotal) {
+      ivaAmount = Math.round((rawTotalPagar - subtotal + retentionIva) * 100) / 100;
+    }
+
+    const totalAmount = rawTotalPagar > 0
+      ? Math.round(rawTotalPagar * 100) / 100
+      : Math.round((subtotal + (dteType === 'DTE-03' || dteType === 'DTE-05' ? ivaAmount : 0) - retentionIva - retentionRenta) * 100) / 100;
+
+    const condCode = Number(resumen.condicionOperacion || 2);
+    const conditionOperacion = condCode === 1 ? 'Contado' : 'Crédito';
+
+    return {
+      dteType,
+      codigoGeneracion: String(idf.codigoGeneracion || p.codigoGeneracion || `UUID-${Date.now()}`).trim().toUpperCase(),
+      numeroControl: String(idf.numeroControl || p.numeroControl || `${dteType}-M001P001-${String(Date.now()).slice(-8)}`).trim(),
+      selloRecepcion: p.selloRecibido || p.responseMH?.selloRecibido || p.selloRecepcion || idf.selloRecibido || null,
+      vendorNit: String(emisor.nit || emisor.numDocumento || '0614-000000-000-0').trim(),
+      vendorNrc: emisor.nrc ? String(emisor.nrc).trim() : null,
+      vendorName: String(emisor.nombre || emisor.nombreComercial || 'Proveedor DTE').trim(),
+      receptorNit: p.receptor?.nit ? String(p.receptor.nit).trim() : null,
+      issueDate: String(idf.fecEmi || new Date().toISOString().split('T')[0]).trim(),
+      conditionOperacion,
+      subtotal,
+      ivaAmount,
+      retentionIva,
+      retentionRenta,
+      totalAmount,
+      items: cuerpo.map(it => ({
+        description: String(it.descripcion || 'Artículo / Servicio'),
+        quantity: parseFloat(it.cantidad) || 1,
+        unitPrice: parseFloat(it.precioUni) || 0,
+        total: parseFloat(it.ventaGravada ?? it.compra ?? it.ventaExenta ?? 0) || 0
+      })),
+      senderEmail: meta.senderEmail || emisor.correo || 'facturacion@proveedor.com',
+      emailSubject: meta.emailSubject || `Envío DTE ${idf.numeroControl || ''}`,
+      attachmentName: meta.attachmentName || `${idf.codigoGeneracion || 'DTE'}.json`,
+      channel: meta.channel || 'Carga JSON DTE',
+      rfcMessageId: meta.rfcMessageId || null,
+      rawPayload: p
+    };
+  }
+
+  // Formato simplificado / normalizado / OCR PDF
+  const dteType = normalizeDteTypeCode(p.dteType || p.tipoDte);
+  const rawTotal = parseFloat(p.totalAmount ?? p.total ?? 0) || 0;
+  let subtotal = parseFloat(p.subtotal ?? 0) || 0;
+  let ivaAmount = parseFloat(p.ivaAmount ?? p.taxIva ?? p.tax ?? 0) || 0;
+  const retentionIva = parseFloat(p.retentionIva ?? 0) || 0;
+  let retentionRenta = parseFloat(p.retentionRenta ?? 0) || 0;
+
+  if (dteType === 'DTE-01') {
+    if (rawTotal > 0 && subtotal === 0) {
+      subtotal = Math.round((rawTotal / 1.13) * 100) / 100;
+      ivaAmount = Math.round((rawTotal - subtotal) * 100) / 100;
+    }
+  } else if (dteType === 'DTE-14') {
+    ivaAmount = 0;
+    if (subtotal === 0 && rawTotal > 0) subtotal = rawTotal;
+    if (retentionRenta === 0 && subtotal > 0) retentionRenta = Math.round(subtotal * 0.10 * 100) / 100;
+  } else {
+    if (subtotal > 0 && ivaAmount === 0) ivaAmount = Math.round(subtotal * 0.13 * 100) / 100;
+    if (subtotal === 0 && rawTotal > 0) {
+      subtotal = Math.round((rawTotal / 1.13) * 100) / 100;
+      ivaAmount = Math.round((rawTotal - subtotal) * 100) / 100;
+    }
+  }
+
+  const totalAmount = rawTotal > 0
+    ? Math.round(rawTotal * 100) / 100
+    : Math.round((subtotal + (dteType === 'DTE-03' || dteType === 'DTE-05' ? ivaAmount : 0)) * 100) / 100;
+
+  return {
+    dteType,
+    codigoGeneracion: String(p.codigoGeneracion || p.uuid || `UUID-${crypto.randomUUID().toUpperCase()}`).trim().toUpperCase(),
+    numeroControl: String(p.numeroControl || p.invoiceNumber || `${dteType}-M001P001-${String(Date.now()).slice(-8)}`).trim(),
+    selloRecepcion: p.selloRecepcion !== undefined ? p.selloRecepcion : p.selloRecibido,
+    vendorNit: String(p.vendorNit || p.nit || '0614-150280-102-1').trim(),
+    vendorNrc: p.vendorNrc || p.nrc || (dteType === 'DTE-14' ? null : '284910-3'),
+    vendorName: String(p.vendorName || p.proveedor || 'Proveedor Electrónico S.A.').trim(),
+    receptorNit: p.receptorNit || null,
+    issueDate: String(p.issueDate || new Date().toISOString().split('T')[0]).trim(),
+    conditionOperacion: p.conditionOperacion || 'Crédito',
+    subtotal: Math.round(subtotal * 100) / 100,
+    ivaAmount: Math.round(ivaAmount * 100) / 100,
+    retentionIva: Math.round(retentionIva * 100) / 100,
+    retentionRenta: Math.round(retentionRenta * 100) / 100,
+    totalAmount,
+    items: Array.isArray(p.items) ? p.items : [{ description: p.concept || 'Suministro / Servicio Facturado', quantity: 1, unitPrice: subtotal || totalAmount, total: subtotal || totalAmount }],
+    senderEmail: meta.senderEmail || p.senderEmail || 'facturacion@proveedor.com',
+    emailSubject: meta.emailSubject || p.emailSubject || `Envío Factura ${p.numeroControl || p.invoiceNumber || dteType}`,
+    attachmentName: meta.attachmentName || p.attachmentName || `${dteType}_adjunto.json`,
+    channel: meta.channel || p.channel || 'Correo IMAP',
+    rfcMessageId: meta.rfcMessageId || p.rfcMessageId || null,
+    rawPayload: p
+  };
+}
+
+// Motor de Clasificación Automática (Separación Costo de Mercadería vs. Gasto Operacional vs. Activo Fijo)
+async function classifyDteExpense({ vendorNit, vendorName, items = [], dteType = 'DTE-03' }, transaction = null) {
+  const rules = await AccountingAutoRule.findAll({
+    where: { isActive: true },
+    order: [['priority', 'ASC'], ['id', 'ASC']],
+    transaction
+  });
+
+  const haystack = `${vendorName || ''} ${(items || []).map(i => i.description || '').join(' ')}`.toLowerCase();
+  const cleanNit = String(vendorNit || '').trim().toLowerCase();
+
+  for (const rule of rules) {
+    const pattern = String(rule.matchPattern || '').trim().toLowerCase();
+    if (!pattern) continue;
+
+    if (rule.matchType === 'vendor_nit' && cleanNit && cleanNit === pattern) {
+      return {
+        category: rule.category,
+        accountCode: rule.accountCode,
+        accountName: rule.accountName,
+        costCenter: rule.costCenter,
+        matchedRuleName: rule.name
+      };
+    }
+    if (rule.matchType === 'dte_type' && normalizeDteTypeCode(pattern) === dteType) {
+      return {
+        category: rule.category,
+        accountCode: rule.accountCode,
+        accountName: rule.accountName,
+        costCenter: rule.costCenter,
+        matchedRuleName: rule.name
+      };
+    }
+    if (rule.matchType === 'keyword') {
+      const keywords = pattern.split('|').map(k => k.trim()).filter(Boolean);
+      if (keywords.some(kw => haystack.includes(kw))) {
+        return {
+          category: rule.category,
+          accountCode: rule.accountCode,
+          accountName: rule.accountName,
+          costCenter: rule.costCenter,
+          matchedRuleName: rule.name
+        };
+      }
+    }
+  }
+
+  // Fallback inteligente por tipo de DTE
+  if (dteType === 'DTE-14') {
+    return {
+      category: 'Servicios Profesionales (Sujeto Excluido)',
+      accountCode: '6102-01',
+      accountName: 'Gastos Administrativos / Servicios Profesionales',
+      costCenter: 'CC-100 Administración General',
+      matchedRuleName: 'Regla por Defecto DTE-14'
+    };
+  }
+  return {
+    category: dteType === 'DTE-01' ? 'Gasto Operacional (Consumidor Final)' : 'Gasto Administrativo General',
+    accountCode: dteType === 'DTE-01' ? '6102-05' : '6102-01',
+    accountName: dteType === 'DTE-01' ? 'Gastos Menores Comprobados de Operación' : 'Gastos Administrativos / Financieros Generales',
+    costCenter: 'CC-100 Administración General',
+    matchedRuleName: 'Regla por Defecto Contable'
+  };
+}
+
+// Motor Central de Contabilización Automática Zero-Touch (Ingesta + Validaciones + CxP + Partida Doble)
+async function processInboundDteDocument(rawPayload, meta = {}) {
+  const parsed = parseOfficialElSalvadorDteJson(rawPayload, meta);
+  const { forceApprove = false, overrideAccountCode = null, overrideAccountName = null, overrideCostCenter = null, existingInboundId = null } = meta;
+
+  const t = await sequelize.transaction();
+  try {
+    // 1. Validación Anti-Duplicidad (UUID / Código de Generación o Número de Control + NIT)
+    if (!existingInboundId) {
+      const dupInbound = await InboundDteInvoice.findOne({
+        where: {
+          [Op.or]: [
+            { codigoGeneracion: parsed.codigoGeneracion },
+            { numeroControl: parsed.numeroControl, vendorNit: parsed.vendorNit }
+          ],
+          status: { [Op.in]: ['Contabilizada', 'Cuarentena'] }
+        },
+        transaction: t
+      });
+      const dupPayable = await AccountPayable.findOne({
+        where: {
+          [Op.or]: [
+            { uuid: parsed.codigoGeneracion },
+            { invoiceNumber: parsed.numeroControl }
+          ]
+        },
+        transaction: t
+      });
+
+      if (dupInbound || dupPayable) {
+        const dupCode = `INB-DUP-${Date.now().toString().slice(-6)}`;
+        const dupLog = await InboundDteInvoice.create({
+          inboundCode: dupCode,
+          rfcMessageId: parsed.rfcMessageId,
+          channel: parsed.channel,
+          senderEmail: parsed.senderEmail,
+          emailSubject: parsed.emailSubject,
+          attachmentName: parsed.attachmentName,
+          dteType: parsed.dteType,
+          codigoGeneracion: `${parsed.codigoGeneracion}-DUP-${Date.now().toString().slice(-4)}`,
+          numeroControl: parsed.numeroControl,
+          selloRecepcion: parsed.selloRecepcion,
+          vendorNit: parsed.vendorNit,
+          vendorNrc: parsed.vendorNrc,
+          vendorName: parsed.vendorName,
+          issueDate: parsed.issueDate,
+          conditionOperacion: parsed.conditionOperacion,
+          subtotal: parsed.subtotal,
+          ivaAmount: parsed.ivaAmount,
+          retentionIva: parsed.retentionIva,
+          retentionRenta: parsed.retentionRenta,
+          totalAmount: parsed.totalAmount,
+          grantsIvaCredit: parsed.dteType === 'DTE-03',
+          status: 'Duplicada',
+          quarantineReason: `Bloqueo anti-duplicidad: El Código de Generación (${parsed.codigoGeneracion}) o Folio (${parsed.numeroControl}) ya fue contabilizado previamente.`,
+          receivedAt: new Date().toISOString(),
+          items: parsed.items,
+          rawPayload: parsed.rawPayload
+        }, { transaction: t });
+
+        await t.commit();
+        return { success: false, duplicate: true, inbound: dupLog, message: dupLog.quarantineReason };
+      }
+    }
+
+    // 2. Clasificación Automática (Costo vs. Gasto + Centro de Costos)
+    const classification = await classifyDteExpense(parsed, t);
+    const targetAccountCode = overrideAccountCode || classification.accountCode;
+    const targetAccountName = overrideAccountName || classification.accountName;
+    const costCenter = overrideCostCenter || classification.costCenter;
+    const grantsIvaCredit = parsed.dteType === 'DTE-03' || parsed.dteType === 'DTE-05';
+
+    // 3. Validaciones Fiscales Preventivas (Sello de Recepción MH, Cuadre Aritmético, Monto > 0)
+    const quarantineErrors = [];
+    if (!parsed.selloRecepcion || String(parsed.selloRecepcion).trim().length < 6) {
+      quarantineErrors.push('Falta Sello de Recepción válido del Ministerio de Hacienda (MH).');
+    }
+    if (parsed.totalAmount <= 0) {
+      quarantineErrors.push('El monto total del documento debe ser mayor a $0.00.');
+    }
+    if (parsed.dteType === 'DTE-03' && Math.abs((parsed.subtotal + parsed.ivaAmount - parsed.retentionIva) - parsed.totalAmount) > 0.05 && Math.abs((parsed.subtotal + parsed.ivaAmount) - parsed.totalAmount) > 0.05) {
+      quarantineErrors.push(`Descuadre aritmético detectado en DTE-03 (Subtotal $${parsed.subtotal} + IVA $${parsed.ivaAmount} vs Total $${parsed.totalAmount}).`);
+    }
+
+    if (quarantineErrors.length > 0 && !forceApprove) {
+      const qCode = `INB-QUA-${Date.now().toString().slice(-6)}`;
+      const quarantined = await InboundDteInvoice.create({
+        inboundCode: qCode,
+        rfcMessageId: parsed.rfcMessageId,
+        channel: parsed.channel,
+        senderEmail: parsed.senderEmail,
+        emailSubject: parsed.emailSubject,
+        attachmentName: parsed.attachmentName,
+        dteType: parsed.dteType,
+        codigoGeneracion: parsed.codigoGeneracion,
+        numeroControl: parsed.numeroControl,
+        selloRecepcion: parsed.selloRecepcion,
+        vendorNit: parsed.vendorNit,
+        vendorNrc: parsed.vendorNrc,
+        vendorName: parsed.vendorName,
+        issueDate: parsed.issueDate,
+        conditionOperacion: parsed.conditionOperacion,
+        subtotal: parsed.subtotal,
+        ivaAmount: parsed.ivaAmount,
+        retentionIva: parsed.retentionIva,
+        retentionRenta: parsed.retentionRenta,
+        totalAmount: parsed.totalAmount,
+        grantsIvaCredit,
+        classificationCategory: classification.category,
+        targetAccountCode,
+        targetAccountName,
+        costCenter,
+        matchedRuleName: classification.matchedRuleName,
+        status: 'Cuarentena',
+        quarantineReason: quarantineErrors.join(' '),
+        receivedAt: new Date().toISOString(),
+        items: parsed.items,
+        rawPayload: parsed.rawPayload
+      }, { transaction: t });
+
+      await t.commit();
+      return {
+        success: true,
+        quarantined: true,
+        inbound: quarantined,
+        message: `Factura retenida en Bandeja de Cuarentena: ${quarantined.quarantineReason}`
+      };
+    }
+
+    // 4. Auto-Resolución / Creación de Proveedor en Business Partners [6] y su Subcuenta Contable (2101-01-XX)
+    let partner = await BusinessPartner.findOne({
+      where: {
+        [Op.or]: [
+          { taxId: parsed.vendorNit },
+          { name: parsed.vendorName }
+        ]
+      },
+      transaction: t
+    });
+
+    if (!partner) {
+      const bpCount = await BusinessPartner.count({ transaction: t });
+      partner = await BusinessPartner.create({
+        code: `PRV-AUTO-${String(bpCount + 1).padStart(3, '0')}`,
+        name: parsed.vendorName,
+        type: 'Proveedor',
+        taxId: parsed.vendorNit,
+        email: parsed.senderEmail,
+        paymentTerms: parsed.conditionOperacion === 'Contado' ? 'Contado' : 'Neto 30 días',
+        status: 'Activo',
+        notes: `Proveedor registrado automáticamente desde Buzón Fiscal DTE (${parsed.channel}). NRC: ${parsed.vendorNrc || 'N/A'}`
+      }, { transaction: t });
+    }
+
+    const partnerSubaccount = await ensurePartnerAccountingAccount(partner, t);
+    const cxpAccCode = partnerSubaccount ? partnerSubaccount.code : '2101-01';
+    const cxpAccName = partnerSubaccount ? partnerSubaccount.name : 'Proveedores Nacionales (CxP)';
+
+    // Garantizar que la cuenta de gasto/inventario destino exista en AccountCatalog
+    const inferredType = targetAccountCode.startsWith('1') ? 'Activo' : targetAccountCode.startsWith('5') ? 'Costos' : 'Gastos';
+    await AccountCatalog.findOrCreate({
+      where: { code: targetAccountCode },
+      defaults: {
+        code: targetAccountCode,
+        name: targetAccountName,
+        level: 'Subcuenta',
+        accountType: inferredType,
+        nature: 'Deudora',
+        parentCode: targetAccountCode.split('-')[0],
+        description: `Cuenta asignada automáticamente por Motor de Reglas DTE (${classification.category}).`,
+        status: 'Activa'
+      },
+      transaction: t
+    });
+
+    // 5. Cálculo de Vencimiento y Registro Automático en Cuentas por Pagar [9]
+    const creditDays = parsed.conditionOperacion === 'Contado' ? 0 : 30;
+    const dueObj = new Date(parsed.issueDate || Date.now());
+    dueObj.setDate(dueObj.getDate() + creditDays);
+    const dueDate = dueObj.toISOString().split('T')[0];
+
+    const billCode = `CXP-DTE-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+    const isContado = parsed.conditionOperacion === 'Contado';
+    let retentionType = 'Ninguna';
+    let retentionAmount = 0;
+    if (parsed.dteType === 'DTE-14' && parsed.retentionRenta > 0) {
+      retentionType = 'Renta 10%';
+      retentionAmount = parsed.retentionRenta;
+    } else if (parsed.retentionIva > 0) {
+      retentionType = 'IVA 1%';
+      retentionAmount = parsed.retentionIva;
+    }
+
+    const netPayable = parsed.dteType === 'DTE-14'
+      ? Math.round((parsed.subtotal - parsed.retentionRenta) * 100) / 100
+      : parsed.dteType === 'DTE-03'
+        ? Math.round((parsed.subtotal + parsed.ivaAmount - parsed.retentionIva) * 100) / 100
+        : parsed.totalAmount;
+
+    const bill = await AccountPayable.create({
+      billCode,
+      poCode: `AUTO-${parsed.dteType}`,
+      vendorCode: partner.code,
+      vendorName: parsed.vendorName,
+      invoiceNumber: parsed.numeroControl,
+      uuid: parsed.codigoGeneracion,
+      dteType: parsed.dteType,
+      sourceChannel: parsed.channel,
+      issueDate: parsed.issueDate,
+      dueDate,
+      subtotal: parsed.dteType === 'DTE-01' ? parsed.totalAmount : parsed.subtotal,
+      tax: grantsIvaCredit ? parsed.ivaAmount : 0,
+      retentionType,
+      retentionAmount,
+      totalAmount: parsed.totalAmount,
+      paidAmount: isContado ? netPayable : 0,
+      balance: isContado ? 0 : netPayable,
+      creditDays,
+      status: isContado ? 'Liquidada' : 'Al Corriente',
+      paymentsLog: isContado ? [{ date: parsed.issueDate, amount: netPayable, method: 'Pago Automático Contado', reference: parsed.numeroControl }] : []
+    }, { transaction: t });
+
+    // 6. Generación Automática de la Partida Contable (Partida Doble Cuadrada al Centavo)
+    const settlementAccCode = isContado ? '1101-01' : cxpAccCode;
+    const settlementAccName = isContado ? 'Bancos - Cuenta Operativa Principal (Pago Contado)' : cxpAccName;
+    let lines = [];
+    let concept = '';
+
+    if (parsed.dteType === 'DTE-03') {
+      // Comprobante de Crédito Fiscal (B2B): Desglosa Costo/Gasto + 13% IVA Crédito Fiscal + Retención 1% vs CxP/Bancos
+      lines = [
+        { accountCode: targetAccountCode, accountName: `${targetAccountName} [${costCenter}]`, debit: parsed.subtotal, credit: 0 },
+        { accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (13%)', debit: parsed.ivaAmount, credit: 0 }
+      ];
+      if (parsed.retentionIva > 0) {
+        lines.push({ accountCode: '2106-05', accountName: 'IVA Retenido 1% por Enterar (DTE-07)', debit: 0, credit: parsed.retentionIva });
+      }
+      lines.push({ accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: netPayable });
+      concept = `Auto-Contabilización CCF (DTE-03) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+    } else if (parsed.dteType === 'DTE-01') {
+      // Factura Consumidor Final (B2C): NO otorga Crédito Fiscal IVA — 100% al Gasto/Costo contra CxP/Bancos
+      lines = [
+        { accountCode: targetAccountCode, accountName: `${targetAccountName} [Consumidor Final - Sin Crédito IVA | ${costCenter}]`, debit: parsed.totalAmount, credit: 0 },
+        { accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: parsed.totalAmount }
+      ];
+      concept = `Auto-Contabilización Consumidor Final (DTE-01) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+    } else if (parsed.dteType === 'DTE-14') {
+      // Factura de Sujeto Excluido: 100% al Gasto, Retención 10% Renta (Art. 156) y neto a CxP/Bancos
+      lines = [
+        { accountCode: targetAccountCode, accountName: `${targetAccountName} [Sujeto Excluido | ${costCenter}]`, debit: parsed.subtotal, credit: 0 }
+      ];
+      if (parsed.retentionRenta > 0) {
+        lines.push({ accountCode: '2106-08', accountName: 'Retenciones Renta 10% Servicios (DTE-14)', debit: 0, credit: parsed.retentionRenta });
+      }
+      lines.push({ accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: netPayable });
+      concept = `Auto-Contabilización Sujeto Excluido (DTE-14) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+    } else if (parsed.dteType === 'DTE-05') {
+      // Nota de Crédito de Proveedor: Disminuye CxP y revierte Costo/Gasto + Crédito Fiscal IVA
+      lines = [
+        { accountCode: cxpAccCode, accountName: cxpAccName, debit: parsed.totalAmount, credit: 0 },
+        { accountCode: targetAccountCode, accountName: `Devolución / Rebaja - ${targetAccountName}`, debit: 0, credit: parsed.subtotal },
+        { accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (Reversión NC 13%)', debit: 0, credit: parsed.ivaAmount }
+      ];
+      concept = `Auto-Contabilización Nota de Crédito (DTE-05) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+    }
+
+    const journalEntry = await createAutoJournalEntry({
+      type: isContado ? 'Egreso' : 'Diario',
+      concept,
+      originModule: `Buzón DTE (${parsed.channel})`,
+      originReference: billCode,
+      date: parsed.issueDate,
+      lines,
+      transaction: t
+    });
+
+    // 7. Guardar o actualizar el registro del Buzón Fiscal
+    let inboundRecord;
+    if (existingInboundId) {
+      inboundRecord = await InboundDteInvoice.findByPk(existingInboundId, { transaction: t });
+      await inboundRecord.update({
+        status: 'Contabilizada',
+        quarantineReason: null,
+        targetAccountCode,
+        targetAccountName,
+        costCenter,
+        dueDate,
+        billCode,
+        journalEntryCode: journalEntry.entryCode,
+        autoReplySent: true
+      }, { transaction: t });
+    } else {
+      const inboundCode = `INB-DTE-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+      inboundRecord = await InboundDteInvoice.create({
+        inboundCode,
+        rfcMessageId: parsed.rfcMessageId,
+        channel: parsed.channel,
+        senderEmail: parsed.senderEmail,
+        emailSubject: parsed.emailSubject,
+        attachmentName: parsed.attachmentName,
+        dteType: parsed.dteType,
+        codigoGeneracion: parsed.codigoGeneracion,
+        numeroControl: parsed.numeroControl,
+        selloRecepcion: parsed.selloRecepcion,
+        vendorNit: parsed.vendorNit,
+        vendorNrc: parsed.vendorNrc,
+        vendorName: parsed.vendorName,
+        issueDate: parsed.issueDate,
+        dueDate,
+        conditionOperacion: parsed.conditionOperacion,
+        subtotal: parsed.subtotal,
+        ivaAmount: parsed.ivaAmount,
+        retentionIva: parsed.retentionIva,
+        retentionRenta: parsed.retentionRenta,
+        totalAmount: parsed.totalAmount,
+        grantsIvaCredit,
+        classificationCategory: classification.category,
+        targetAccountCode,
+        targetAccountName,
+        costCenter,
+        matchedRuleName: classification.matchedRuleName,
+        status: 'Contabilizada',
+        quarantineReason: null,
+        billCode,
+        journalEntryCode: journalEntry.entryCode,
+        autoReplySent: true,
+        receivedAt: new Date().toISOString(),
+        items: parsed.items,
+        rawPayload: parsed.rawPayload
+      }, { transaction: t });
+    }
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'AUTO_DTE_CONTABILIZADO',
+      module: 'Contabilidad',
+      user: 'Motor Zero-Touch DTE (IMAP/Webhook)',
+      ipAddress: '127.0.0.1',
+      details: `${parsed.dteType} ${parsed.numeroControl} de ${parsed.vendorName} ($${parsed.totalAmount.toFixed(2)}) contabilizado automáticamente en cuenta ${targetAccountCode}. Póliza ${journalEntry.entryCode} | CxP ${billCode}.`,
+      severity: 'INFO'
+    }, { transaction: t });
+
+    await t.commit();
+
+    return {
+      success: true,
+      quarantined: false,
+      duplicate: false,
+      inbound: inboundRecord,
+      bill,
+      journalEntry,
+      message: `✅ ${parsed.dteType} (${parsed.numeroControl}) contabilizado automáticamente sin captura manual. Póliza ${journalEntry.entryCode} y CxP ${billCode} generados.`
+    };
+  } catch (err) {
+    await t.rollback();
+    throw err;
+  }
+}
+
+// Worker IMAP Real para el Buzón de Facturas de Proveedores (DTE JSON / PDF)
+async function syncDteImapInbox() {
+  const cfg = getDteImapConfig();
+  if (!cfg.configured) {
+    return {
+      success: false,
+      configured: false,
+      processedCount: 0,
+      quarantinedCount: 0,
+      duplicateCount: 0,
+      checkedCount: 0,
+      error: 'Buzón IMAP Fiscal no configurado aún en variables de entorno (configure DTE_IMAP_HOST, DTE_IMAP_USER y DTE_IMAP_PASS, o use el Webhook / Carga JSON).'
+    };
+  }
+  if (dteImapSyncState.isRunning) {
+    return { success: true, configured: true, alreadyRunning: true, processedCount: 0 };
+  }
+
+  dteImapSyncState.isRunning = true;
+  let client = null;
+  let processedCount = 0;
+  let quarantinedCount = 0;
+  let duplicateCount = 0;
+  let checkedCount = 0;
+
+  try {
+    const { ImapFlow } = require('imapflow');
+    const { simpleParser } = require('mailparser');
+
+    client = new ImapFlow({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      auth: { user: cfg.user, pass: cfg.pass },
+      logger: false,
+      socketTimeout: 25000
+    });
+
+    await client.connect();
+    const lock = await client.getMailboxLock(cfg.mailbox);
+
+    try {
+      const sinceDate = new Date(Date.now() - 14 * 86400000);
+      const uids = await client.search({ since: sinceDate }, { uid: true });
+      const recentUids = (uids || []).slice(-30);
+
+      for (const uid of recentUids) {
+        const msg = await client.fetchOne(uid, { source: true, uid: true }, { uid: true });
+        if (!msg || !msg.source) continue;
+        checkedCount += 1;
+
+        const parsedMail = await simpleParser(msg.source);
+        const rfcMessageId = (parsedMail.messageId || `dte-imap-${uid}`).trim();
+        const senderEmail = parsedMail.from?.value?.[0]?.address || 'proveedor@correo.com';
+        const emailSubject = parsedMail.subject || 'Factura Electrónica DTE';
+
+        const alreadyProcessed = await InboundDteInvoice.findOne({ where: { rfcMessageId } });
+        if (alreadyProcessed) continue;
+
+        const attachments = Array.isArray(parsedMail.attachments) ? parsedMail.attachments : [];
+        const jsonAttachments = attachments.filter(a => String(a.filename || '').toLowerCase().endsWith('.json') || String(a.contentType || '').includes('json'));
+
+        for (const att of jsonAttachments) {
+          try {
+            const rawJson = JSON.parse(att.content.toString('utf8'));
+            const result = await processInboundDteDocument(rawJson, {
+              channel: 'Correo IMAP',
+              senderEmail,
+              emailSubject,
+              attachmentName: att.filename || 'DTE.json',
+              rfcMessageId
+            });
+            if (result.duplicate) duplicateCount += 1;
+            else if (result.quarantined) quarantinedCount += 1;
+            else if (result.success) processedCount += 1;
+          } catch (parseErr) {
+            console.log('[DTE IMAP] Adjunto JSON omitido (no es DTE válido):', att.filename, parseErr.message);
+          }
+        }
+      }
+    } finally {
+      lock.release();
+    }
+
+    await client.logout();
+    dteImapSyncState.lastSyncAt = new Date().toISOString();
+    dteImapSyncState.lastProcessedCount = processedCount;
+    dteImapSyncState.lastQuarantinedCount = quarantinedCount;
+    dteImapSyncState.lastDuplicateCount = duplicateCount;
+    dteImapSyncState.lastCheckedCount = checkedCount;
+    dteImapSyncState.lastError = null;
+
+    return {
+      success: true,
+      configured: true,
+      processedCount,
+      quarantinedCount,
+      duplicateCount,
+      checkedCount,
+      message: `Sincronización IMAP completada: ${checkedCount} correos revisados, ${processedCount} facturas contabilizadas, ${quarantinedCount} en cuarentena, ${duplicateCount} duplicadas.`
+    };
+  } catch (err) {
+    dteImapSyncState.lastError = err.message;
+    return { success: false, configured: true, error: err.message };
+  } finally {
+    dteImapSyncState.isRunning = false;
+    if (client) {
+      try { await client.close(); } catch (_) {}
+    }
+  }
+}
+
+// Endpoint 1: Obtener estado completo del Buzón DTE Automático, facturas procesadas y reglas
+app.get('/api/contabilidad/buzon-dte', async (req, res) => {
+  try {
+    const [invoices, rules] = await Promise.all([
+      InboundDteInvoice.findAll({ order: [['id', 'DESC']] }),
+      AccountingAutoRule.findAll({ order: [['priority', 'ASC'], ['id', 'ASC']] })
+    ]);
+
+    const contabilizadas = invoices.filter(i => i.status === 'Contabilizada');
+    const cuarentena = invoices.filter(i => i.status === 'Cuarentena');
+    const duplicadas = invoices.filter(i => i.status === 'Duplicada');
+    const totalContabilizado = Math.round(contabilizadas.reduce((s, i) => s + (i.totalAmount || 0), 0) * 100) / 100;
+    const totalIvaAcreditable = Math.round(contabilizadas.filter(i => i.grantsIvaCredit).reduce((s, i) => s + (i.ivaAmount || 0), 0) * 100) / 100;
+    const totalConsumidorFinal = Math.round(contabilizadas.filter(i => i.dteType === 'DTE-01').reduce((s, i) => s + (i.totalAmount || 0), 0) * 100) / 100;
+
+    res.json({
+      config: {
+        ...getDteImapConfig(),
+        pass: undefined // nunca exponer contraseñas al cliente
+      },
+      syncState: dteImapSyncState,
+      metrics: {
+        totalRecibidas: invoices.length,
+        contabilizadasCount: contabilizadas.length,
+        cuarentenaCount: cuarentena.length,
+        duplicadasCount: duplicadas.length,
+        totalContabilizado,
+        totalIvaAcreditable,
+        totalConsumidorFinal,
+        tasaAutomatizacion: invoices.length > 0 ? Math.round((contabilizadas.length / invoices.length) * 100) : 100
+      },
+      invoices,
+      rules
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Endpoint 2: Ingesta directa de JSON DTE oficial de Hacienda o carga manual de archivo adjunto
+app.post('/api/contabilidad/buzon-dte/ingest', async (req, res) => {
+  try {
+    const { payload, senderEmail, emailSubject, attachmentName, channel } = req.body;
+    const doc = payload || req.body;
+    const result = await processInboundDteDocument(doc, {
+      channel: channel || 'Carga JSON DTE',
+      senderEmail: senderEmail || 'facturacion@proveedor.com',
+      emailSubject: emailSubject || 'Carga Directa Archivo JSON DTE',
+      attachmentName: attachmentName || 'DTE_Hacienda.json'
+    });
+    res.status(result.duplicate ? 409 : 201).json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Endpoint 3: Webhook Público para Correo Entrante (SendGrid Inbound Parse / Mailgun / Microsoft Graph / Make / n8n)
+app.post('/api/contabilidad/buzon-dte/webhook', async (req, res) => {
+  try {
+    const { from, subject, dteJson, attachmentName, messageId } = req.body;
+    const doc = dteJson || req.body;
+    const result = await processInboundDteDocument(doc, {
+      channel: 'Webhook Correo',
+      senderEmail: from || doc.senderEmail || 'proveedor@empresa.com',
+      emailSubject: subject || doc.emailSubject || 'Factura Electrónica Recibida vía Webhook',
+      attachmentName: attachmentName || 'DTE_Webhook.json',
+      rfcMessageId: messageId || `wh-${Date.now()}`
+    });
+    res.status(result.duplicate ? 200 : 201).json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Endpoint 4: Disparar sincronización IMAP on-demand
+app.post('/api/contabilidad/buzon-dte/sync-imap', async (req, res) => {
+  try {
+    const result = await syncDteImapInbox();
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Endpoint 5: Simulador Realista de Llegada de Correos de Proveedores (DTE-03 CCF, DTE-01 Consumidor Final, DTE-14, DTE-05, Cuarentena)
+app.post('/api/contabilidad/buzon-dte/simulate', async (req, res) => {
+  try {
+    const { scenario = 'dte03_materia_prima' } = req.body;
+    const today = new Date().toISOString().split('T')[0];
+    const randSeq = String(Math.floor(100000 + Math.random() * 899999));
+    const genUuid = crypto.randomUUID().toUpperCase();
+    const sello = `2026MH${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
+
+    const scenarios = {
+      dte03_materia_prima: {
+        meta: {
+          channel: 'Correo IMAP',
+          senderEmail: 'dte@hilaturasdelcentro.com.sv',
+          emailSubject: `DTE-03 Comprobante de Crédito Fiscal #${randSeq} - Hilaturas del Centro S.A.`,
+          attachmentName: `${genUuid}.json`
+        },
+        payload: {
+          identificacion: { version: 3, ambiente: '01', tipoDte: '03', numeroControl: `DTE-03-M001P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
+          emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Hilaturas & Fibras del Centro S.A. de C.V.', correo: 'dte@hilaturasdelcentro.com.sv' },
+          receptor: { nit: getDteImapConfig().companyNit, nombre: 'NyTEX Corporation S.A. de C.V.' },
+          cuerpoDocumento: [
+            { numItem: 1, descripcion: 'Hilo Poliéster 150D Alta Tenacidad (Materia Prima Textil)', cantidad: 200, precioUni: 12.50, ventaGravada: 2500.00 }
+          ],
+          resumen: { totalGravada: 2500.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 325.00 }], ivaRete1: 25.00, totalPagar: 2800.00, condicionOperacion: 2 },
+          responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
+        }
+      },
+      dte01_consumidor_final: {
+        meta: {
+          channel: 'Correo IMAP',
+          senderEmail: 'facturacion@officedepot.com.sv',
+          emailSubject: `DTE-01 Factura Consumidor Final #${randSeq} - Suministros de Oficina`,
+          attachmentName: `FCF_${randSeq}.json`
+        },
+        payload: {
+          identificacion: { version: 1, ambiente: '01', tipoDte: '01', numeroControl: `DTE-01-S002P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
+          emisor: { nit: '0614-090302-105-7', nrc: '198421-0', nombre: 'Suministros y Papelería Corporativa S.A.', correo: 'facturacion@officedepot.com.sv' },
+          receptor: { nit: getDteImapConfig().companyNit, nombre: 'NyTEX Corporation S.A. de C.V.' },
+          cuerpoDocumento: [
+            { numItem: 1, descripcion: 'Resmas de papel bond, tóner impresora y artículos de papelería oficina', cantidad: 1, precioUni: 185.00, ventaGravada: 185.00 }
+          ],
+          resumen: { totalGravada: 185.00, totalIva: 21.28, totalPagar: 185.00, condicionOperacion: 1 },
+          responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
+        }
+      },
+      dte03_servicios_gasto: {
+        meta: {
+          channel: 'Correo IMAP',
+          senderEmail: 'facturas@caess-energia.com.sv',
+          emailSubject: `DTE-03 CCF Servicio de Energía Eléctrica Industrial #${randSeq}`,
+          attachmentName: `CCF_ENERGIA_${randSeq}.json`
+        },
+        payload: {
+          identificacion: { version: 3, ambiente: '01', tipoDte: '03', numeroControl: `DTE-03-E001P004-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
+          emisor: { nit: '0614-010160-001-9', nrc: '10045-1', nombre: 'Distribuidora de Energía Eléctrica S.A. (CAESS)', correo: 'facturas@caess-energia.com.sv' },
+          receptor: { nit: getDteImapConfig().companyNit, nombre: 'NyTEX Corporation S.A. de C.V.' },
+          cuerpoDocumento: [
+            { numItem: 1, descripcion: 'Servicio mensual de energía eléctrica e internet corporativo oficinas centrales', cantidad: 1, precioUni: 950.00, ventaGravada: 950.00 }
+          ],
+          resumen: { totalGravada: 950.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 123.50 }], ivaRete1: 0, totalPagar: 1073.50, condicionOperacion: 2 },
+          responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
+        }
+      },
+      dte14_sujeto_excluido: {
+        meta: {
+          channel: 'Correo IMAP',
+          senderEmail: 'ing.ramirez.consultor@gmail.com',
+          emailSubject: `DTE-14 Factura Sujeto Excluido - Servicios Profesionales Mantenimiento #${randSeq}`,
+          attachmentName: `FSE_${randSeq}.json`
+        },
+        payload: {
+          identificacion: { version: 1, ambiente: '01', tipoDte: '14', numeroControl: `DTE-14-M001P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
+          sujetoExcluido: { nit: '0210-140587-102-3', nombre: 'Ing. Roberto Antonio Ramírez (Mantenimiento Técnico)' },
+          cuerpoDocumento: [
+            { numItem: 1, descripcion: 'Honorarios por asesoría técnica y mantenimiento preventivo de tableros', cantidad: 1, precioUni: 600.00, compra: 600.00 }
+          ],
+          resumen: { totalCompra: 600.00, reteRenta: 60.00, totalPagar: 540.00, condicionOperacion: 2 },
+          responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
+        }
+      },
+      dte05_nota_credito: {
+        meta: {
+          channel: 'Correo IMAP',
+          senderEmail: 'dte@hilaturasdelcentro.com.sv',
+          emailSubject: `DTE-05 Nota de Crédito por Devolución Parcial #${randSeq}`,
+          attachmentName: `NC_${randSeq}.json`
+        },
+        payload: {
+          identificacion: { version: 3, ambiente: '01', tipoDte: '05', numeroControl: `DTE-05-M001P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
+          emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Hilaturas & Fibras del Centro S.A. de C.V.', correo: 'dte@hilaturasdelcentro.com.sv' },
+          cuerpoDocumento: [
+            { numItem: 1, descripcion: 'Devolución de 20 bobinas de Hilo Poliéster 150D con defecto de lote', cantidad: 20, precioUni: 12.50, ventaGravada: 250.00 }
+          ],
+          resumen: { totalGravada: 250.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 32.50 }], totalPagar: 282.50, condicionOperacion: 2 },
+          responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
+        }
+      },
+      cuarentena_sin_sello: {
+        meta: {
+          channel: 'Correo IMAP',
+          senderEmail: 'ventas@proveedornuevo.com',
+          emailSubject: `Factura DTE-03 Pendiente de Timbrado #${randSeq}`,
+          attachmentName: `BORRADOR_${randSeq}.json`
+        },
+        payload: {
+          identificacion: { version: 3, ambiente: '01', tipoDte: '03', numeroControl: `DTE-03-M001P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
+          emisor: { nit: '0614-220799-108-5', nrc: '310455-8', nombre: 'Transportes & Fletes Logísticos Regionales S.A.', correo: 'ventas@proveedornuevo.com' },
+          cuerpoDocumento: [
+            { numItem: 1, descripcion: 'Servicio de flete y transporte de distribución a clientes zona oriental', cantidad: 1, precioUni: 450.00, ventaGravada: 450.00 }
+          ],
+          resumen: { totalGravada: 450.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 58.50 }], totalPagar: 508.50, condicionOperacion: 2 },
+          responseMH: { selloRecibido: null, estado: 'SIN_SELLO' }
+        }
+      }
+    };
+
+    const chosen = scenarios[scenario] || scenarios.dte03_materia_prima;
+    const result = await processInboundDteDocument(chosen.payload, chosen.meta);
+    res.status(201).json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Endpoint 6: Aprobar y Contabilizar una Factura en Cuarentena (1 clic)
+app.post('/api/contabilidad/buzon-dte/:id/approve', async (req, res) => {
+  try {
+    const rec = await InboundDteInvoice.findByPk(req.params.id);
+    if (!rec) return res.status(404).json({ error: 'Documento de buzón no encontrado.' });
+    if (rec.status === 'Contabilizada') return res.status(400).json({ error: 'Este documento ya fue contabilizado.' });
+
+    const { accountCode, accountName, costCenter, manualSello } = req.body || {};
+    const payload = {
+      ...(rec.rawPayload || {}),
+      dteType: rec.dteType,
+      codigoGeneracion: rec.codigoGeneracion,
+      numeroControl: rec.numeroControl,
+      selloRecepcion: manualSello || rec.selloRecepcion || `VALIDADO-AUD-${Date.now().toString().slice(-6)}`,
+      vendorNit: rec.vendorNit,
+      vendorNrc: rec.vendorNrc,
+      vendorName: rec.vendorName,
+      issueDate: rec.issueDate,
+      conditionOperacion: rec.conditionOperacion,
+      subtotal: rec.subtotal,
+      ivaAmount: rec.ivaAmount,
+      retentionIva: rec.retentionIva,
+      retentionRenta: rec.retentionRenta,
+      totalAmount: rec.totalAmount,
+      items: rec.items
+    };
+
+    const result = await processInboundDteDocument(payload, {
+      channel: rec.channel,
+      senderEmail: rec.senderEmail,
+      emailSubject: rec.emailSubject,
+      attachmentName: rec.attachmentName,
+      forceApprove: true,
+      existingInboundId: rec.id,
+      overrideAccountCode: accountCode || rec.targetAccountCode,
+      overrideAccountName: accountName || rec.targetAccountName,
+      overrideCostCenter: costCenter || rec.costCenter
+    });
+
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Endpoint 7: Rechazar Factura en Cuarentena
+app.post('/api/contabilidad/buzon-dte/:id/reject', async (req, res) => {
+  try {
+    const rec = await InboundDteInvoice.findByPk(req.params.id);
+    if (!rec) return res.status(404).json({ error: 'Documento no encontrado.' });
+    await rec.update({
+      status: 'Rechazada',
+      quarantineReason: req.body?.reason || 'Rechazada manualmente por Contraloría / Auditoría Fiscal.'
+    });
+    res.json({ success: true, inbound: rec, message: `Documento ${rec.numeroControl} marcado como Rechazado.` });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Endpoint 8: Crear / Eliminar Reglas del Motor de Clasificación Automática
+app.post('/api/contabilidad/buzon-dte/rules', async (req, res) => {
+  try {
+    const { name, matchType = 'keyword', matchPattern, category, accountCode, accountName, costCenter = 'CC-100 Administración General', priority = 30 } = req.body;
+    if (!name || !matchPattern || !accountCode || !accountName) {
+      return res.status(400).json({ error: 'Complete nombre, patrón de coincidencia, código y nombre de cuenta contable.' });
+    }
+    const count = await AccountingAutoRule.count();
+    const rule = await AccountingAutoRule.create({
+      ruleCode: `RUL-${String(count + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`,
+      name,
+      matchType,
+      matchPattern,
+      category: category || 'Gasto Operacional',
+      accountCode,
+      accountName,
+      costCenter,
+      priority: parseInt(priority, 10) || 30,
+      isActive: true
+    });
+    res.status(201).json({ success: true, rule });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.delete('/api/contabilidad/buzon-dte/rules/:id', async (req, res) => {
+  try {
+    const deleted = await AccountingAutoRule.destroy({ where: { id: req.params.id } });
+    if (!deleted) return res.status(404).json({ error: 'Regla no encontrada.' });
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // [12.C] PÓLIZA MANUAL DE AJUSTE / RECLASIFICACIÓN
 app.post('/api/contabilidad/manual-entry', async (req, res) => {
   try {
@@ -8824,6 +9845,8 @@ async function startServer() {
       if (!cols.includes('retentionType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionType VARCHAR(255) DEFAULT 'Ninguna'");
       if (!cols.includes('retentionAmount')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionAmount FLOAT DEFAULT 0");
       if (!cols.includes('creditDays')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN creditDays INTEGER DEFAULT 30");
+      if (!cols.includes('dteType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN dteType VARCHAR(255) DEFAULT 'DTE-03'");
+      if (!cols.includes('sourceChannel')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN sourceChannel VARCHAR(255) DEFAULT 'Compras / Manual'");
 
       const crmInCols = (await sequelize.query("PRAGMA table_info(CrmInboundEmails)"))[0].map(c => c.name);
       if (!crmInCols.includes('isDismissed')) await sequelize.query("ALTER TABLE CrmInboundEmails ADD COLUMN isDismissed TINYINT(1) DEFAULT 0");
@@ -8918,6 +9941,98 @@ async function startServer() {
       }
       // Garantizar subcuentas de Tesorería (Corriente, Ahorros, Plazo Fijo, Caja) siempre presentes
       await ensureTreasurySubaccounts();
+
+      // Garantizar subcuentas de clasificación automática de compras/gastos (Buzón DTE)
+      const autoDteAccounts = [
+        { code: '6102-02', name: 'Servicios Básicos (Energía, Agua, Internet, Telecom)', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Gastos recurrentes de energía, agua, telefonía e internet.' },
+        { code: '6102-03', name: 'Honorarios y Servicios Profesionales / Mantenimiento', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Servicios profesionales, asesorías y mantenimiento técnico (incl. DTE-14).' },
+        { code: '6102-04', name: 'Papelería, Útiles y Suministros de Oficina', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Compras de oficina y consumibles administrativos (incl. Consumidor Final).' },
+        { code: '6201', name: 'Gastos de Ventas y Distribución', level: 'Mayor', accountType: 'Gastos', nature: 'Deudora', parentCode: null, description: 'Gastos comerciales, mercadeo y fletes de entrega a clientes.' },
+        { code: '6201-01', name: 'Fletes de Distribución, Publicidad y Logística de Ventas', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6201', description: 'Fletes de salida, publicidad y comisiones comerciales.' }
+      ];
+      for (const acc of autoDteAccounts) {
+        await AccountCatalog.findOrCreate({ where: { code: acc.code }, defaults: { ...acc, status: 'Activa' } });
+      }
+
+      // Seed Reglas Automáticas de Clasificación Contable (Costo Inventariable vs. Gasto Operacional)
+      const rulesCount = await AccountingAutoRule.count();
+      if (rulesCount === 0) {
+        await AccountingAutoRule.bulkCreate([
+          {
+            ruleCode: 'RUL-001',
+            name: 'Compra de Materias Primas / Mercadería Inventariable',
+            matchType: 'keyword',
+            matchPattern: 'hilo|tela|algodón|tinte|fibra|materia prima|rollo|químico|pigmento|empaque|mercadería|hilatura',
+            category: 'Inventario / Costo Mercadería',
+            accountCode: '1106-01',
+            accountName: 'Almacén de Materias Primas',
+            costCenter: 'CC-400 Producción y Almacén',
+            priority: 10,
+            isActive: true
+          },
+          {
+            ruleCode: 'RUL-002',
+            name: 'Servicios Básicos y Telecomunicaciones (Energía / Agua / Internet)',
+            matchType: 'keyword',
+            matchPattern: 'energía|eléctrica|caess|delsur|agua|anda|internet|telecom|tigo|claro|alquiler|arrendamiento',
+            category: 'Servicios Básicos / Alquiler',
+            accountCode: '6102-02',
+            accountName: 'Servicios Básicos (Energía, Agua, Internet, Telecom)',
+            costCenter: 'CC-100 Administración General',
+            priority: 20,
+            isActive: true
+          },
+          {
+            ruleCode: 'RUL-003',
+            name: 'Fletes de Entrega, Transporte Comercial y Publicidad',
+            matchType: 'keyword',
+            matchPattern: 'flete|transporte|logístico|distribución|publicidad|marketing|pauta|comisión|envío',
+            category: 'Gasto de Ventas / Distribución',
+            accountCode: '6201-01',
+            accountName: 'Fletes de Distribución, Publicidad y Logística de Ventas',
+            costCenter: 'CC-200 Ventas y Mercadeo',
+            priority: 25,
+            isActive: true
+          },
+          {
+            ruleCode: 'RUL-004',
+            name: 'Honorarios, Consultorías y Mantenimiento Técnico (Incl. DTE-14)',
+            matchType: 'keyword',
+            matchPattern: 'honorarios|asesoría|consultoría|auditoría|abogado|mantenimiento|reparación|técnico',
+            category: 'Servicios Profesionales',
+            accountCode: '6102-03',
+            accountName: 'Honorarios y Servicios Profesionales / Mantenimiento',
+            costCenter: 'CC-100 Administración General',
+            priority: 30,
+            isActive: true
+          },
+          {
+            ruleCode: 'RUL-005',
+            name: 'Papelería, Útiles de Oficina y Gastos Menores (Consumidor Final)',
+            matchType: 'keyword',
+            matchPattern: 'papelería|papel|tóner|oficina|útiles|limpieza|cafetería|supermercado|combustible|gasolina',
+            category: 'Gasto Administrativo',
+            accountCode: '6102-04',
+            accountName: 'Papelería, Útiles y Suministros de Oficina',
+            costCenter: 'CC-100 Administración General',
+            priority: 35,
+            isActive: true
+          },
+          {
+            ruleCode: 'RUL-006',
+            name: 'Adquisición de Maquinaria, Equipos Industriales y Activos Fijos',
+            matchType: 'keyword',
+            matchPattern: 'maquinaria|cnc|servidor|montacargas|vehículo|equipo industrial|computadora|laptop',
+            category: 'Activo Fijo (Capitalizable)',
+            accountCode: '1201-01',
+            accountName: 'Maquinaria y Equipo Industrial',
+            costCenter: 'CC-400 Producción y Almacén',
+            priority: 15,
+            isActive: true
+          }
+        ]);
+        console.log('✅ Motor de Reglas de Contabilización Automática DTE inicializado (6 reglas).');
+      }
     } catch (e) {
       console.log('Error inicializando Catálogo de Cuentas:', e.message);
     }
@@ -9890,6 +11005,12 @@ async function startServer() {
         console.log(`📥 [CRM IMAP] Sincronización automática activa para ${imapCfg.user} (${imapCfg.host}) cada ${imapCfg.pollSeconds}s.`);
         setTimeout(() => { syncImapInbox().catch(() => {}); }, 8000);
         setInterval(() => { syncImapInbox().catch(() => {}); }, imapCfg.pollSeconds * 1000);
+      }
+      const dteCfg = getDteImapConfig();
+      if (dteCfg.configured) {
+        console.log(`📧 [BUZÓN DTE IMAP] Ingesta automática de facturas activa para ${dteCfg.user} (${dteCfg.host}) cada ${dteCfg.pollSeconds}s.`);
+        setTimeout(() => { syncDteImapInbox().catch(() => {}); }, 12000);
+        setInterval(() => { syncDteImapInbox().catch(() => {}); }, dteCfg.pollSeconds * 1000);
       }
     });
   } catch (error) {
