@@ -244,6 +244,8 @@ const AccountPayable = sequelize.define('AccountPayable', {
   vendorName: { type: DataTypes.STRING, allowNull: false },
   invoiceNumber: { type: DataTypes.STRING },
   uuid: { type: DataTypes.STRING },
+  dteType: { type: DataTypes.STRING, defaultValue: 'DTE-03' }, // 'DTE-03', 'DTE-01', 'DTE-14', 'DTE-05'
+  sourceChannel: { type: DataTypes.STRING, defaultValue: 'Compras / Manual' }, // 'Correo IMAP', 'Webhook Correo', 'Carga JSON DTE', 'Compras / Manual'
   issueDate: { type: DataTypes.STRING },
   dueDate: { type: DataTypes.STRING },
   subtotal: { type: DataTypes.FLOAT, defaultValue: 0 },
@@ -583,6 +585,59 @@ const AccountCatalog = sequelize.define('AccountCatalog', {
   status: { type: DataTypes.STRING, defaultValue: 'Activa' }
 });
 
+// [12.F] Buzón Fiscal Automático: Facturas DTE y Consumidor Final recibidas por Correo / Webhook / JSON
+const InboundDteInvoice = sequelize.define('InboundDteInvoice', {
+  inboundCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  rfcMessageId: { type: DataTypes.STRING, allowNull: true },
+  channel: { type: DataTypes.STRING, defaultValue: 'Correo IMAP' }, // 'Correo IMAP', 'Webhook Correo', 'Carga JSON DTE', 'Simulador Correo'
+  senderEmail: { type: DataTypes.STRING, defaultValue: 'facturacion@proveedor.com' },
+  emailSubject: { type: DataTypes.STRING, defaultValue: 'Envío de Documento Tributario Electrónico (DTE)' },
+  attachmentName: { type: DataTypes.STRING, defaultValue: 'DTE.json' },
+  dteType: { type: DataTypes.STRING, defaultValue: 'DTE-03' }, // 'DTE-03' (CCF), 'DTE-01' (Consumidor Final), 'DTE-14' (Sujeto Excluido), 'DTE-05' (Nota Crédito)
+  codigoGeneracion: { type: DataTypes.STRING, allowNull: false },
+  numeroControl: { type: DataTypes.STRING, allowNull: false },
+  selloRecepcion: { type: DataTypes.STRING, allowNull: true },
+  vendorNit: { type: DataTypes.STRING, allowNull: false },
+  vendorNrc: { type: DataTypes.STRING, allowNull: true },
+  vendorName: { type: DataTypes.STRING, allowNull: false },
+  issueDate: { type: DataTypes.STRING, allowNull: false },
+  dueDate: { type: DataTypes.STRING, allowNull: true },
+  conditionOperacion: { type: DataTypes.STRING, defaultValue: 'Crédito' }, // 'Contado', 'Crédito'
+  subtotal: { type: DataTypes.FLOAT, defaultValue: 0 },
+  ivaAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  retentionIva: { type: DataTypes.FLOAT, defaultValue: 0 },
+  retentionRenta: { type: DataTypes.FLOAT, defaultValue: 0 },
+  totalAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  grantsIvaCredit: { type: DataTypes.BOOLEAN, defaultValue: true },
+  classificationCategory: { type: DataTypes.STRING, defaultValue: 'Gasto Administrativo' },
+  targetAccountCode: { type: DataTypes.STRING, defaultValue: '6102-01' },
+  targetAccountName: { type: DataTypes.STRING, defaultValue: 'Gastos Administrativos / Financieros Generales' },
+  costCenter: { type: DataTypes.STRING, defaultValue: 'CC-100 Administración General' },
+  matchedRuleName: { type: DataTypes.STRING, allowNull: true },
+  status: { type: DataTypes.STRING, defaultValue: 'Contabilizada' }, // 'Contabilizada', 'Cuarentena', 'Duplicada', 'Rechazada'
+  quarantineReason: { type: DataTypes.STRING, allowNull: true },
+  billCode: { type: DataTypes.STRING, allowNull: true },
+  journalEntryCode: { type: DataTypes.STRING, allowNull: true },
+  autoReplySent: { type: DataTypes.BOOLEAN, defaultValue: false },
+  receivedAt: { type: DataTypes.STRING },
+  items: { type: DataTypes.JSON, defaultValue: [] },
+  rawPayload: { type: DataTypes.JSON, defaultValue: {} }
+});
+
+// [12.G] Motor de Reglas de Contabilización Automática (Separación Costo vs. Gasto + Centro de Costos)
+const AccountingAutoRule = sequelize.define('AccountingAutoRule', {
+  ruleCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  name: { type: DataTypes.STRING, allowNull: false },
+  matchType: { type: DataTypes.STRING, defaultValue: 'keyword' }, // 'vendor_nit', 'keyword', 'dte_type'
+  matchPattern: { type: DataTypes.STRING, allowNull: false }, // texto separado por | o NIT exacto
+  category: { type: DataTypes.STRING, allowNull: false }, // 'Inventario / Costo Mercadería', 'Gasto Administrativo', 'Gasto de Ventas', 'Servicios Básicos', 'Servicios Profesionales', 'Activo Fijo'
+  accountCode: { type: DataTypes.STRING, allowNull: false },
+  accountName: { type: DataTypes.STRING, allowNull: false },
+  costCenter: { type: DataTypes.STRING, defaultValue: 'CC-100 Administración General' },
+  priority: { type: DataTypes.INTEGER, defaultValue: 50 },
+  isActive: { type: DataTypes.BOOLEAN, defaultValue: true }
+});
+
 // =========================================================================
 // --- MODELOS DEL CIRCUITO DE TALENTO HUMANO Y NÓMINA ([13] RRHH & [14] NÓMINA) ---
 // =========================================================================
@@ -687,12 +742,16 @@ const ProcessTask = sequelize.define('ProcessTask', {
 // [16] NyTEX ProcessMining: Registro de Eventos (Event Logs) para Minería y Cuellos de Botella
 const ProcessEventLog = sequelize.define('ProcessEventLog', {
   caseId: { type: DataTypes.STRING, allowNull: false }, // Identificador único de instancia (ej: PED-2026-001)
-  processName: { type: DataTypes.STRING, allowNull: false }, // 'Order-to-Cash (O2C)', 'Procure-to-Pay (P2P)'
+  processName: { type: DataTypes.STRING, allowNull: false }, // 'End-to-End', 'Order-to-Cash (O2C)', 'Procure-to-Pay (P2P)', etc.
   activity: { type: DataTypes.STRING, allowNull: false }, // '1. Cotización Registrada', '2. Pedido Aprobado', etc.
   stageOrder: { type: DataTypes.INTEGER, defaultValue: 1 },
   timestamp: { type: DataTypes.STRING, allowNull: false },
   durationMinutes: { type: DataTypes.INTEGER, defaultValue: 30 },
-  resource: { type: DataTypes.STRING, defaultValue: 'Operador del Sistema' },
+  location: { type: DataTypes.STRING, defaultValue: 'Oficinas Centrales' },
+  role: { type: DataTypes.STRING, defaultValue: 'Coordinador Logístico' },
+  resource: { type: DataTypes.STRING, defaultValue: 'Roberto Flores' },
+  amount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  lostReason: { type: DataTypes.STRING, defaultValue: '' },
   status: { type: DataTypes.STRING, defaultValue: 'Completado' }, // 'Completado', 'Retrasado', 'Re-trabajado'
   isBottleneck: { type: DataTypes.BOOLEAN, defaultValue: false }
 });
@@ -5129,11 +5188,22 @@ app.get('/api/contabilidad/declaraciones', async (req, res) => {
     const ventasGravadasCCF = orders.filter(o => o.status !== 'Cancelada').reduce((s, o) => s + (o.subtotal || 0), 0);
     const debitoFiscal13 = Math.round(ventasGravadasCCF * 0.13 * 100) / 100;
     
-    const comprasGravadas = payables.reduce((s, p) => s + (p.subtotal || 0), 0);
-    const creditoFiscal13 = Math.round(comprasGravadas * 0.13 * 100) / 100;
+    // Solo DTE-03 (Crédito Fiscal) otorga Crédito Fiscal IVA; DTE-01 (Consumidor Final) y DTE-14 (Sujeto Excluido) NO acreditan IVA
+    const payablesCCF = payables.filter(p => !p.dteType || p.dteType === 'DTE-03');
+    const payablesNC = payables.filter(p => p.dteType === 'DTE-05');
+    const comprasGravadas = Math.round((
+      payablesCCF.reduce((s, p) => s + (p.subtotal || 0), 0) -
+      payablesNC.reduce((s, p) => s + (p.subtotal || 0), 0)
+    ) * 100) / 100;
+    const creditoFiscal13 = Math.round((
+      payablesCCF.reduce((s, p) => s + (p.tax || Math.round((p.subtotal || 0) * 0.13 * 100) / 100), 0) -
+      payablesNC.reduce((s, p) => s + (p.tax || Math.round((p.subtotal || 0) * 0.13 * 100) / 100), 0)
+    ) * 100) / 100;
     
     // Retención de IVA 1% a proveedores (DTE-07)
-    const retencionIva1Pct = Math.round(payables.reduce((s, p) => s + (p.retentionAmount || 0), 0) * 100) / 100;
+    const retencionIva1Pct = Math.round(
+      payables.filter(p => p.retentionType !== 'Renta 10%').reduce((s, p) => s + (p.retentionAmount || 0), 0) * 100
+    ) / 100;
     
     const saldoNetoIva = debitoFiscal13 - creditoFiscal13;
     const impuestoIvaPagar = saldoNetoIva > 0 ? saldoNetoIva : 0;
@@ -5284,22 +5354,31 @@ app.get('/api/contabilidad/libros-iva', async (req, res) => {
     const payables = await AccountPayable.findAll();
     const orders = await SaleOrder.findAll();
 
-    // 1. Libro de Compras
-    const libroCompras = payables.map((p, idx) => ({
-      numero: idx + 1,
-      fecha: p.issueDate || '2026-10-15',
-      dteTipo: 'DTE-03',
-      dteNumero: p.invoiceNumber || `CCF-${p.billCode}`,
-      uuid: p.uuid || '4A8F-99B1-20E4-883A',
-      nrcProveedor: '284910-3',
-      nitProveedor: '0614-150280-102-1',
-      proveedor: p.vendorName,
-      comprasExentas: 0,
-      comprasGravadas: p.subtotal || 0,
-      creditoFiscal: p.tax || Math.round((p.subtotal || 0) * 0.13 * 100) / 100,
-      ivaRetenido1Pct: p.retentionAmount || 0,
-      totalCompra: p.totalAmount || 0
-    }));
+    // 1. Libro de Compras (DTE-03 Crédito Fiscal, DTE-05 NC y DTE-14 Sujeto Excluido; DTE-01 Consumidor Final sin Crédito Fiscal)
+    const libroCompras = payables.map((p, idx) => {
+      const dteTipo = p.dteType || 'DTE-03';
+      const grantsIva = dteTipo === 'DTE-03' || dteTipo === 'DTE-05';
+      const sign = dteTipo === 'DTE-05' ? -1 : 1;
+      const creditoFiscalVal = grantsIva
+        ? Math.round((p.tax || Math.round((p.subtotal || 0) * 0.13 * 100) / 100) * sign * 100) / 100
+        : 0;
+      return {
+        numero: idx + 1,
+        fecha: p.issueDate || '2026-10-15',
+        dteTipo,
+        sourceChannel: p.sourceChannel || 'Compras / Manual',
+        dteNumero: p.invoiceNumber || `CCF-${p.billCode}`,
+        uuid: p.uuid || '4A8F-99B1-20E4-883A',
+        nrcProveedor: dteTipo === 'DTE-14' ? 'Sujeto Excluido' : '284910-3',
+        nitProveedor: p.vendorCode && p.vendorCode.includes('-') ? p.vendorCode : '0614-150280-102-1',
+        proveedor: p.vendorName,
+        comprasExentas: dteTipo === 'DTE-01' || dteTipo === 'DTE-14' ? (p.totalAmount || 0) : 0,
+        comprasGravadas: grantsIva ? Math.round((p.subtotal || 0) * sign * 100) / 100 : 0,
+        creditoFiscal: creditoFiscalVal,
+        ivaRetenido1Pct: p.retentionType === 'Renta 10%' ? 0 : (p.retentionAmount || 0),
+        totalCompra: Math.round((p.totalAmount || 0) * sign * 100) / 100
+      };
+    });
 
     // 2. Libro de Ventas a Contribuyentes (CCF B2B)
     const libroVentasCCF = orders.map((o, idx) => ({
@@ -6691,44 +6770,137 @@ app.get('/api/process/mining/summary', async (req, res) => {
   }
 });
 
-// SIMULAR NUEVA INSTANCIA DESCUBIERTA EN PROCESS MINING
+// SIMULAR NUEVA INSTANCIA DESCUBIERTA EN PROCESS MINING (SOPORTA LOS 7 CICLOS DE NEGOCIO)
 app.post('/api/process/mining/simulate-case', async (req, res) => {
   try {
-    const count = await ProcessEventLog.count();
+    const cycle = String(req.body?.cycle || 'o2c').toLowerCase();
     const caseNum = String(Math.floor(Math.random() * 800) + 100);
-    const caseId = `PED-2026-${caseNum}`;
     const now = new Date();
+    const amount = Math.round((Math.random() * 45000 + 12000) / 100) * 100;
 
-    const stageDurations = [15, 45, 180, 240, 30, 20]; // En minutos, con etapa 4 (Embarque) como cuello de botella
-    const activities = [
-      '1. Cotización Registrada en CRM/Ventas',
-      '2. Pedido Aprobado por Crédito',
-      '3. Surtido y Picking en WMS',
-      '4. Despacho y Transporte en Logística',
-      '5. Factura Emitida en CxC',
-      '6. Cobro Liquidado en Tesorería'
-    ];
+    const cycleTemplates = {
+      e2e: {
+        prefix: 'E2E',
+        processName: 'Ciclo Completo (End-to-End)',
+        steps: [
+          { activity: '1. Captación y Cotización CRM', duration: 25, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Ana Gómez' },
+          { activity: '2. Cierre Comercial y Pedido', duration: 40, location: 'Oficinas Centrales', role: 'Ejecutivo de Ventas', resource: 'Carlos Mendoza' },
+          { activity: '3. Abastecimiento y Orden de Compra', duration: 55, location: 'Oficinas Centrales', role: 'Comprador', resource: 'Laura Vega' },
+          { activity: '4. Recepción y Surtido en Bodega', duration: 90, location: 'Bodega Central', role: 'Bodeguero', resource: 'Carlos Ramírez' },
+          { activity: '5. Despacho y Entrega Logística', duration: 240, location: 'Bodega Central', role: 'Coordinador Logístico', resource: 'Roberto Flores', isBottleneck: true, lostReason: 'Cuello de botella en despacho logístico' },
+          { activity: '6. Facturación DTE y Caja', duration: 20, location: 'Oficinas Centrales', role: 'Facturación', resource: 'Patricia López' },
+          { activity: '7. Cobro y Liquidación en Tesorería', duration: 30, location: 'Oficinas Centrales', role: 'Tesorería', resource: 'Mariana Garza' },
+          { activity: '8. Conciliación y Póliza Contable', duration: 35, location: 'Oficinas Centrales', role: 'Contador', resource: 'Ricardo Paredes' }
+        ]
+      },
+      crm: {
+        prefix: 'OPP',
+        processName: 'Proceso Comercial CRM (Synex Cloud)',
+        steps: [
+          { activity: 'Crear Lead', duration: 15, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Luis Pérez' },
+          { activity: 'Contactar Cliente', duration: 30, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Luis Pérez' },
+          { activity: 'Calificar Lead', duration: 45, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Luis Pérez' },
+          { activity: 'Enviar Cotización', duration: 40, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Luis Pérez' },
+          { activity: 'Validar Disponibilidad Stock', duration: 35, location: 'Bodega Central', role: 'Bodeguero', resource: 'Jorge Morales' },
+          { activity: 'Agendar Demo', duration: 25, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Luis Pérez' },
+          { activity: 'Realizar Demo', duration: 60, location: 'Oficinas Centrales', role: 'Ejecutivo de Ventas', resource: 'Elena Silva' },
+          { activity: 'Enviar Propuesta', duration: 30, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Luis Pérez' },
+          { activity: 'Negociación', duration: 180, location: 'Oficinas Centrales', role: 'Ejecutivo de Ventas', resource: 'Elena Silva', isBottleneck: true, lostReason: 'Negociación extendida por condiciones de volumen' },
+          { activity: 'Cerrar Ganado', duration: 20, location: 'Oficinas Centrales', role: 'Ejecutivo de Ventas', resource: 'Elena Silva' }
+        ]
+      },
+      o2c: {
+        prefix: 'PED',
+        processName: 'Order-to-Cash (O2C)',
+        steps: [
+          { activity: '1. Pedido Registrado en Ventas', duration: 15, location: 'Sucursales', role: 'Asesor Comercial', resource: 'Ana Gómez' },
+          { activity: '2. Pedido Aprobado por Crédito', duration: 45, location: 'Oficinas Centrales', role: 'Contralor', resource: 'Eduardo Vargas' },
+          { activity: '3. Surtido y Picking en WMS', duration: 120, location: 'Bodega Central', role: 'Bodeguero', resource: 'Carlos Ramírez' },
+          { activity: '4. Despacho y Transporte en Logística', duration: 240, location: 'Bodega Central', role: 'Coordinador Logístico', resource: 'Roberto Flores', isBottleneck: true, lostReason: 'Cuello de botella en despacho logístico' },
+          { activity: '5. Factura DTE Emitida en CxC', duration: 25, location: 'Oficinas Centrales', role: 'Facturación', resource: 'Patricia López' },
+          { activity: '6. Cobro Liquidado en Caja/Tesorería', duration: 20, location: 'Oficinas Centrales', role: 'Tesorería', resource: 'Mariana Garza' }
+        ]
+      },
+      p2p: {
+        prefix: 'OC',
+        processName: 'Procure-to-Pay (P2P)',
+        steps: [
+          { activity: '1. Requisición de Compra', duration: 20, location: 'Bodega Central', role: 'Bodeguero', resource: 'Carlos Ramírez' },
+          { activity: '2. Cotización y Orden de Compra', duration: 60, location: 'Oficinas Centrales', role: 'Comprador', resource: 'Diego Herrera' },
+          { activity: '3. Aprobación Presupuestal', duration: 45, location: 'Oficinas Centrales', role: 'Contralor', resource: 'Mónica Delgado' },
+          { activity: '4. Recepción de Mercancía en Bodega', duration: 210, location: 'Bodega Central', role: 'Bodeguero', resource: 'Jorge Morales', isBottleneck: true, lostReason: 'Demora crítica en entrega de proveedor' },
+          { activity: '5. Validación 3-Way Match (CxP)', duration: 35, location: 'Oficinas Centrales', role: 'Contador', resource: 'Gabriela Solís' },
+          { activity: '6. Pago a Proveedor en Tesorería', duration: 25, location: 'Oficinas Centrales', role: 'Tesorería', resource: 'Esteban Cordero' }
+        ]
+      },
+      wms: {
+        prefix: 'WMS',
+        processName: 'Inventario / Bodega y Mermas',
+        steps: [
+          { activity: '1. Ingreso y Etiquetado WMS', duration: 25, location: 'Bodega Central', role: 'Bodeguero', resource: 'Carlos Ramírez' },
+          { activity: '2. Control de Calidad y Put-Away', duration: 40, location: 'Bodega Central', role: 'Bodeguero', resource: 'Jorge Morales' },
+          { activity: '3. Conteo Cíclico de Stock', duration: 50, location: 'Bodega Central', role: 'Bodeguero', resource: 'Carlos Ramírez' },
+          { activity: '4. Registro de Merma / Daño', duration: 90, location: 'Sucursales', role: 'Bodeguero', resource: 'Héctor Pineda', isBottleneck: true, lostReason: 'Merma crítica por producto dañado en tránsito' },
+          { activity: '5. Aprobación Baja y Ajuste Contable', duration: 60, location: 'Oficinas Centrales', role: 'Contralor', resource: 'Eduardo Vargas' },
+          { activity: '6. Valuación de Inventario Actualizada', duration: 30, location: 'Oficinas Centrales', role: 'Contador', resource: 'Ricardo Paredes' }
+        ]
+      },
+      r2r: {
+        prefix: 'CIE',
+        processName: 'Record-to-Report (R2R)',
+        steps: [
+          { activity: '1. Corte de Cajas y Arqueos', duration: 30, location: 'Sucursales', role: 'Cajero', resource: 'Valeria Ruiz' },
+          { activity: '2. Cierre de Valuación de Inventarios', duration: 45, location: 'Bodega Central', role: 'Bodeguero', resource: 'Carlos Ramírez' },
+          { activity: '3. Registro de Pólizas y Depreciaciones', duration: 60, location: 'Oficinas Centrales', role: 'Contador', resource: 'Ricardo Paredes' },
+          { activity: '4. Conciliación Bancaria', duration: 190, location: 'Oficinas Centrales', role: 'Tesorería', resource: 'Mariana Garza', isBottleneck: true, lostReason: 'Partida en tránsito sin identificar en banco' },
+          { activity: '5. Revisión Fiscal (IVA / ISR)', duration: 50, location: 'Oficinas Centrales', role: 'Contador', resource: 'Gabriela Solís' },
+          { activity: '6. Revisión y Ajuste de Contraloría', duration: 40, location: 'Oficinas Centrales', role: 'Contralor', resource: 'Eduardo Vargas' },
+          { activity: '7. Emisión de Estados Financieros', duration: 30, location: 'Oficinas Centrales', role: 'Contador', resource: 'Ricardo Paredes' }
+        ]
+      },
+      h2r: {
+        prefix: 'NOM',
+        processName: 'Nómina y RRHH (Hire-to-Retire)',
+        steps: [
+          { activity: '1. Registro de Asistencia e Incidencias (Bodega)', duration: 30, location: 'Bodega Central', role: 'Analista RRHH', resource: 'Raúl Fuentes' },
+          { activity: '2. Reporte de Comisiones y Turnos (Sucursal)', duration: 40, location: 'Sucursales', role: 'Ejecutivo de Ventas', resource: 'Alejandro Castillo' },
+          { activity: '3. Cálculo de Prenómina y Cargas Sociales', duration: 60, location: 'Oficinas Centrales', role: 'Analista RRHH', resource: 'Claudia Serrano' },
+          { activity: '4. Auditoría Contable y Fiscal de Nómina', duration: 45, location: 'Oficinas Centrales', role: 'Contador', resource: 'Gabriela Solís' },
+          { activity: '5. Aprobación de Nómina (Contraloría)', duration: 30, location: 'Oficinas Centrales', role: 'Contralor', resource: 'Mónica Delgado' },
+          { activity: '6. Dispersión Bancaria de Nómina', duration: 180, location: 'Oficinas Centrales', role: 'Tesorería', resource: 'Esteban Cordero', isBottleneck: true, lostReason: 'Demora en autorización de lote bancario' },
+          { activity: '7. Timbrado y Entrega de Boletas', duration: 20, location: 'Oficinas Centrales', role: 'Analista RRHH', resource: 'Lucía Benítez' }
+        ]
+      }
+    };
+
+    const tpl = cycleTemplates[cycle] || cycleTemplates.o2c;
+    const caseId = `${tpl.prefix}-2026-${caseNum}`;
 
     const newLogs = [];
-    for (let i = 0; i < activities.length; i++) {
-      const isBottleneck = i === 3; // Despacho logístico demorado
+    for (let i = 0; i < tpl.steps.length; i++) {
+      const step = tpl.steps[i];
       const log = await ProcessEventLog.create({
         caseId,
-        processName: 'Order-to-Cash (O2C)',
-        activity: activities[i],
+        processName: tpl.processName,
+        activity: step.activity,
         stageOrder: i + 1,
-        timestamp: new Date(now.getTime() - (activities.length - i) * 3600000).toISOString(),
-        durationMinutes: stageDurations[i],
-        resource: i === 2 ? 'Carlos Almacenista' : i === 3 ? 'Transportes Express' : 'Sistema Automático',
-        status: isBottleneck ? 'Retrasado' : 'Completado',
-        isBottleneck
+        timestamp: new Date(now.getTime() - (tpl.steps.length - i) * 3600000).toISOString(),
+        durationMinutes: step.duration,
+        location: step.location,
+        role: step.role,
+        resource: step.resource,
+        amount,
+        lostReason: step.lostReason || '',
+        status: step.isBottleneck ? 'Retrasado' : 'Completado',
+        isBottleneck: !!step.isBottleneck
       });
       newLogs.push(log);
     }
 
+    const bottleneckStep = tpl.steps.find(s => s.isBottleneck);
     res.json({
       success: true,
-      message: `Nuevo caso ${caseId} procesado en Process Mining. Se detectó cuello de botella en ${activities[3]}.`,
+      message: `Nuevo caso ${caseId} (${tpl.processName}) procesado en Process Mining.${bottleneckStep ? ` Se detectó cuello de botella en "${bottleneckStep.activity}".` : ''}`,
       caseId,
       events: newLogs
     });
@@ -8676,6 +8848,12 @@ async function startServer() {
       const cashDeskCols = (await sequelize.query("PRAGMA table_info(CashDesks)"))[0].map(c => c.name);
       if (!cashDeskCols.includes('accountingCode')) await sequelize.query("ALTER TABLE CashDesks ADD COLUMN accountingCode VARCHAR(255)");
       if (!cashDeskCols.includes('sourceBankCode')) await sequelize.query("ALTER TABLE CashDesks ADD COLUMN sourceBankCode VARCHAR(255) DEFAULT 'BCO-BBVA-01'");
+
+      const pmLogCols = (await sequelize.query("PRAGMA table_info(ProcessEventLogs)"))[0].map(c => c.name);
+      if (!pmLogCols.includes('location')) await sequelize.query("ALTER TABLE ProcessEventLogs ADD COLUMN location VARCHAR(255) DEFAULT 'Oficinas Centrales'");
+      if (!pmLogCols.includes('role')) await sequelize.query("ALTER TABLE ProcessEventLogs ADD COLUMN role VARCHAR(255) DEFAULT 'Coordinador Logístico'");
+      if (!pmLogCols.includes('amount')) await sequelize.query("ALTER TABLE ProcessEventLogs ADD COLUMN amount FLOAT DEFAULT 0");
+      if (!pmLogCols.includes('lostReason')) await sequelize.query("ALTER TABLE ProcessEventLogs ADD COLUMN lostReason VARCHAR(255) DEFAULT ''");
     } catch (e) {
       console.log('Error en migración inicial de columnas SQLite:', e.message);
     }

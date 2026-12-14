@@ -2,36 +2,90 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom';
 import cytoscape from 'cytoscape';
 import {
-  FALLBACK_CRM_CSV,
-  FALLBACK_ERP_CSV,
+  BUSINESS_CYCLES,
+  CYCLE_MAP,
+  CANONICAL_LOCATIONS,
+  computeDateBounds,
   parseCSV,
+  parseEventDate,
   runHeuristicMiner
 } from '../services/heuristicMiner';
+
+const DEFAULT_CYCLE_ID = 'e2e';
+const DEFAULT_CYCLE = CYCLE_MAP[DEFAULT_CYCLE_ID];
+const DEFAULT_BOUNDS = computeDateBounds(DEFAULT_CYCLE.csv, parseCSV, 'timestamp');
+
+// Generic conformance rules when user uploads a custom CSV
+const CUSTOM_DEVIATIONS = [
+  {
+    key: 'hasReason',
+    icon: '⚠️',
+    color: 'amber',
+    label: 'Casos con Observación / Desvío',
+    desc: 'Eventos que registran una causa de pérdida o incidencia.',
+    match: (events) => events.some(e => (e.lostReason || '').trim().length > 0)
+  },
+  {
+    key: 'repeatedActivity',
+    icon: '🔄',
+    color: 'purple',
+    label: 'Re-trabajo (Actividad Repetida)',
+    desc: 'Misma actividad ejecutada más de una vez en el mismo caso.',
+    match: (events) => {
+      const seen = new Set();
+      for (const e of events) {
+        if (seen.has(e.activity)) return true;
+        seen.add(e.activity);
+      }
+      return false;
+    }
+  }
+];
+
+function escapeCsvVal(val) {
+  return `"${String(val ?? '').replace(/"/g, '""')}"`;
+}
 
 export default function ProcessMiningView() {
   const navigate = useNavigate();
 
-  // Selected dataset type: 'crm' | 'erp' | 'custom'
-  const [datasetType, setDatasetType] = useState('crm');
-  const [csvContent, setCsvContent] = useState(FALLBACK_CRM_CSV);
+  // Per-cycle CSV store (allows live simulated cases to persist per cycle)
+  const [cycleCsvMap, setCycleCsvMap] = useState(() => {
+    const initial = {};
+    BUSINESS_CYCLES.forEach(c => { initial[c.id] = c.csv; });
+    return initial;
+  });
+
+  // Active cycle: 'e2e' | 'crm' | 'o2c' | 'p2p' | 'wms' | 'r2r' | 'h2r' | 'custom'
+  const [datasetType, setDatasetType] = useState(DEFAULT_CYCLE_ID);
+  const [csvContent, setCsvContent] = useState(DEFAULT_CYCLE.csv);
   const [customFileName, setCustomFileName] = useState('');
 
-  // Column mapping & filters
+  // Column mapping (collapsible, mainly for custom CSVs)
+  const [showColumnMapping, setShowColumnMapping] = useState(false);
   const [colCase, setColCase] = useState('case_id');
   const [colActivity, setColActivity] = useState('activity');
   const [colTimestamp, setColTimestamp] = useState('timestamp');
+  const [colLocation, setColLocation] = useState('location');
+  const [colRole, setColRole] = useState('role');
   const [colResource, setColResource] = useState('resource');
 
-  const [selectedResource, setSelectedResource] = useState('ALL');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  // 3 Chained Filters: Ubicación/Sede -> Tipo de Rol (Puesto) -> Usuario/Empleado
+  const [selectedLocation, setSelectedLocation] = useState('ALL');
+  const [selectedRole, setSelectedRole] = useState('ALL');
+  const [selectedUser, setSelectedUser] = useState('ALL');
+
+  // Date & Miner Threshold Filters (initialized synchronously with default cycle!)
+  const [startDate, setStartDate] = useState(DEFAULT_BOUNDS.startDate);
+  const [endDate, setEndDate] = useState(DEFAULT_BOUNDS.endDate);
   const [depThreshold, setDepThreshold] = useState(0.50);
   const [loopThreshold, setLoopThreshold] = useState(0.50);
 
-  // Mining state
+  // Mining & UI state
   const [loading, setLoading] = useState(false);
   const [simulating, setSimulating] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [emptyFilterNotice, setEmptyFilterNotice] = useState(false);
 
   // Mined data state
   const [minedResult, setMinedResult] = useState(null);
@@ -40,106 +94,150 @@ export default function ProcessMiningView() {
   const [activeMatchingCaseIds, setActiveMatchingCaseIds] = useState(new Set());
   const [activeDeviationFilter, setActiveDeviationFilter] = useState(null);
 
-  // Cytoscape references
+  // Cytoscape & file input refs
   const cyContainerRef = useRef(null);
   const cyRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  // 1. Initial Dataset Setup
-  const handleSelectDataset = (type) => {
-    setDatasetType(type);
+  const activeCycleMeta = CYCLE_MAP[datasetType] || null;
+
+  // 1. Parse raw rows of current CSV once (memoized)
+  const rawRows = useMemo(() => {
+    return parseCSV(csvContent);
+  }, [csvContent]);
+
+  // 2. Chained Filter Options:
+  //    Level 1: Ubicación / Sede (Todas + Oficinas Centrales, Bodega Central, Sucursales + any custom)
+  const availableLocations = useMemo(() => {
+    const locSet = new Set(CANONICAL_LOCATIONS);
+    rawRows.forEach(r => {
+      const loc = (r[colLocation] || '').trim();
+      if (loc) locSet.add(loc);
+    });
+    const canonicalOrdered = CANONICAL_LOCATIONS.filter(l => locSet.has(l));
+    const extras = Array.from(locSet).filter(l => !CANONICAL_LOCATIONS.includes(l)).sort();
+    return [...canonicalOrdered, ...extras];
+  }, [rawRows, colLocation]);
+
+  //    Level 2: Tipo de Rol (Puesto) — automatically filtered by selectedLocation
+  const availableRoles = useMemo(() => {
+    const roleSet = new Set();
+    rawRows.forEach(r => {
+      const loc = (r[colLocation] || '').trim();
+      const role = (r[colRole] || '').trim();
+      if (!role) return;
+      if (selectedLocation !== 'ALL' && loc !== selectedLocation) return;
+      roleSet.add(role);
+    });
+    return Array.from(roleSet).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [rawRows, colLocation, colRole, selectedLocation]);
+
+  //    Level 3: Usuario / Empleado — automatically filtered by selectedLocation AND selectedRole
+  const availableUsers = useMemo(() => {
+    const userSet = new Set();
+    rawRows.forEach(r => {
+      const loc = (r[colLocation] || '').trim();
+      const role = (r[colRole] || '').trim();
+      const usr = (r[colResource] || '').trim();
+      if (!usr) return;
+      if (selectedLocation !== 'ALL' && loc !== selectedLocation) return;
+      if (selectedRole !== 'ALL' && role !== selectedRole) return;
+      userSet.add(usr);
+    });
+    return Array.from(userSet).sort((a, b) => a.localeCompare(b, 'es'));
+  }, [rawRows, colLocation, colRole, colResource, selectedLocation, selectedRole]);
+
+  // Handlers for chained filters (reset child filters cleanly if no longer valid)
+  const handleLocationChange = (newLocation) => {
+    setSelectedLocation(newLocation);
+    // Check if current selectedRole still exists in newLocation
+    if (selectedRole !== 'ALL') {
+      const stillValidRole = rawRows.some(r => {
+        const loc = (r[colLocation] || '').trim();
+        const role = (r[colRole] || '').trim();
+        return (newLocation === 'ALL' || loc === newLocation) && role === selectedRole;
+      });
+      if (!stillValidRole) {
+        setSelectedRole('ALL');
+        setSelectedUser('ALL');
+        return;
+      }
+    }
+    if (selectedUser !== 'ALL') {
+      const stillValidUser = rawRows.some(r => {
+        const loc = (r[colLocation] || '').trim();
+        const role = (r[colRole] || '').trim();
+        const usr = (r[colResource] || '').trim();
+        return (
+          (newLocation === 'ALL' || loc === newLocation) &&
+          (selectedRole === 'ALL' || role === selectedRole) &&
+          usr === selectedUser
+        );
+      });
+      if (!stillValidUser) setSelectedUser('ALL');
+    }
+  };
+
+  const handleRoleChange = (newRole) => {
+    setSelectedRole(newRole);
+    if (selectedUser !== 'ALL') {
+      const stillValidUser = rawRows.some(r => {
+        const loc = (r[colLocation] || '').trim();
+        const role = (r[colRole] || '').trim();
+        const usr = (r[colResource] || '').trim();
+        return (
+          (selectedLocation === 'ALL' || loc === selectedLocation) &&
+          (newRole === 'ALL' || role === newRole) &&
+          usr === selectedUser
+        );
+      });
+      if (!stillValidUser) setSelectedUser('ALL');
+    }
+  };
+
+  const handleResetFilters = () => {
+    const bounds = computeDateBounds(csvContent, parseCSV, colTimestamp);
+    setSelectedLocation('ALL');
+    setSelectedRole('ALL');
+    setSelectedUser('ALL');
+    setStartDate(bounds.startDate);
+    setEndDate(bounds.endDate);
     setActiveDeviationFilter(null);
-    if (type === 'crm') {
-      setCsvContent(FALLBACK_CRM_CSV);
-      setColCase('case_id');
-      setColActivity('activity');
-      setColTimestamp('timestamp');
-      setColResource('resource');
-      setSelectedResource('ALL');
-    } else if (type === 'erp') {
-      setCsvContent(FALLBACK_ERP_CSV);
-      setColCase('case_id');
-      setColActivity('activity');
-      setColTimestamp('timestamp');
-      setColResource('resource');
-      setSelectedResource('ALL');
-    }
+    setFeedback(null);
   };
 
-  // 2. Fetch live ERP event logs from backend to enrich ERP dataset
-  const fetchLiveErpData = async () => {
-    try {
-      const res = await fetch('/api/process/mining/summary');
-      if (res.ok) {
-        const json = await res.json();
-        if (json.recentCases && json.recentCases.length > 0) {
-          // Convert recent backend cases to CSV
-          let erpCsv = 'case_id,activity,timestamp,resource,amount,lost_reason\n';
-          json.recentCases.forEach(c => {
-            (c.events || []).forEach(e => {
-              erpCsv += `"${c.caseId}","${e.activity}","${e.timestamp}","${e.resource || 'Operador'}","${e.amount || 15000}","${e.isBottleneck ? 'Cuello de botella en Logística' : ''}"\n`;
-            });
-          });
-          if (datasetType === 'erp') {
-            setCsvContent(erpCsv);
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('Usando dataset ERP estático integrado:', err.message);
-    }
+  // 3. Synchronous Dataset Switch (prevents stale date bounds / "CSV vacío o sin datos válidos")
+  const handleSelectDataset = (cycleId) => {
+    const targetCsv = cycleCsvMap[cycleId] || CYCLE_MAP[cycleId]?.csv || '';
+    const bounds = computeDateBounds(targetCsv, parseCSV, 'timestamp');
+
+    setDatasetType(cycleId);
+    setCsvContent(targetCsv);
+    setColCase('case_id');
+    setColActivity('activity');
+    setColTimestamp('timestamp');
+    setColLocation('location');
+    setColRole('role');
+    setColResource('resource');
+    setSelectedLocation('ALL');
+    setSelectedRole('ALL');
+    setSelectedUser('ALL');
+    setStartDate(bounds.startDate);
+    setEndDate(bounds.endDate);
+    setActiveDeviationFilter(null);
+    setFeedback(null);
+    setShowColumnMapping(false);
   };
 
-  useEffect(() => {
-    fetchLiveErpData();
-  }, []);
-
-  // 3. Extract unique resources for the filter dropdown
-  const availableResources = useMemo(() => {
-    if (!csvContent) return [];
-    const rows = parseCSV(csvContent);
-    const resSet = new Set();
-    rows.forEach(r => {
-      if (r[colResource]) resSet.add(r[colResource].trim());
-    });
-    return Array.from(resSet).sort();
-  }, [csvContent, colResource]);
-
-  // 4. Auto-detect date bounds from CSV
-  useEffect(() => {
-    if (!csvContent) return;
-    const rows = parseCSV(csvContent);
-    let minD = null;
-    let maxD = null;
-    rows.forEach(r => {
-      if (r[colTimestamp]) {
-        const d = new Date(r[colTimestamp]);
-        if (!isNaN(d.getTime())) {
-          if (!minD || d < minD) minD = d;
-          if (!maxD || d > maxD) maxD = d;
-        }
-      }
-    });
-    if (minD && maxD) {
-      const formatYMD = (date) => {
-        const y = date.getFullYear();
-        const m = String(date.getMonth() + 1).padStart(2, '0');
-        const d = String(date.getDate()).padStart(2, '0');
-        return `${y}-${m}-${d}`;
-      };
-      setStartDate(formatYMD(minD));
-      setEndDate(formatYMD(maxD));
-    }
-  }, [csvContent, colTimestamp]);
-
-  // 5. Parse cases map from CSV
-  const parseCasesMap = useCallback((rawCsv) => {
-    const rows = parseCSV(rawCsv);
+  // 4. Parse cases map from filtered rows
+  const buildCasesMap = useCallback((rows) => {
     const map = {};
     rows.forEach(r => {
       const caseId = r[colCase];
       const activity = r[colActivity];
       const timestamp = r[colTimestamp];
+      const location = r[colLocation] || 'Sin asignar';
+      const role = r[colRole] || 'Sin rol';
       const resource = r[colResource] || 'N/A';
       const amount = parseFloat(r.amount) || 0;
       const lostReason = r.lost_reason || '';
@@ -150,6 +248,8 @@ export default function ProcessMiningView() {
           caseId,
           activity,
           timestamp,
+          location,
+          role,
           resource,
           amount,
           lostReason
@@ -157,100 +257,15 @@ export default function ProcessMiningView() {
       }
     });
 
-    // Chronological order within each case
     Object.keys(map).forEach(cId => {
-      map[cId].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+      map[cId].sort((a, b) => parseEventDate(a.timestamp) - parseEventDate(b.timestamp));
     });
 
     return map;
-  }, [colCase, colActivity, colTimestamp, colResource]);
+  }, [colCase, colActivity, colTimestamp, colLocation, colRole, colResource]);
 
-  // 6. Execute Process Discovery (Heuristic Miner) & Render Diagram
-  const executeProcessMining = useCallback(() => {
-    if (!csvContent) return;
-
-    setLoading(true);
-    try {
-      // Apply Date & Resource Filters on the CSV
-      const rows = parseCSV(csvContent);
-      const startLimit = startDate ? new Date(startDate + 'T00:00:00') : null;
-      const endLimit = endDate ? new Date(endDate + 'T23:59:59') : null;
-
-      // Filter rows
-      let filteredRows = rows.filter(r => {
-        if (!r[colTimestamp]) return true;
-        const d = new Date(r[colTimestamp]);
-        if (isNaN(d.getTime())) return true;
-        if (startLimit && d < startLimit) return false;
-        if (endLimit && d > endLimit) return false;
-        return true;
-      });
-
-      // Filter by resource at case level
-      if (selectedResource !== 'ALL') {
-        const matchingCasesForResource = new Set();
-        filteredRows.forEach(r => {
-          if (r[colResource] === selectedResource && r[colCase]) {
-            matchingCasesForResource.add(r[colCase]);
-          }
-        });
-        filteredRows = filteredRows.filter(r => matchingCasesForResource.has(r[colCase]));
-      }
-
-      // Rebuild CSV for Heuristic Miner
-      const headers = Object.keys(rows[0] || {});
-      const filteredCsv = [
-        headers.join(','),
-        ...filteredRows.map(r => headers.map(h => `"${(r[h] || '').toString().replace(/"/g, '""')}"`).join(','))
-      ].join('\n');
-
-      const result = runHeuristicMiner(
-        filteredCsv,
-        colCase,
-        colActivity,
-        colTimestamp,
-        depThreshold,
-        loopThreshold
-      );
-
-      const casesMap = parseCasesMap(filteredCsv);
-      setParsedCases(casesMap);
-      setMinedResult(result);
-
-      const allCaseIds = new Set(Object.keys(casesMap));
-      setActiveMatchingCaseIds(allCaseIds);
-      setActiveFilterTitle('Todos los casos');
-      setActiveDeviationFilter(null);
-
-      // Render Cytoscape Graph
-      renderCytoscapeGraph(result, casesMap);
-    } catch (err) {
-      console.error('Error in Heuristic Miner:', err);
-      setFeedback({ type: 'error', message: err.message });
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    csvContent,
-    colCase,
-    colActivity,
-    colTimestamp,
-    colResource,
-    startDate,
-    endDate,
-    selectedResource,
-    depThreshold,
-    loopThreshold,
-    parseCasesMap
-  ]);
-
-  // Run on mount or when switching dataset
-  useEffect(() => {
-    executeProcessMining();
-  }, [datasetType, csvContent]);
-
-  // 7. Render Cytoscape Graph
-  const renderCytoscapeGraph = (minerResult, casesMap) => {
+  // 5. Render Cytoscape Graph
+  const renderCytoscapeGraph = useCallback((minerResult, casesMap) => {
     if (!cyContainerRef.current) return;
 
     if (cyRef.current) {
@@ -258,39 +273,39 @@ export default function ProcessMiningView() {
       cyRef.current = null;
     }
 
+    if (!minerResult || !minerResult.nodes || minerResult.nodes.length === 0) {
+      return;
+    }
+
     const { nodes, edges, edgeTimeSums, edgeTimeCounts } = minerResult;
 
-    // Determine happy path nodes based on median frequency
     const freqs = nodes.map(n => n.frequency);
     const sortedFreqs = [...freqs].sort((a, b) => a - b);
     const medianFreq = sortedFreqs[Math.floor(sortedFreqs.length / 2)] || 1;
 
     const elements = [];
 
-    // Cytoscape Nodes
     nodes.forEach(n => {
-      // Is start or regular
       const isStart = n.is_start && !n.is_end;
       const isHappy = n.frequency >= medianFreq;
       elements.push({
         data: {
           id: n.id,
-          label: isStart ? 'Inicio' : n.label,
+          label: `${n.label}\n(${n.frequency})`,
           frequency: n.frequency,
-          isStart: isStart,
+          isStart,
           isEnd: n.is_end,
-          isHappy: isHappy
+          isHappy
         }
       });
     });
 
-    // Cytoscape Edges
     const maxFreqEdge = Math.max(...edges.map(e => e.frequency), 1);
     edges.forEach(e => {
       const ratio = e.frequency / maxFreqEdge;
       const edgeWidth = 1.8 + ratio * 3.5;
       const isLoop = e.type === 'loop_length_two';
-      const isBottleneck = ratio < 0.20 && e.frequency > 0;
+      const isBottleneck = ratio < 0.25 && e.frequency > 0;
 
       const edgeKey = `${e.source}->${e.target}`;
       const labelParts = [`${e.frequency} Eventos`];
@@ -299,19 +314,19 @@ export default function ProcessMiningView() {
         const avgMs = edgeTimeSums[edgeKey] / edgeTimeCounts[edgeKey];
         const avgDays = (avgMs / 86400000).toFixed(1);
         if (parseFloat(avgDays) >= 1) {
-          labelParts.push(`T. Promedio: ${avgDays} días`);
+          labelParts.push(`T. Prom: ${avgDays} días`);
         } else {
           const avgHours = (avgMs / 3600000).toFixed(1);
           if (parseFloat(avgHours) >= 1) {
-            labelParts.push(`T. Promedio: ${avgHours} h`);
+            labelParts.push(`T. Prom: ${avgHours} h`);
           } else {
-            labelParts.push(`T. Promedio: ${Math.round(avgMs / 60000)} min`);
+            labelParts.push(`T. Prom: ${Math.round(avgMs / 60000)} min`);
           }
         }
       }
 
       if (isBottleneck) {
-        labelParts.push('⚠️ Cuello de botella');
+        labelParts.push('⚠️ Desvío / Menor flujo');
       }
 
       elements.push({
@@ -321,35 +336,36 @@ export default function ProcessMiningView() {
           target: e.target,
           label: labelParts.join('\n'),
           width: edgeWidth,
-          isLoop: isLoop,
-          isBottleneck: isBottleneck
+          isLoop,
+          isBottleneck
         }
       });
     });
 
     const cy = cytoscape({
       container: cyContainerRef.current,
-      elements: elements,
+      elements,
       boxSelectionEnabled: false,
       autounselectify: true,
       style: [
-        // Standard Nodes (Deviations or Secondary in soft Red/Rose)
+        // Deviation / secondary nodes (Rose)
         {
           selector: 'node',
           style: {
             'content': 'data(label)',
             'text-wrap': 'wrap',
+            'text-max-width': '162px',
             'text-valign': 'center',
             'text-halign': 'center',
-            'font-size': '11px',
+            'font-size': '10.5px',
             'font-weight': '600',
             'font-family': 'Inter, system-ui, sans-serif',
             'color': '#b91c1c',
             'background-color': '#fee2e2',
             'border-width': '2px',
             'border-color': '#ef4444',
-            'width': 148,
-            'height': 44,
+            'width': 176,
+            'height': 48,
             'shape': 'roundrectangle',
             'transition-property': 'background-color, border-color, opacity',
             'transition-duration': '0.2s'
@@ -364,22 +380,25 @@ export default function ProcessMiningView() {
             'border-color': '#22c55e'
           }
         },
-        // Start Node (Circle gray/slate)
+        // Start Node (Blue/Slate accent while keeping activity name visible)
         {
           selector: 'node[?isStart]',
           style: {
-            'shape': 'ellipse',
-            'width': 64,
-            'height': 64,
-            'color': '#334155',
-            'background-color': '#f8fafc',
-            'border-color': '#94a3b8',
-            'border-width': '2px',
-            'label': 'Inicio',
+            'color': '#0369a1',
+            'background-color': '#e0f2fe',
+            'border-color': '#0284c7',
+            'border-width': '2.5px',
             'font-weight': '700'
           }
         },
-        // Edges (Orthogonal Taxi Curves downward)
+        // End Node
+        {
+          selector: 'node[?isEnd]',
+          style: {
+            'border-width': '2.5px'
+          }
+        },
+        // Edges
         {
           selector: 'edge',
           style: {
@@ -405,7 +424,6 @@ export default function ProcessMiningView() {
             'text-wrap': 'wrap'
           }
         },
-        // Bottleneck Edges (Dashed Orange)
         {
           selector: 'edge[?isBottleneck]',
           style: {
@@ -417,7 +435,6 @@ export default function ProcessMiningView() {
             'text-border-color': '#fdba74'
           }
         },
-        // Loop Edges (Pink)
         {
           selector: 'edge[?isLoop]',
           style: {
@@ -431,7 +448,7 @@ export default function ProcessMiningView() {
       layout: {
         name: 'breadthfirst',
         directed: true,
-        padding: 50,
+        padding: 45,
         spacingFactor: 1.45,
         avoidOverlap: true,
         animate: false,
@@ -439,7 +456,6 @@ export default function ProcessMiningView() {
       }
     });
 
-    // Tap node: Highlight neighborhood & filter drill-down table
     cy.on('tap', 'node', function (evt) {
       const node = evt.target;
       const activityName = node.id();
@@ -459,7 +475,6 @@ export default function ProcessMiningView() {
       setActiveDeviationFilter(null);
     });
 
-    // Tap edge: Highlight transition & filter table
     cy.on('tap', 'edge', function (evt) {
       const edge = evt.target;
       const src = edge.data('source');
@@ -485,7 +500,6 @@ export default function ProcessMiningView() {
       setActiveDeviationFilter(null);
     });
 
-    // Tap canvas background: Reset highlighting & restore all cases
     cy.on('tap', function (evt) {
       if (evt.target === cy) {
         cy.elements().style('opacity', 1);
@@ -497,137 +511,285 @@ export default function ProcessMiningView() {
 
     cy.ready(() => {
       setTimeout(() => {
-        cy.resize();
-        cy.fit();
-        cy.center();
-      }, 150);
+        if (cyRef.current === cy) {
+          cy.resize();
+          cy.fit();
+          cy.center();
+        }
+      }, 120);
     });
 
     cyRef.current = cy;
-  };
+  }, []);
+
+  // 6. Execute Process Discovery (Heuristic Miner) & Render Diagram
+  const executeProcessMining = useCallback(() => {
+    if (!csvContent) return;
+
+    setLoading(true);
+    try {
+      const rows = parseCSV(csvContent);
+      if (rows.length === 0) {
+        setEmptyFilterNotice(true);
+        setParsedCases({});
+        setMinedResult(null);
+        setActiveMatchingCaseIds(new Set());
+        if (cyRef.current) {
+          cyRef.current.destroy();
+          cyRef.current = null;
+        }
+        return;
+      }
+
+      const startLimit = startDate ? new Date(startDate + 'T00:00:00') : null;
+      const endLimit = endDate ? new Date(endDate + 'T23:59:59') : null;
+
+      // 1) Filter by date range
+      let filteredRows = rows.filter(r => {
+        if (!r[colTimestamp]) return true;
+        const d = parseEventDate(r[colTimestamp]);
+        if (isNaN(d.getTime())) return true;
+        if (startLimit && d < startLimit) return false;
+        if (endLimit && d > endLimit) return false;
+        return true;
+      });
+
+      // 2) Filter by Chained Criteria (Ubicación/Sede + Tipo de Rol + Usuario/Empleado) at Case Level
+      const hasOrgFilter =
+        selectedLocation !== 'ALL' ||
+        selectedRole !== 'ALL' ||
+        selectedUser !== 'ALL';
+
+      if (hasOrgFilter) {
+        const matchingCases = new Set();
+        filteredRows.forEach(r => {
+          const loc = (r[colLocation] || '').trim();
+          const role = (r[colRole] || '').trim();
+          const usr = (r[colResource] || '').trim();
+
+          const matchLoc = selectedLocation === 'ALL' || loc === selectedLocation;
+          const matchRole = selectedRole === 'ALL' || role === selectedRole;
+          const matchUsr = selectedUser === 'ALL' || usr === selectedUser;
+
+          if (matchLoc && matchRole && matchUsr && r[colCase]) {
+            matchingCases.add(r[colCase]);
+          }
+        });
+        filteredRows = filteredRows.filter(r => matchingCases.has(r[colCase]));
+      }
+
+      // Handle empty filter match gracefully (never throw "CSV vacío o sin datos válidos")
+      if (filteredRows.length === 0) {
+        setEmptyFilterNotice(true);
+        setParsedCases({});
+        setMinedResult({
+          nodes: [],
+          edges: [],
+          edgeTimeSums: {},
+          edgeTimeCounts: {},
+          stats: { total_cases: 0, total_events: 0, avg_events_per_case: 0, activity_count: 0 }
+        });
+        setActiveMatchingCaseIds(new Set());
+        setActiveFilterTitle('Sin casos para los filtros actuales');
+        setActiveDeviationFilter(null);
+        if (cyRef.current) {
+          cyRef.current.destroy();
+          cyRef.current = null;
+        }
+        return;
+      }
+
+      setEmptyFilterNotice(false);
+
+      // Rebuild filtered CSV safely for Heuristic Miner
+      const headers = Object.keys(rows[0] || {});
+      const filteredCsv = [
+        headers.join(','),
+        ...filteredRows.map(r => headers.map(h => escapeCsvVal(r[h] || '')).join(','))
+      ].join('\n');
+
+      const result = runHeuristicMiner(
+        filteredCsv,
+        colCase,
+        colActivity,
+        colTimestamp,
+        depThreshold,
+        loopThreshold
+      );
+
+      const casesMap = buildCasesMap(filteredRows);
+      setParsedCases(casesMap);
+      setMinedResult(result);
+
+      const allCaseIds = new Set(Object.keys(casesMap));
+      setActiveMatchingCaseIds(allCaseIds);
+
+      const filterSummaryParts = [];
+      if (selectedLocation !== 'ALL') filterSummaryParts.push(`Sede: ${selectedLocation}`);
+      if (selectedRole !== 'ALL') filterSummaryParts.push(`Rol: ${selectedRole}`);
+      if (selectedUser !== 'ALL') filterSummaryParts.push(`Empleado: ${selectedUser}`);
+      setActiveFilterTitle(
+        filterSummaryParts.length > 0
+          ? `Casos filtrados (${filterSummaryParts.join(' · ')})`
+          : 'Todos los casos'
+      );
+      setActiveDeviationFilter(null);
+      setFeedback(prev => (prev?.type === 'error' ? null : prev));
+
+      renderCytoscapeGraph(result, casesMap);
+    } catch (err) {
+      console.error('Error in Heuristic Miner:', err);
+      setFeedback({ type: 'error', message: err.message });
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    csvContent,
+    colCase,
+    colActivity,
+    colTimestamp,
+    colLocation,
+    colRole,
+    colResource,
+    startDate,
+    endDate,
+    selectedLocation,
+    selectedRole,
+    selectedUser,
+    depThreshold,
+    loopThreshold,
+    buildCasesMap,
+    renderCytoscapeGraph
+  ]);
+
+  // Automatically re-mine whenever dataset or any filter parameter changes cleanly
+  useEffect(() => {
+    executeProcessMining();
+  }, [executeProcessMining]);
+
+  // Cleanup cytoscape on unmount
+  useEffect(() => {
+    return () => {
+      if (cyRef.current) {
+        cyRef.current.destroy();
+        cyRef.current = null;
+      }
+    };
+  }, []);
 
   // Zoom / Fit Controls
   const handleZoomIn = () => cyRef.current && cyRef.current.zoom(cyRef.current.zoom() * 1.2);
   const handleZoomOut = () => cyRef.current && cyRef.current.zoom(cyRef.current.zoom() / 1.2);
-  const handleFit = () => cyRef.current && cyRef.current.fit() && cyRef.current.center();
+  const handleFit = () => {
+    if (cyRef.current) {
+      cyRef.current.fit();
+      cyRef.current.center();
+    }
+  };
 
-  // 8. Conformance Checking Metrics
+  // 7. Dynamic Conformance Checking Metrics per Business Cycle
+  const activeDeviationDefs = useMemo(() => {
+    return activeCycleMeta?.deviations || CUSTOM_DEVIATIONS;
+  }, [activeCycleMeta]);
+
   const conformanceAnalysis = useMemo(() => {
     const allIds = Object.keys(parsedCases);
     let happyCount = 0;
 
-    const devCases = {
-      rejectedQuote: new Set(),
-      lostNegotiation: new Set(),
-      logisticsBottleneck: new Set(),
-      loopRework: new Set()
-    };
+    const devCases = {};
+    activeDeviationDefs.forEach(def => {
+      devCases[def.key] = new Set();
+    });
 
     allIds.forEach(cId => {
       const events = parsedCases[cId] || [];
-      const acts = events.map(e => e.activity);
-
       let caseHasDeviation = false;
 
-      // Check CRM deviations
-      if (acts.includes('Prospecto no acepto cotizacion')) {
-        devCases.rejectedQuote.add(cId);
-        caseHasDeviation = true;
-      }
-      if (acts.includes('Cerrar Perdido') && !acts.includes('Prospecto no acepto cotizacion')) {
-        devCases.lostNegotiation.add(cId);
-        caseHasDeviation = true;
-      }
-      const negCount = acts.filter(a => a === 'Negociacion' || a === 'Negociación').length;
-      if (negCount > 1) {
-        devCases.loopRework.add(cId);
-        caseHasDeviation = true;
-      }
-
-      // Check ERP deviations (Logistics delay)
-      if (acts.some(a => a.toLowerCase().includes('despacho') || a.toLowerCase().includes('logistica'))) {
-        const bottleEvent = events.find(e => (e.lostReason || '').toLowerCase().includes('cuello') || e.isBottleneck);
-        if (bottleEvent) {
-          devCases.logisticsBottleneck.add(cId);
+      activeDeviationDefs.forEach(def => {
+        if (def.match(events)) {
+          devCases[def.key].add(cId);
           caseHasDeviation = true;
         }
-      }
+      });
 
       if (!caseHasDeviation) happyCount++;
     });
 
-    const total = allIds.length || 1;
-    const rate = Math.round((happyCount / total) * 1000) / 10;
-    const totalDeviations =
-      devCases.rejectedQuote.size +
-      devCases.lostNegotiation.size +
-      devCases.logisticsBottleneck.size +
-      devCases.loopRework.size;
+    const total = allIds.length;
+    const rate = total > 0 ? Math.round((happyCount / total) * 1000) / 10 : 0;
+    const totalDeviations = Object.values(devCases).reduce((sum, s) => sum + s.size, 0);
 
-    return {
-      rate,
-      totalDeviations,
-      devCases
-    };
-  }, [parsedCases]);
+    return { rate, totalDeviations, devCases };
+  }, [parsedCases, activeDeviationDefs]);
 
   // Handle Conformance Deviation Filter Click
-  const handleFilterDeviation = (devType) => {
-    if (activeDeviationFilter === devType) {
-      // Clear filter
+  const handleFilterDeviation = (devKey) => {
+    if (activeDeviationFilter === devKey) {
       setActiveDeviationFilter(null);
       setActiveMatchingCaseIds(new Set(Object.keys(parsedCases)));
       setActiveFilterTitle('Todos los casos');
       if (cyRef.current) cyRef.current.elements().style('opacity', 1);
     } else {
-      setActiveDeviationFilter(devType);
-      const matching = conformanceAnalysis.devCases[devType] || new Set();
+      const def = activeDeviationDefs.find(d => d.key === devKey);
+      setActiveDeviationFilter(devKey);
+      const matching = conformanceAnalysis.devCases[devKey] || new Set();
       setActiveMatchingCaseIds(matching);
-
-      let label = 'Desviación';
-      if (devType === 'rejectedQuote') label = 'Prospecto no aceptó cotización';
-      if (devType === 'lostNegotiation') label = 'Venta perdida en Negociación';
-      if (devType === 'logisticsBottleneck') label = 'Cuello de botella en Despacho/Logística';
-      if (devType === 'loopRework') label = 'Bucle de Negociación (Re-trabajo)';
-
-      setActiveFilterTitle(`Casos con desvío: ${label}`);
+      setActiveFilterTitle(`Casos con desvío: ${def ? def.label : devKey}`);
       if (cyRef.current) cyRef.current.elements().style('opacity', 1);
     }
   };
 
-  // 9. Table Cases List
+  // 8. Drill-Down Table Cases List
   const casesInTable = useMemo(() => {
     const ids = Array.from(activeMatchingCaseIds);
     return ids.map(cId => {
       const events = parsedCases[cId] || [];
       const latest = events[events.length - 1] || {};
-      const owner = events[0] ? events[0].resource : 'N/A';
-      const lostEv = events.find(e => e.lostReason);
+      // Prefer displaying the event matching the active chained filters so the user sees exact match
+      const matchedEvent =
+        events.find(e => {
+          const matchLoc = selectedLocation === 'ALL' || e.location === selectedLocation;
+          const matchRole = selectedRole === 'ALL' || e.role === selectedRole;
+          const matchUsr = selectedUser === 'ALL' || e.resource === selectedUser;
+          return matchLoc && matchRole && matchUsr;
+        }) || events[0] || {};
+      const lostEv = events.find(e => (e.lostReason || '').trim().length > 0);
       return {
         caseId: cId,
         lastActivity: latest.activity || 'N/A',
-        resource: owner,
+        location: matchedEvent.location || 'Sin asignar',
+        role: matchedEvent.role || 'Sin rol',
+        resource: matchedEvent.resource || 'N/A',
         amount: latest.amount || 0,
         lostReason: lostEv ? lostEv.lostReason : '-',
         timestamp: latest.timestamp || 'N/A'
       };
     }).sort((a, b) => a.caseId.localeCompare(b.caseId));
-  }, [activeMatchingCaseIds, parsedCases]);
+  }, [activeMatchingCaseIds, parsedCases, selectedLocation, selectedRole, selectedUser]);
 
-  // 10. Export to Excel (CSV with UTF-8 BOM)
+  // 9. Export to Excel (CSV with UTF-8 BOM)
   const handleExportExcel = () => {
     if (!casesInTable || casesInTable.length === 0) {
-      alert('No hay casos en la tabla para exportar.');
+      setFeedback({ type: 'error', message: 'No hay casos en la tabla para exportar.' });
       return;
     }
 
-    let csv = '\uFEFF'; // UTF-8 BOM
-    csv += 'ID Caso,Actividad,Vendedor / Recurso,Monto,Causa Desvio / Observacion,Fecha y Hora\n';
+    let csv = '\uFEFF';
+    csv += 'ID Caso,Actividad,Ubicacion / Sede,Tipo de Rol (Puesto),Usuario / Empleado,Monto,Causa Desvio / Observacion,Fecha y Hora\n';
 
     casesInTable.forEach(c => {
       const events = parsedCases[c.caseId] || [];
       events.forEach(ev => {
-        csv += `"${c.caseId}","${ev.activity}","${ev.resource}","${ev.amount || 0}","${ev.lostReason || ''}","${ev.timestamp}"\n`;
+        csv += [
+          escapeCsvVal(c.caseId),
+          escapeCsvVal(ev.activity),
+          escapeCsvVal(ev.location),
+          escapeCsvVal(ev.role),
+          escapeCsvVal(ev.resource),
+          escapeCsvVal(ev.amount || 0),
+          escapeCsvVal(ev.lostReason || ''),
+          escapeCsvVal(ev.timestamp)
+        ].join(',') + '\n';
       });
     });
 
@@ -635,38 +797,86 @@ export default function ProcessMiningView() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `mineria_procesos_${activeFilterTitle.replace(/[\s\W]+/g, '_').toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `mineria_${datasetType}_${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
 
-  // 11. File Upload Handler
+  // 10. Custom CSV File Upload Handler (synchronous date bounds reset!)
   const handleFileUpload = (e) => {
     const file = e.target.files[0];
-    if (file) {
-      setCustomFileName(file.name);
+    if (!file) return;
+    setCustomFileName(file.name);
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const text = String(evt.target.result || '');
+      const parsed = parseCSV(text);
+      if (parsed.length === 0) {
+        setFeedback({ type: 'error', message: `El archivo "${file.name}" no contiene filas válidas de eventos.` });
+        return;
+      }
+      const headers = Object.keys(parsed[0]);
+      const tsCol = headers.includes('timestamp') ? 'timestamp' : (headers.find(h => h.toLowerCase().includes('time') || h.toLowerCase().includes('fecha')) || 'timestamp');
+      const bounds = computeDateBounds(text, parseCSV, tsCol);
+
       setDatasetType('custom');
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        setCsvContent(evt.target.result);
-        setFeedback({ type: 'success', message: `Archivo ${file.name} cargado correctamente.` });
-      };
-      reader.readAsText(file);
-    }
+      setColTimestamp(tsCol);
+      setCsvContent(text);
+      setStartDate(bounds.startDate);
+      setEndDate(bounds.endDate);
+      setSelectedLocation('ALL');
+      setSelectedRole('ALL');
+      setSelectedUser('ALL');
+      setActiveDeviationFilter(null);
+      setShowColumnMapping(true);
+      setFeedback({ type: 'success', message: `Archivo ${file.name} cargado correctamente (${parsed.length} eventos).` });
+    };
+    reader.readAsText(file);
+    // Reset input so re-uploading the same file triggers onChange
+    e.target.value = '';
   };
 
-  // 12. Simulate Live Case on ERP
+  // 11. Simulate Live Case on ERP for the active cycle
   const handleSimulateCase = async () => {
+    const targetCycle = datasetType === 'custom' ? 'o2c' : datasetType;
     try {
       setSimulating(true);
-      const res = await fetch('/api/process/mining/simulate-case', { method: 'POST' });
+      const res = await fetch('/api/process/mining/simulate-case', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cycle: targetCycle })
+      });
       const json = await res.json();
-      if (res.ok) {
+      if (res.ok && json.events && json.events.length > 0) {
+        const newCsvLines = json.events.map(ev => {
+          const ts = ev.timestamp ? ev.timestamp.replace('T', ' ').slice(0, 19) : new Date().toISOString().replace('T', ' ').slice(0, 19);
+          return [
+            escapeCsvVal(ev.caseId || json.caseId),
+            escapeCsvVal(ev.activity),
+            escapeCsvVal(ts),
+            escapeCsvVal(ev.location || 'Oficinas Centrales'),
+            escapeCsvVal(ev.role || 'Coordinador Logístico'),
+            escapeCsvVal(ev.resource || 'Roberto Flores'),
+            escapeCsvVal(ev.amount || 24500),
+            escapeCsvVal(ev.lostReason || (ev.isBottleneck ? 'Cuello de botella detectado en ejecución en vivo' : ''))
+          ].join(',');
+        });
+
+        const baseCsv = cycleCsvMap[targetCycle] || CYCLE_MAP[targetCycle]?.csv || '';
+        const updatedCsv = `${baseCsv.trimEnd()}\n${newCsvLines.join('\n')}`;
+        const updatedBounds = computeDateBounds(updatedCsv, parseCSV, 'timestamp');
+
+        setCycleCsvMap(prev => ({ ...prev, [targetCycle]: updatedCsv }));
+        setDatasetType(targetCycle);
+        setCsvContent(updatedCsv);
+        setStartDate(updatedBounds.startDate);
+        setEndDate(updatedBounds.endDate);
+        setSelectedLocation('ALL');
+        setSelectedRole('ALL');
+        setSelectedUser('ALL');
         setFeedback({ type: 'success', message: json.message });
-        await fetchLiveErpData();
-        setDatasetType('erp');
       } else {
-        setFeedback({ type: 'error', message: json.error });
+        setFeedback({ type: 'error', message: json.error || 'No se pudo simular el caso.' });
       }
     } catch (err) {
       setFeedback({ type: 'error', message: err.message });
@@ -675,11 +885,36 @@ export default function ProcessMiningView() {
     }
   };
 
+  const hasActiveOrgFilter =
+    selectedLocation !== 'ALL' || selectedRole !== 'ALL' || selectedUser !== 'ALL';
+
+  const getDeviationCardClasses = (color, isActive) => {
+    if (color === 'amber') {
+      return isActive
+        ? 'bg-amber-900/30 border-amber-500 ring-1 ring-amber-500'
+        : 'bg-[#0b1329] border-slate-800 hover:border-slate-700';
+    }
+    if (color === 'purple') {
+      return isActive
+        ? 'bg-purple-900/30 border-purple-500 ring-1 ring-purple-500'
+        : 'bg-[#0b1329] border-slate-800 hover:border-slate-700';
+    }
+    return isActive
+      ? 'bg-rose-900/30 border-rose-500 ring-1 ring-rose-500'
+      : 'bg-[#0b1329] border-slate-800 hover:border-slate-700';
+  };
+
+  const getDeviationTextClasses = (color) => {
+    if (color === 'amber') return { title: 'text-amber-400', badge: 'bg-amber-950 text-amber-300 border-amber-800' };
+    if (color === 'purple') return { title: 'text-purple-400', badge: 'bg-purple-950 text-purple-300 border-purple-800' };
+    return { title: 'text-rose-400', badge: 'bg-rose-950 text-rose-300 border-rose-800' };
+  };
+
   return (
     <div className="h-full flex flex-col bg-[#0b1329] text-slate-100 overflow-hidden w-full font-sans">
       {/* Top Header */}
       <div className="flex flex-col border-b border-slate-800 px-6 py-3.5 bg-[#0f172a] sticky top-0 z-20 shrink-0 shadow-md">
-        <div className="flex justify-between items-center">
+        <div className="flex justify-between items-center gap-3 flex-wrap">
           <div className="flex items-center text-sm md:text-base text-slate-300">
             <span className="cursor-pointer hover:text-cyan-400 text-sky-400 font-semibold" onClick={() => navigate('/portal')}>
               Portal
@@ -712,56 +947,76 @@ export default function ProcessMiningView() {
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-auto p-5 md:p-6 space-y-5">
-        {/* Top Control Bar: Datasets & Live Simulation */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#111c38] p-3.5 rounded-xl border border-slate-800 shadow-sm">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-400 mr-2">Dataset de Proceso:</span>
-            <button
-              onClick={() => handleSelectDataset('crm')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                datasetType === 'crm'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              <span>💼</span> Proceso Comercial CRM (Synex Cloud)
-            </button>
-            <button
-              onClick={() => handleSelectDataset('erp')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                datasetType === 'erp'
-                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              <span>🏭</span> Order-to-Cash ERP (NyTEX)
-            </button>
-            <button
-              onClick={() => fileInputRef.current && fileInputRef.current.click()}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                datasetType === 'custom'
-                  ? 'bg-cyan-600 text-white shadow-md'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              <span>📁</span> {customFileName ? customFileName : 'Subir Archivo CSV'}
-            </button>
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileUpload}
-              accept=".csv"
-              className="hidden"
-            />
+        {/* Top Control Bar: Business Cycles Selector & Live Simulation */}
+        <div className="bg-[#111c38] p-4 rounded-xl border border-slate-800 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Ciclos de Negocio (Datasets de Proceso):
+              </span>
+              <span className="text-[11px] bg-slate-800/90 text-cyan-300 border border-slate-700 px-2 py-0.5 rounded-full font-semibold">
+                {BUSINESS_CYCLES.length} ciclos integrados
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => fileInputRef.current && fileInputRef.current.click()}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                  datasetType === 'custom'
+                    ? 'bg-cyan-600 text-white border-cyan-400 shadow-md'
+                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                }`}
+              >
+                <span>📁</span> {customFileName ? customFileName : 'Subir CSV'}
+              </button>
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleFileUpload}
+                accept=".csv"
+                className="hidden"
+              />
+
+              <button
+                disabled={simulating}
+                onClick={handleSimulateCase}
+                className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-md transition-all flex items-center gap-1.5"
+              >
+                <span>⚡</span> {simulating ? 'Simulando...' : 'Simular Caso en Vivo'}
+              </button>
+            </div>
           </div>
 
-          <button
-            disabled={simulating}
-            onClick={handleSimulateCase}
-            className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-xs font-bold shadow-md transition-all flex items-center gap-2"
-          >
-            <span>⚡</span> {simulating ? 'Simulando...' : 'Simular Caso en Vivo (ERP)'}
-          </button>
+          {/* 7 Business Cycle Pills */}
+          <div className="flex flex-wrap gap-2">
+            {BUSINESS_CYCLES.map(cycle => {
+              const isActive = datasetType === cycle.id;
+              return (
+                <button
+                  key={cycle.id}
+                  onClick={() => handleSelectDataset(cycle.id)}
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                    isActive
+                      ? cycle.id === 'e2e'
+                        ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white border-blue-400 shadow-md shadow-blue-600/30'
+                        : 'bg-blue-600 text-white border-blue-400 shadow-md shadow-blue-600/30'
+                      : 'bg-slate-800/80 text-slate-300 border-slate-700/80 hover:bg-slate-700 hover:text-white'
+                  }`}
+                >
+                  <span>{cycle.icon}</span>
+                  <span>{cycle.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeCycleMeta && (
+            <div className="text-xs text-slate-400 bg-[#0b1329]/70 border border-slate-800/90 rounded-lg px-3 py-2 flex items-center gap-2">
+              <span className="text-cyan-400 font-bold">{activeCycleMeta.icon} {activeCycleMeta.name}:</span>
+              <span>{activeCycleMeta.description}</span>
+            </div>
+          )}
         </div>
 
         {feedback && (
@@ -784,7 +1039,7 @@ export default function ProcessMiningView() {
               {minedResult?.stats?.total_cases || 0}
             </div>
             <div className="text-[11px] font-bold tracking-wider uppercase text-slate-400">
-              CASOS ANALIZADOS
+              CASOS ANALIZADOS ({minedResult?.stats?.total_events || 0} EVENTOS)
             </div>
           </div>
 
@@ -809,36 +1064,97 @@ export default function ProcessMiningView() {
 
         {/* GRAPH & SIDEBAR MAIN AREA */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Controls Sidebar (matching Synex Cloud CRM layout) */}
+          {/* Left Controls Sidebar */}
           <aside className="lg:col-span-3 bg-[#0f172a] rounded-xl border border-slate-800 p-4 space-y-4 shadow-sm">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-2 flex items-center gap-2">
-              <span>⚙️</span> Parámetros del Minero
-            </h4>
-
-            {/* Column Resource Input */}
-            <div className="space-y-1">
-              <label className="text-xs text-slate-400 block font-medium">Columna Vendedor / Recurso</label>
-              <input
-                type="text"
-                value={colResource}
-                onChange={(e) => setColResource(e.target.value)}
-                className="w-full bg-[#0b1329] border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-2 outline-none focus:border-cyan-500 font-mono"
-              />
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                <span>⚙️</span> Parámetros del Minero
+              </h4>
+              {hasActiveOrgFilter && (
+                <button
+                  onClick={handleResetFilters}
+                  className="text-[11px] text-cyan-400 hover:text-cyan-300 font-semibold"
+                >
+                  Limpiar filtros
+                </button>
+              )}
             </div>
 
-            {/* Filter by Resource */}
-            <div className="space-y-1">
-              <label className="text-xs text-slate-400 block font-medium">Filtrar por Vendedor</label>
-              <select
-                value={selectedResource}
-                onChange={(e) => setSelectedResource(e.target.value)}
-                className="w-full bg-[#0b1329] border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-2 outline-none focus:border-cyan-500"
-              >
-                <option value="ALL">Todos los vendedores</option>
-                {availableResources.map(r => (
-                  <option key={r} value={r}>{r}</option>
-                ))}
-              </select>
+            {/* 3 CHAINED ORGANIZATIONAL FILTERS */}
+            <div className="space-y-3 bg-[#0b1329]/70 border border-slate-800/80 rounded-xl p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+                <span>🔗</span> Filtros Organizacionales Encadenados
+              </div>
+
+              {/* Filter 1: Ubicación / Sede */}
+              <div className="space-y-1">
+                <label htmlFor="pm-filter-location" className="text-xs text-slate-300 block font-semibold">
+                  1. Ubicación / Sede
+                </label>
+                <select
+                  id="pm-filter-location"
+                  value={selectedLocation}
+                  onChange={(e) => handleLocationChange(e.target.value)}
+                  className="w-full bg-[#0f172a] border border-slate-700 text-slate-100 text-xs rounded-lg px-3 py-2 outline-none focus:border-cyan-500"
+                >
+                  <option value="ALL">Todas las sedes</option>
+                  {availableLocations.map(loc => (
+                    <option key={loc} value={loc}>{loc}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Filter 2: Tipo de Rol (Puesto) */}
+              <div className="space-y-1">
+                <div className="flex justify-between items-center">
+                  <label htmlFor="pm-filter-role" className="text-xs text-slate-300 font-semibold">
+                    2. Tipo de Rol (Puesto)
+                  </label>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {availableRoles.length} roles
+                  </span>
+                </div>
+                <select
+                  id="pm-filter-role"
+                  value={selectedRole}
+                  onChange={(e) => handleRoleChange(e.target.value)}
+                  className="w-full bg-[#0f172a] border border-slate-700 text-slate-100 text-xs rounded-lg px-3 py-2 outline-none focus:border-cyan-500"
+                >
+                  <option value="ALL">Todos los roles (puestos)</option>
+                  {availableRoles.map(role => (
+                    <option key={role} value={role}>{role}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Filter 3: Usuario / Empleado */}
+              <div className="space-y-1">
+                <div className="flex justify-between items-center">
+                  <label htmlFor="pm-filter-user" className="text-xs text-slate-300 font-semibold">
+                    3. Usuario / Empleado
+                  </label>
+                  <span className="text-[10px] font-mono text-cyan-400">
+                    {availableUsers.length} {availableUsers.length === 1 ? 'empleado' : 'empleados'}
+                  </span>
+                </div>
+                <select
+                  id="pm-filter-user"
+                  value={selectedUser}
+                  onChange={(e) => setSelectedUser(e.target.value)}
+                  className="w-full bg-[#0f172a] border border-slate-700 text-slate-100 text-xs rounded-lg px-3 py-2 outline-none focus:border-cyan-500"
+                >
+                  <option value="ALL">Todos los usuarios / empleados</option>
+                  {availableUsers.map(usr => (
+                    <option key={usr} value={usr}>{usr}</option>
+                  ))}
+                </select>
+                {selectedRole !== 'ALL' && (
+                  <p className="text-[10px] text-slate-400 pt-0.5">
+                    Mostrando personal con puesto <strong className="text-slate-200">{selectedRole}</strong>
+                    {selectedLocation !== 'ALL' ? ` en ${selectedLocation}` : ''}.
+                  </p>
+                )}
+              </div>
             </div>
 
             {/* Date Range */}
@@ -903,11 +1219,62 @@ export default function ProcessMiningView() {
               />
             </div>
 
+            {/* Optional Advanced CSV Mapping Toggle */}
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowColumnMapping(v => !v)}
+                className="text-[11px] text-slate-400 hover:text-slate-200 flex items-center gap-1 font-medium"
+              >
+                <span>{showColumnMapping ? '▾' : '▸'}</span> Mapeo avanzado de columnas CSV
+              </button>
+              {showColumnMapping && (
+                <div className="mt-2 grid grid-cols-2 gap-2 bg-[#0b1329] p-2.5 rounded-lg border border-slate-800">
+                  <div>
+                    <label className="text-[10px] text-slate-400 block">Col. Sede</label>
+                    <input
+                      type="text"
+                      value={colLocation}
+                      onChange={(e) => setColLocation(e.target.value)}
+                      className="w-full bg-[#0f172a] border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block">Col. Rol</label>
+                    <input
+                      type="text"
+                      value={colRole}
+                      onChange={(e) => setColRole(e.target.value)}
+                      className="w-full bg-[#0f172a] border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block">Col. Empleado</label>
+                    <input
+                      type="text"
+                      value={colResource}
+                      onChange={(e) => setColResource(e.target.value)}
+                      className="w-full bg-[#0f172a] border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1 font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block">Col. Fecha</label>
+                    <input
+                      type="text"
+                      value={colTimestamp}
+                      onChange={(e) => setColTimestamp(e.target.value)}
+                      className="w-full bg-[#0f172a] border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1 font-mono"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Run Button */}
             <button
               onClick={executeProcessMining}
               disabled={loading}
-              className="w-full bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-2 mt-4"
+              className="w-full bg-gradient-to-r from-cyan-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs shadow-lg shadow-cyan-500/20 transition-all flex items-center justify-center gap-2 mt-2"
             >
               <span>▶</span> {loading ? 'Minando Proceso...' : 'Descubrir Proceso'}
             </button>
@@ -964,10 +1331,25 @@ export default function ProcessMiningView() {
                   <p className="text-xs font-bold">Ejecutando algoritmo Heuristic Miner...</p>
                 </div>
               )}
+              {!loading && emptyFilterNotice && (
+                <div className="absolute inset-0 bg-slate-50/95 flex flex-col items-center justify-center z-10 text-slate-700 p-6 text-center">
+                  <div className="text-3xl mb-2">🔍</div>
+                  <p className="text-sm font-bold text-slate-800">No hay eventos que coincidan con la combinación de filtros actual</p>
+                  <p className="text-xs text-slate-500 mt-1 max-w-md">
+                    Ajusta la Ubicación / Sede, el Tipo de Rol, el Empleado o el rango de fechas para visualizar el mapa de proceso.
+                  </p>
+                  <button
+                    onClick={handleResetFilters}
+                    className="mt-4 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold shadow"
+                  >
+                    Restablecer filtros del ciclo
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Bottom Caption */}
-            <div className="bg-[#f8fafc] px-4 py-2 border-t border-slate-200 text-[11px] text-slate-500 flex justify-between items-center">
+            <div className="bg-[#f8fafc] px-4 py-2 border-t border-slate-200 text-[11px] text-slate-500 flex justify-between items-center flex-wrap gap-2">
               <span>💡 Haz clic en cualquier nodo o arista para filtrar los casos asociados en la tabla inferior.</span>
               <span className="font-semibold text-slate-600">Clic en el fondo para reiniciar vista</span>
             </div>
@@ -1013,87 +1395,30 @@ export default function ProcessMiningView() {
               Desviaciones y Alertas Detectadas:
             </div>
 
-            {/* Deviations List */}
+            {/* Dynamic Deviations List */}
             <div className="space-y-2">
-              {/* Alerta 1: No aceptó cotización */}
-              <div
-                onClick={() => handleFilterDeviation('rejectedQuote')}
-                className={`p-3 rounded-lg border cursor-pointer transition-all flex justify-between items-center ${
-                  activeDeviationFilter === 'rejectedQuote'
-                    ? 'bg-amber-900/30 border-amber-500 ring-1 ring-amber-500'
-                    : 'bg-[#0b1329] border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                    <span>⚠️</span> No aceptó cotización
+              {activeDeviationDefs.map(def => {
+                const count = conformanceAnalysis.devCases[def.key]?.size || 0;
+                const isActive = activeDeviationFilter === def.key;
+                const colors = getDeviationTextClasses(def.color);
+                return (
+                  <div
+                    key={def.key}
+                    onClick={() => handleFilterDeviation(def.key)}
+                    className={`p-3 rounded-lg border cursor-pointer transition-all flex justify-between items-center gap-2 ${getDeviationCardClasses(def.color, isActive)}`}
+                  >
+                    <div>
+                      <div className={`text-xs font-bold flex items-center gap-1.5 ${colors.title}`}>
+                        <span>{def.icon}</span> {def.label}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{def.desc}</div>
+                    </div>
+                    <div className={`text-xs font-mono font-bold px-2 py-0.5 rounded border shrink-0 ${colors.badge}`}>
+                      {count}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Prospecto rechazó la cotización enviada.</div>
-                </div>
-                <div className="text-xs font-mono font-bold bg-amber-950 text-amber-300 px-2 py-0.5 rounded border border-amber-800">
-                  {conformanceAnalysis.devCases.rejectedQuote.size}
-                </div>
-              </div>
-
-              {/* Alerta 2: Perdido en Negociación */}
-              <div
-                onClick={() => handleFilterDeviation('lostNegotiation')}
-                className={`p-3 rounded-lg border cursor-pointer transition-all flex justify-between items-center ${
-                  activeDeviationFilter === 'lostNegotiation'
-                    ? 'bg-rose-900/30 border-rose-500 ring-1 ring-rose-500'
-                    : 'bg-[#0b1329] border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-bold text-rose-400 flex items-center gap-1.5">
-                    <span>⛔</span> Perdido en Negociación
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Venta perdida tras llegar a negociar.</div>
-                </div>
-                <div className="text-xs font-mono font-bold bg-rose-950 text-rose-300 px-2 py-0.5 rounded border border-rose-800">
-                  {conformanceAnalysis.devCases.lostNegotiation.size}
-                </div>
-              </div>
-
-              {/* Alerta 3: Despacho / Logística (SLA retrasado en ERP) */}
-              <div
-                onClick={() => handleFilterDeviation('logisticsBottleneck')}
-                className={`p-3 rounded-lg border cursor-pointer transition-all flex justify-between items-center ${
-                  activeDeviationFilter === 'logisticsBottleneck'
-                    ? 'bg-rose-900/30 border-rose-500 ring-1 ring-rose-500'
-                    : 'bg-[#0b1329] border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-bold text-rose-400 flex items-center gap-1.5">
-                    <span>⏳</span> Demora en Despacho Logístico
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Superó el SLA de preparación y transporte.</div>
-                </div>
-                <div className="text-xs font-mono font-bold bg-rose-950 text-rose-300 px-2 py-0.5 rounded border border-rose-800">
-                  {conformanceAnalysis.devCases.logisticsBottleneck.size}
-                </div>
-              </div>
-
-              {/* Alerta 4: Bucle de Negociación */}
-              <div
-                onClick={() => handleFilterDeviation('loopRework')}
-                className={`p-3 rounded-lg border cursor-pointer transition-all flex justify-between items-center ${
-                  activeDeviationFilter === 'loopRework'
-                    ? 'bg-purple-900/30 border-purple-500 ring-1 ring-purple-500'
-                    : 'bg-[#0b1329] border-slate-800 hover:border-slate-700'
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-bold text-purple-400 flex items-center gap-1.5">
-                    <span>🔄</span> Bucle de Negociación
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">Negociación repetida más de una vez (re-trabajo).</div>
-                </div>
-                <div className="text-xs font-mono font-bold bg-purple-950 text-purple-300 px-2 py-0.5 rounded border border-purple-800">
-                  {conformanceAnalysis.devCases.loopRework.size}
-                </div>
-              </div>
+                );
+              })}
             </div>
 
             {activeDeviationFilter && (
@@ -1109,7 +1434,7 @@ export default function ProcessMiningView() {
           {/* Drill-down Cases Detail Table (Right) */}
           <div className="lg:col-span-8 bg-[#0f172a] rounded-xl border border-slate-800 p-5 space-y-4 shadow-sm flex flex-col">
             <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-blue-400 text-base">📑</span>
                 <h3 className="text-sm font-bold text-white">
                   {activeFilterTitle}
@@ -1128,29 +1453,31 @@ export default function ProcessMiningView() {
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto flex-1 max-h-[380px]">
+            <div className="overflow-x-auto flex-1 max-h-[400px]">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#0b1329] border-b border-slate-800 text-slate-400 font-bold uppercase tracking-wider">
                     <th className="py-2.5 px-3">Caso (ID)</th>
                     <th className="py-2.5 px-3">Última Actividad</th>
-                    <th className="py-2.5 px-3">Vendedor / Recurso</th>
+                    <th className="py-2.5 px-3">Sede</th>
+                    <th className="py-2.5 px-3">Rol (Puesto)</th>
+                    <th className="py-2.5 px-3">Usuario / Empleado</th>
                     <th className="py-2.5 px-3 text-right">Monto ($)</th>
-                    <th className="py-2.5 px-3">Causa Pérdida / Obs</th>
+                    <th className="py-2.5 px-3">Causa Desvío / Obs</th>
                     <th className="py-2.5 px-3 text-right">Fecha Registro</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60 font-medium">
                   {casesInTable.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="text-center py-8 text-slate-500">
+                      <td colSpan={8} className="text-center py-8 text-slate-500">
                         No hay casos que coincidan con la selección o filtro actual.
                       </td>
                     </tr>
                   ) : (
                     casesInTable.map(c => (
                       <tr key={c.caseId} className="hover:bg-slate-800/40 transition-colors">
-                        <td className="py-2.5 px-3 font-mono font-bold text-cyan-400">
+                        <td className="py-2.5 px-3 font-mono font-bold text-cyan-400 whitespace-nowrap">
                           {c.caseId}
                         </td>
                         <td className="py-2.5 px-3">
@@ -1158,16 +1485,24 @@ export default function ProcessMiningView() {
                             {c.lastActivity}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-slate-300">
+                        <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
+                          <span className="bg-slate-800/80 text-slate-200 border border-slate-700 px-2 py-0.5 rounded text-[11px]">
+                            {c.location}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-sky-300 whitespace-nowrap font-semibold">
+                          {c.role}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-200 whitespace-nowrap">
                           {c.resource}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400">
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                           {c.amount > 0 ? `$${c.amount.toLocaleString()}` : '-'}
                         </td>
-                        <td className="py-2.5 px-3 text-rose-400 text-[11px]">
+                        <td className="py-2.5 px-3 text-rose-400 text-[11px] max-w-[200px]">
                           {c.lostReason}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-slate-400 font-mono text-[11px]">
+                        <td className="py-2.5 px-3 text-right text-slate-400 font-mono text-[11px] whitespace-nowrap">
                           {c.timestamp}
                         </td>
                       </tr>
@@ -1178,7 +1513,6 @@ export default function ProcessMiningView() {
             </div>
           </div>
         </div>
-
       </div>
     </div>
   );
