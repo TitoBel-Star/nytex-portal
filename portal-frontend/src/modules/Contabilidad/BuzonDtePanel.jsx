@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 const EMAIL_PROVIDER_PRESETS = {
   gmail: { label: 'Gmail / Google Workspace', host: 'imap.gmail.com', port: 993, secure: true },
@@ -16,6 +16,8 @@ export default function BuzonDtePanel({
   onNotify
 }) {
   const [subTab, setSubTab] = useState('Bandeja'); // 'Bandeja' | 'Reglas' | 'Configuracion'
+  const [showConfigModal, setShowConfigModal] = useState(false);
+  const configSectionRef = useRef(null);
   const [statusFilter, setStatusFilter] = useState('Todas'); // 'Todas' | 'Contabilizada' | 'Cuarentena' | 'Duplicada'
   const [busyAction, setBusyAction] = useState(null);
   const [uploadingJson, setUploadingJson] = useState(false);
@@ -397,13 +399,17 @@ export default function BuzonDtePanel({
               <span className="px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
                 ⚡ Contabilidad Autónoma Zero-Touch (Cero Digitación Manual)
               </span>
-              <span className={`px-2.5 py-0.5 text-[11px] font-bold rounded-full border ${
-                cfg.configured
-                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
-                  : 'bg-amber-500/20 text-amber-200 border-amber-400/30'
-              }`}>
-                {cfg.configured ? `🟢 Correo Activo: ${cfg.user}` : `🟡 Correo Receptor Sin Configurar — Clic en "Configurar Correo"`}
-              </span>
+              <button
+                type="button"
+                onClick={() => setShowConfigModal(true)}
+                className={`px-2.5 py-0.5 text-[11px] font-bold rounded-full border cursor-pointer transition hover:opacity-90 ${
+                  cfg.configured
+                    ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
+                    : 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+                }`}
+              >
+                {cfg.configured ? `🟢 Correo Activo: ${cfg.user} (Editar)` : `🟡 Correo Receptor Sin Configurar — Clic aquí para escribir tu correo`}
+              </button>
             </div>
             <h3 className="text-xl font-black">
               Buzón Fiscal Automático de Proveedores (DTE-03, Consumidor Final DTE-01, Sujeto Excluido DTE-14)
@@ -415,7 +421,8 @@ export default function BuzonDtePanel({
 
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => setSubTab('Configuracion')}
+              type="button"
+              onClick={() => setShowConfigModal(true)}
               className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black rounded-lg shadow transition flex items-center gap-1.5"
             >
               <span>✉️</span>
@@ -433,6 +440,7 @@ export default function BuzonDtePanel({
               />
             </label>
             <button
+              type="button"
               onClick={handleSyncImap}
               disabled={busyAction === 'sync_imap'}
               className="px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 text-xs font-bold rounded-lg transition flex items-center gap-1.5"
@@ -446,14 +454,25 @@ export default function BuzonDtePanel({
         {/* Diagrama de 5 Etapas del Ciclo Completo */}
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2 border-t border-white/10 text-[11px]">
           {[
-            { step: '1. Correo Proveedor', desc: 'IMAP / Webhook recibe adjuntos .JSON (DTE) y .PDF' },
+            { step: '1. Correo Proveedor', desc: 'Clic aquí para escribir el correo donde llegan los DTE/PDF', clickable: true },
             { step: '2. Validación Fiscal', desc: 'Anti-duplicidad UUID, Sello MH y cuadre aritmético' },
             { step: '3. Motor Reglas IA', desc: 'Separa Inventario vs. Gasto + Centro de Costos' },
             { step: '4. Partida & CxP', desc: 'DTE-03 acredita 13% IVA; DTE-01 sin crédito fiscal' },
             { step: '5. Cierre Fiscal', desc: 'Actualiza Balanza, F-07, F-14, F-910 y Tesorería' }
           ].map((s, idx) => (
-            <div key={idx} className="bg-white/10 rounded-xl p-2.5 border border-white/10">
-              <div className="font-bold text-amber-300">{s.step}</div>
+            <div
+              key={idx}
+              onClick={s.clickable ? () => setShowConfigModal(true) : undefined}
+              className={`bg-white/10 rounded-xl p-2.5 border ${
+                s.clickable
+                  ? 'border-amber-400/60 hover:bg-amber-400/20 cursor-pointer transition'
+                  : 'border-white/10'
+              }`}
+            >
+              <div className="font-bold text-amber-300 flex items-center justify-between">
+                <span>{s.step}</span>
+                {s.clickable && <span className="text-[10px] underline">Configurar ➔</span>}
+              </div>
               <div className="text-indigo-100/90 mt-0.5 leading-snug">{s.desc}</div>
             </div>
           ))}
@@ -907,7 +926,7 @@ export default function BuzonDtePanel({
       {/* SUB-VISTA 3: CONFIGURACIÓN DE CORREO RECEPTOR (IMAP) & WEBHOOK   */}
       {/* ================================================================ */}
       {subTab === 'Configuracion' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+        <div ref={configSectionRef} className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
           {/* FORMULARIO DIRECTO PARA ESCRIBIR EL CORREO RECEPTOR */}
           <form onSubmit={handleSaveEmailConfig} className="bg-white border-2 border-indigo-200 rounded-2xl p-6 shadow-sm space-y-4">
             <div className="flex items-start justify-between gap-2 border-b pb-3">
@@ -1136,6 +1155,206 @@ export default function BuzonDtePanel({
                 </ul>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* MODAL INSTANTÁNEO DE CONFIGURACIÓN DEL CORREO RECEPTOR           */}
+      {/* ================================================================ */}
+      {showConfigModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border-2 border-indigo-200 overflow-hidden my-6 text-xs">
+            <div className="bg-gradient-to-r from-indigo-900 to-purple-900 text-white px-6 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-black">✉️ Configurar Correo Electrónico donde Llegan las Facturas</h3>
+                <p className="text-[11px] text-indigo-200">
+                  Escriba el correo corporativo receptor; Contabilidad leerá los DTE y Consumidor Final automáticamente.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowConfigModal(false)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                await handleSaveEmailConfig(e);
+              }}
+              className="p-6 space-y-4 max-h-[80vh] overflow-y-auto"
+            >
+              {/* 1. Proveedor */}
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1.5">
+                  1. Elige tu proveedor de correo (autocompleta servidor IMAP):
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {Object.entries(EMAIL_PROVIDER_PRESETS).map(([key, info]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => handleSelectProviderPreset(key)}
+                      className={`px-3 py-2 rounded-lg border text-left font-bold transition ${
+                        providerPreset === key
+                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
+                          : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                      }`}
+                    >
+                      {info.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 2. Correo Electrónico */}
+              <div>
+                <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                  2. Escribe aquí el Correo Electrónico Receptor de Facturas <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  autoFocus
+                  value={emailAddress}
+                  onChange={e => setEmailAddress(e.target.value)}
+                  placeholder="ejemplo: facturas@tuempresa.com"
+                  className="w-full px-3.5 py-2.5 text-sm font-semibold border-2 border-indigo-300 focus:border-indigo-600 rounded-lg outline-none bg-white text-gray-900"
+                />
+              </div>
+
+              {/* 3. Contraseña */}
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block text-[11px] font-bold text-gray-700">
+                    3. Contraseña de Aplicación (App Password / IMAP) {!cfg.hasPassword && <span className="text-red-500">*</span>}
+                  </label>
+                  {cfg.hasPassword && (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                      ✓ Contraseña guardada
+                    </span>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required={!cfg.hasPassword}
+                    value={imapPass}
+                    onChange={e => setImapPass(e.target.value)}
+                    placeholder={cfg.hasPassword ? '•••••••••••••••• (guardada y cifrada)' : 'Ej. abcd efgh ijkl mnop (16 caracteres en Gmail)'}
+                    className="flex-1 px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg text-gray-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass(!showPass)}
+                    className="px-3 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 font-bold"
+                  >
+                    {showPass ? '🙈 Ocultar' : '👁️ Ver'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 4. Servidor IMAP + Puerto + Carpeta */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">Servidor IMAP</label>
+                  <input
+                    type="text"
+                    required
+                    value={imapHost}
+                    onChange={e => setImapHost(e.target.value)}
+                    className="w-full px-2.5 py-2 font-mono text-xs border border-gray-300 rounded-lg text-gray-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">Puerto SSL</label>
+                  <input
+                    type="number"
+                    value={imapPort}
+                    onChange={e => setImapPort(e.target.value)}
+                    className="w-full px-2.5 py-2 font-mono text-xs border border-gray-300 rounded-lg text-gray-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">Carpeta</label>
+                  <input
+                    type="text"
+                    value={mailboxFolder}
+                    onChange={e => setMailboxFolder(e.target.value)}
+                    className="w-full px-2.5 py-2 font-mono text-xs border border-gray-300 rounded-lg text-gray-900"
+                  />
+                </div>
+              </div>
+
+              {/* 5. NIT + Frecuencia */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">NIT de tu Empresa (Receptor DTE)</label>
+                  <input
+                    type="text"
+                    value={companyNit}
+                    onChange={e => setCompanyNit(e.target.value)}
+                    className="w-full px-3 py-2 font-mono text-xs border border-gray-300 rounded-lg text-gray-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-600 mb-1">Revisar Correos Cada:</label>
+                  <select
+                    value={pollSeconds}
+                    onChange={e => setPollSeconds(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg text-gray-900"
+                  >
+                    <option value={60}>Cada 1 minuto (Tiempo Real)</option>
+                    <option value={120}>Cada 2 minutos (Recomendado)</option>
+                    <option value={300}>Cada 5 minutos</option>
+                    <option value={600}>Cada 10 minutos</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Resultado Prueba */}
+              {(testResult || cfg.lastTestMessage) && (
+                <div className={`p-3 rounded-xl border text-[11px] font-semibold ${
+                  (testResult ? testResult.ok : cfg.lastTestStatus === 'OK')
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}>
+                  {testResult ? testResult.msg : cfg.lastTestMessage}
+                </div>
+              )}
+
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
+                <strong>Tip Gmail / Microsoft 365:</strong> Genera una <em>Contraseña de Aplicación</em> de 16 caracteres desde Seguridad de tu cuenta. En correo propio cPanel usa <code className="bg-white px-1 rounded">mail.tudominio.com</code> y tu contraseña normal.
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-2 border-t">
+                <button
+                  type="button"
+                  onClick={handleTestEmailConnection}
+                  disabled={Boolean(busyAction)}
+                  className="flex-1 py-2.5 px-4 bg-white hover:bg-gray-50 text-indigo-800 border-2 border-indigo-300 font-bold rounded-xl transition"
+                >
+                  {busyAction === 'test_connection' ? '⏳ Probando...' : '🔌 Probar Conexión IMAP'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={Boolean(busyAction)}
+                  className="flex-1 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 text-white font-black rounded-xl shadow transition"
+                >
+                  {busyAction === 'save_config' ? '⏳ Guardando...' : '💾 Guardar y Activar Buzón'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowConfigModal(false)}
+                  className="py-2.5 px-4 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
