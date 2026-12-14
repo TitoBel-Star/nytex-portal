@@ -638,6 +638,24 @@ const AccountingAutoRule = sequelize.define('AccountingAutoRule', {
   isActive: { type: DataTypes.BOOLEAN, defaultValue: true }
 });
 
+// [12.G2] Configuración Persistente del Buzón de Correo Electrónico para Facturas DTE (UI + BD)
+const DteMailConfig = sequelize.define('DteMailConfig', {
+  configKey: { type: DataTypes.STRING, unique: true, defaultValue: 'DEFAULT' },
+  providerPreset: { type: DataTypes.STRING, defaultValue: 'gmail' }, // 'gmail', 'outlook', 'yahoo', 'custom'
+  emailAddress: { type: DataTypes.STRING, defaultValue: '' },
+  imapHost: { type: DataTypes.STRING, defaultValue: 'imap.gmail.com' },
+  imapPort: { type: DataTypes.INTEGER, defaultValue: 993 },
+  imapSecure: { type: DataTypes.BOOLEAN, defaultValue: true },
+  imapPassEnc: { type: DataTypes.TEXT, allowNull: true },
+  mailbox: { type: DataTypes.STRING, defaultValue: 'INBOX' },
+  companyNit: { type: DataTypes.STRING, defaultValue: '0614-290524-101-8' },
+  pollSeconds: { type: DataTypes.INTEGER, defaultValue: 120 },
+  autoSyncEnabled: { type: DataTypes.BOOLEAN, defaultValue: true },
+  lastTestedAt: { type: DataTypes.STRING, allowNull: true },
+  lastTestStatus: { type: DataTypes.STRING, allowNull: true }, // 'OK' | 'ERROR'
+  lastTestMessage: { type: DataTypes.STRING, allowNull: true }
+});
+
 // =========================================================================
 // --- MODELOS DEL CIRCUITO DE TALENTO HUMANO Y NÓMINA ([13] RRHH & [14] NÓMINA) ---
 // =========================================================================
@@ -5539,6 +5557,38 @@ const dteImapSyncState = {
   lastError: null
 };
 
+let dteImapPollTimer = null;
+
+function getDteSecretKey() {
+  const seed = process.env.DTE_SECRET_KEY || process.env.JWT_SECRET || 'nytex-erp-dte-mailbox-key-2026';
+  return crypto.createHash('sha256').update(String(seed)).digest();
+}
+
+function encryptDteSecret(plainText) {
+  if (!plainText) return null;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getDteSecretKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(String(plainText), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+function decryptDteSecret(stored) {
+  if (!stored) return '';
+  try {
+    const parts = String(stored).split(':');
+    if (parts.length !== 3) return String(stored);
+    const iv = Buffer.from(parts[0], 'hex');
+    const tag = Buffer.from(parts[1], 'hex');
+    const data = Buffer.from(parts[2], 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getDteSecretKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
 function getDteImapConfig() {
   const host = (process.env.DTE_IMAP_HOST || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_HOST : '') || '').trim();
   const user = (process.env.DTE_IMAP_USER || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_USER : '') || '').trim();
@@ -5550,20 +5600,75 @@ function getDteImapConfig() {
   const mailbox = (process.env.DTE_IMAP_MAILBOX || 'INBOX').trim();
   const pollSeconds = Math.max(60, parseInt(process.env.DTE_IMAP_POLL_SECONDS || '120', 10));
   const companyNit = (process.env.DTE_COMPANY_NIT || '0614-290524-101-8').trim();
-  const displayEmail = user || 'facturas@nytex.com';
+  const displayEmail = user || '';
 
   return {
     configured: Boolean(host && user && pass),
-    host: host || 'imap.tudominio.com',
+    source: host && user && pass ? 'env' : 'none',
+    providerPreset: host.includes('gmail') ? 'gmail' : host.includes('office365') || host.includes('outlook') ? 'outlook' : host.includes('yahoo') ? 'yahoo' : 'custom',
+    host: host || 'imap.gmail.com',
     port,
     secure,
     user: displayEmail,
     pass,
+    hasPassword: Boolean(pass),
     mailbox,
     pollSeconds,
+    autoSyncEnabled: true,
     companyNit,
-    webhookPath: '/api/contabilidad/buzon-dte/webhook'
+    webhookPath: '/api/contabilidad/buzon-dte/webhook',
+    lastTestedAt: null,
+    lastTestStatus: null,
+    lastTestMessage: null
   };
+}
+
+async function getEffectiveDteImapConfig() {
+  const envCfg = getDteImapConfig();
+  try {
+    const dbCfg = await DteMailConfig.findOne({ where: { configKey: 'DEFAULT' } });
+    if (dbCfg && (dbCfg.emailAddress || dbCfg.imapHost)) {
+      const decryptedPass = decryptDteSecret(dbCfg.imapPassEnc) || envCfg.pass;
+      const host = (dbCfg.imapHost || envCfg.host || '').trim();
+      const user = (dbCfg.emailAddress || envCfg.user || '').trim();
+      return {
+        configured: Boolean(host && user && decryptedPass),
+        source: 'database',
+        providerPreset: dbCfg.providerPreset || 'gmail',
+        host,
+        port: parseInt(dbCfg.imapPort, 10) || 993,
+        secure: dbCfg.imapSecure !== false,
+        user,
+        pass: decryptedPass,
+        hasPassword: Boolean(decryptedPass),
+        mailbox: (dbCfg.mailbox || 'INBOX').trim(),
+        pollSeconds: Math.max(60, parseInt(dbCfg.pollSeconds, 10) || 120),
+        autoSyncEnabled: dbCfg.autoSyncEnabled !== false,
+        companyNit: (dbCfg.companyNit || envCfg.companyNit).trim(),
+        webhookPath: '/api/contabilidad/buzon-dte/webhook',
+        lastTestedAt: dbCfg.lastTestedAt || null,
+        lastTestStatus: dbCfg.lastTestStatus || null,
+        lastTestMessage: dbCfg.lastTestMessage || null
+      };
+    }
+  } catch (e) {
+    console.log('[DTE Config] Usando fallback env:', e.message);
+  }
+  return envCfg;
+}
+
+async function scheduleDteImapPoller() {
+  if (dteImapPollTimer) {
+    clearInterval(dteImapPollTimer);
+    dteImapPollTimer = null;
+  }
+  const cfg = await getEffectiveDteImapConfig();
+  if (cfg.configured && cfg.autoSyncEnabled) {
+    console.log(`📧 [BUZÓN DTE IMAP] Sincronización automática activa para ${cfg.user} (${cfg.host}) cada ${cfg.pollSeconds}s.`);
+    dteImapPollTimer = setInterval(() => {
+      syncDteImapInbox().catch(() => {});
+    }, cfg.pollSeconds * 1000);
+  }
 }
 
 function normalizeDteTypeCode(rawType) {
@@ -6131,7 +6236,7 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
 
 // Worker IMAP Real para el Buzón de Facturas de Proveedores (DTE JSON / PDF)
 async function syncDteImapInbox() {
-  const cfg = getDteImapConfig();
+  const cfg = await getEffectiveDteImapConfig();
   if (!cfg.configured) {
     return {
       success: false,
@@ -6140,7 +6245,7 @@ async function syncDteImapInbox() {
       quarantinedCount: 0,
       duplicateCount: 0,
       checkedCount: 0,
-      error: 'Buzón IMAP Fiscal no configurado aún en variables de entorno (configure DTE_IMAP_HOST, DTE_IMAP_USER y DTE_IMAP_PASS, o use el Webhook / Carga JSON).'
+      error: 'Aún no ha configurado el correo receptor. Vaya a la pestaña "⚙️ Configurar Correo Receptor", escriba su correo y contraseña de aplicación y guarde.'
     };
   }
   if (dteImapSyncState.isRunning) {
@@ -6190,23 +6295,47 @@ async function syncDteImapInbox() {
 
         const attachments = Array.isArray(parsedMail.attachments) ? parsedMail.attachments : [];
         const jsonAttachments = attachments.filter(a => String(a.filename || '').toLowerCase().endsWith('.json') || String(a.contentType || '').includes('json'));
+        const pdfAttachments = attachments.filter(a => String(a.filename || '').toLowerCase().endsWith('.pdf') || String(a.contentType || '').includes('pdf'));
 
-        for (const att of jsonAttachments) {
-          try {
-            const rawJson = JSON.parse(att.content.toString('utf8'));
-            const result = await processInboundDteDocument(rawJson, {
-              channel: 'Correo IMAP',
-              senderEmail,
-              emailSubject,
-              attachmentName: att.filename || 'DTE.json',
-              rfcMessageId
-            });
-            if (result.duplicate) duplicateCount += 1;
-            else if (result.quarantined) quarantinedCount += 1;
-            else if (result.success) processedCount += 1;
-          } catch (parseErr) {
-            console.log('[DTE IMAP] Adjunto JSON omitido (no es DTE válido):', att.filename, parseErr.message);
+        if (jsonAttachments.length > 0) {
+          for (const att of jsonAttachments) {
+            try {
+              const rawJson = JSON.parse(att.content.toString('utf8'));
+              const result = await processInboundDteDocument(rawJson, {
+                channel: 'Correo IMAP',
+                senderEmail,
+                emailSubject,
+                attachmentName: att.filename || 'DTE.json',
+                rfcMessageId
+              });
+              if (result.duplicate) duplicateCount += 1;
+              else if (result.quarantined) quarantinedCount += 1;
+              else if (result.success) processedCount += 1;
+            } catch (parseErr) {
+              console.log('[DTE IMAP] Adjunto JSON omitido (no es DTE válido):', att.filename, parseErr.message);
+            }
           }
+        } else if (pdfAttachments.length > 0 && /(factura|dte|ccf|cr[eé]dito fiscal|consumidor final|comprobante)/i.test(`${emailSubject} ${pdfAttachments[0].filename || ''}`)) {
+          // Si el proveedor solo envió PDF sin JSON DTE, se registra en Cuarentena para revisión/aprobación sin perder ningún comprobante
+          const pdfAtt = pdfAttachments[0];
+          const isCF = /consumidor\s*final|fcf|dte-?01/i.test(`${emailSubject} ${pdfAtt.filename || ''}`);
+          const result = await processInboundDteDocument({
+            dteType: isCF ? 'DTE-01' : 'DTE-03',
+            vendorName: parsedMail.from?.value?.[0]?.name || senderEmail.split('@')[0],
+            vendorNit: 'PENDIENTE-PDF',
+            numeroControl: `PDF-${Date.now().toString().slice(-6)}`,
+            selloRecepcion: null,
+            subtotal: 0,
+            totalAmount: 0,
+            concept: `${emailSubject} (Adjunto PDF sin JSON DTE)`
+          }, {
+            channel: 'Correo IMAP (Solo PDF)',
+            senderEmail,
+            emailSubject,
+            attachmentName: pdfAtt.filename || 'Factura.pdf',
+            rfcMessageId
+          });
+          if (result.quarantined) quarantinedCount += 1;
         }
       }
     } finally {
@@ -6244,9 +6373,10 @@ async function syncDteImapInbox() {
 // Endpoint 1: Obtener estado completo del Buzón DTE Automático, facturas procesadas y reglas
 app.get('/api/contabilidad/buzon-dte', async (req, res) => {
   try {
-    const [invoices, rules] = await Promise.all([
+    const [invoices, rules, effectiveCfg] = await Promise.all([
       InboundDteInvoice.findAll({ order: [['id', 'DESC']] }),
-      AccountingAutoRule.findAll({ order: [['priority', 'ASC'], ['id', 'ASC']] })
+      AccountingAutoRule.findAll({ order: [['priority', 'ASC'], ['id', 'ASC']] }),
+      getEffectiveDteImapConfig()
     ]);
 
     const contabilizadas = invoices.filter(i => i.status === 'Contabilizada');
@@ -6258,7 +6388,7 @@ app.get('/api/contabilidad/buzon-dte', async (req, res) => {
 
     res.json({
       config: {
-        ...getDteImapConfig(),
+        ...effectiveCfg,
         pass: undefined // nunca exponer contraseñas al cliente
       },
       syncState: dteImapSyncState,
@@ -6277,6 +6407,129 @@ app.get('/api/contabilidad/buzon-dte', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Endpoint 1.B: Guardar Configuración del Correo Electrónico Receptor de Facturas DTE desde la UI
+app.post('/api/contabilidad/buzon-dte/config', async (req, res) => {
+  try {
+    const {
+      providerPreset = 'gmail',
+      emailAddress = '',
+      imapHost = 'imap.gmail.com',
+      imapPort = 993,
+      imapSecure = true,
+      imapPass = '',
+      mailbox = 'INBOX',
+      companyNit = '0614-290524-101-8',
+      pollSeconds = 120,
+      autoSyncEnabled = true
+    } = req.body || {};
+
+    const cleanEmail = String(emailAddress || '').trim();
+    const cleanHost = String(imapHost || '').trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      return res.status(400).json({ error: 'Ingrese una dirección de correo electrónico válida (ej. facturas@suempresa.com).' });
+    }
+    if (!cleanHost) {
+      return res.status(400).json({ error: 'Ingrese el servidor IMAP (ej. imap.gmail.com o outlook.office365.com).' });
+    }
+
+    let rec = await DteMailConfig.findOne({ where: { configKey: 'DEFAULT' } });
+    const encryptedNewPass = imapPass && String(imapPass).trim()
+      ? encryptDteSecret(String(imapPass).trim())
+      : (rec ? rec.imapPassEnc : null);
+
+    const payload = {
+      configKey: 'DEFAULT',
+      providerPreset,
+      emailAddress: cleanEmail,
+      imapHost: cleanHost,
+      imapPort: parseInt(imapPort, 10) || 993,
+      imapSecure: Boolean(imapSecure),
+      imapPassEnc: encryptedNewPass,
+      mailbox: String(mailbox || 'INBOX').trim(),
+      companyNit: String(companyNit || '0614-290524-101-8').trim(),
+      pollSeconds: Math.max(60, parseInt(pollSeconds, 10) || 120),
+      autoSyncEnabled: Boolean(autoSyncEnabled)
+    };
+
+    if (rec) {
+      await rec.update(payload);
+    } else {
+      rec = await DteMailConfig.create(payload);
+    }
+
+    await scheduleDteImapPoller();
+    const effective = await getEffectiveDteImapConfig();
+
+    res.json({
+      success: true,
+      config: { ...effective, pass: undefined },
+      message: effective.configured
+        ? `✅ Correo receptor ${cleanEmail} guardado y activado. El sistema revisará automáticamente nuevas facturas cada ${effective.pollSeconds} segundos.`
+        : `Correo ${cleanEmail} guardado. Falta ingresar la contraseña / contraseña de aplicación IMAP para activar la lectura automática.`
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Endpoint 1.C: Probar Conexión IMAP Real contra el Correo Configurado
+app.post('/api/contabilidad/buzon-dte/test-connection', async (req, res) => {
+  let client = null;
+  try {
+    const saved = await getEffectiveDteImapConfig();
+    const body = req.body || {};
+    const host = String(body.imapHost || saved.host || '').trim();
+    const port = parseInt(body.imapPort || saved.port || 993, 10);
+    const secure = body.imapSecure !== undefined ? Boolean(body.imapSecure) : saved.secure;
+    const user = String(body.emailAddress || saved.user || '').trim();
+    const pass = (body.imapPass && String(body.imapPass).trim()) ? String(body.imapPass).trim() : saved.pass;
+    const mailbox = String(body.mailbox || saved.mailbox || 'INBOX').trim();
+
+    if (!host || !user || !pass) {
+      return res.status(400).json({
+        success: false,
+        error: 'Complete el Correo Electrónico, Servidor IMAP y Contraseña de Aplicación antes de probar la conexión.'
+      });
+    }
+
+    const { ImapFlow } = require('imapflow');
+    client = new ImapFlow({
+      host,
+      port,
+      secure,
+      auth: { user, pass },
+      logger: false,
+      socketTimeout: 15000
+    });
+
+    await client.connect();
+    const status = await client.status(mailbox, { messages: true, unseen: true });
+    await client.logout();
+
+    const msg = `Conexión IMAP exitosa con ${user} (${host}). Carpeta ${mailbox}: ${status.messages ?? 0} correos totales (${status.unseen ?? 0} sin leer).`;
+    await DteMailConfig.update(
+      { lastTestedAt: new Date().toISOString(), lastTestStatus: 'OK', lastTestMessage: msg },
+      { where: { configKey: 'DEFAULT' } }
+    );
+
+    res.json({ success: true, message: msg, messages: status.messages ?? 0, unseen: status.unseen ?? 0 });
+  } catch (err) {
+    let hint = err.message;
+    if (/AUTHENTICATIONFAILED|Invalid credentials|Application-specific password|LOGIN failed/i.test(err.message || '')) {
+      hint = 'Credenciales rechazadas por el proveedor de correo. En Gmail o Microsoft 365 debe generar una "Contraseña de Aplicación" de 16 caracteres (no su contraseña normal) y habilitar el acceso IMAP.';
+    }
+    await DteMailConfig.update(
+      { lastTestedAt: new Date().toISOString(), lastTestStatus: 'ERROR', lastTestMessage: hint },
+      { where: { configKey: 'DEFAULT' } }
+    ).catch(() => {});
+    res.status(400).json({ success: false, error: hint });
+  } finally {
+    if (client) {
+      try { await client.close(); } catch (_) {}
+    }
   }
 });
 
@@ -11006,12 +11259,7 @@ async function startServer() {
         setTimeout(() => { syncImapInbox().catch(() => {}); }, 8000);
         setInterval(() => { syncImapInbox().catch(() => {}); }, imapCfg.pollSeconds * 1000);
       }
-      const dteCfg = getDteImapConfig();
-      if (dteCfg.configured) {
-        console.log(`📧 [BUZÓN DTE IMAP] Ingesta automática de facturas activa para ${dteCfg.user} (${dteCfg.host}) cada ${dteCfg.pollSeconds}s.`);
-        setTimeout(() => { syncDteImapInbox().catch(() => {}); }, 12000);
-        setInterval(() => { syncDteImapInbox().catch(() => {}); }, dteCfg.pollSeconds * 1000);
-      }
+      scheduleDteImapPoller().catch(() => {});
     });
   } catch (error) {
     console.error('Error al conectar la base de datos:', error);

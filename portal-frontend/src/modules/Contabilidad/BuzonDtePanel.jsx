@@ -1,4 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+
+const EMAIL_PROVIDER_PRESETS = {
+  gmail: { label: 'Gmail / Google Workspace', host: 'imap.gmail.com', port: 993, secure: true },
+  outlook: { label: 'Outlook / Microsoft 365', host: 'outlook.office365.com', port: 993, secure: true },
+  yahoo: { label: 'Yahoo Mail', host: 'imap.mail.yahoo.com', port: 993, secure: true },
+  custom: { label: 'Correo Propio / cPanel / Zoho', host: 'mail.tuempresa.com', port: 993, secure: true }
+};
 
 export default function BuzonDtePanel({
   buzonData,
@@ -12,6 +19,21 @@ export default function BuzonDtePanel({
   const [statusFilter, setStatusFilter] = useState('Todas'); // 'Todas' | 'Contabilizada' | 'Cuarentena' | 'Duplicada'
   const [busyAction, setBusyAction] = useState(null);
   const [uploadingJson, setUploadingJson] = useState(false);
+
+  // Estado formulario Configuración de Correo Receptor (IMAP)
+  const [providerPreset, setProviderPreset] = useState('gmail');
+  const [emailAddress, setEmailAddress] = useState('');
+  const [imapHost, setImapHost] = useState('imap.gmail.com');
+  const [imapPort, setImapPort] = useState(993);
+  const [imapSecure, setImapSecure] = useState(true);
+  const [imapPass, setImapPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [mailboxFolder, setMailboxFolder] = useState('INBOX');
+  const [companyNit, setCompanyNit] = useState('0614-290524-101-8');
+  const [pollSeconds, setPollSeconds] = useState(120);
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState(true);
+  const [testResult, setTestResult] = useState(null);
+  const [configLoadedFromServer, setConfigLoadedFromServer] = useState(false);
 
   // Estado formulario nueva regla automática
   const [ruleName, setRuleName] = useState('');
@@ -37,11 +59,110 @@ export default function BuzonDtePanel({
   };
   const cfg = buzonData?.config || {
     configured: false,
-    user: 'facturas@nytex.com',
-    host: 'imap.tudominio.com',
+    user: '',
+    host: 'imap.gmail.com',
     port: 993,
+    secure: true,
+    hasPassword: false,
+    mailbox: 'INBOX',
+    pollSeconds: 120,
+    autoSyncEnabled: true,
     companyNit: '0614-290524-101-8',
     webhookPath: '/api/contabilidad/buzon-dte/webhook'
+  };
+
+  useEffect(() => {
+    if (buzonData?.config && !configLoadedFromServer) {
+      const c = buzonData.config;
+      setProviderPreset(c.providerPreset || 'gmail');
+      setEmailAddress(c.user || '');
+      setImapHost(c.host || 'imap.gmail.com');
+      setImapPort(c.port || 993);
+      setImapSecure(c.secure !== false);
+      setMailboxFolder(c.mailbox || 'INBOX');
+      setCompanyNit(c.companyNit || '0614-290524-101-8');
+      setPollSeconds(c.pollSeconds || 120);
+      setAutoSyncEnabled(c.autoSyncEnabled !== false);
+      setConfigLoadedFromServer(true);
+    }
+  }, [buzonData, configLoadedFromServer]);
+
+  const handleSelectProviderPreset = (presetKey) => {
+    setProviderPreset(presetKey);
+    const p = EMAIL_PROVIDER_PRESETS[presetKey];
+    if (p) {
+      setImapHost(p.host);
+      setImapPort(p.port);
+      setImapSecure(p.secure);
+    }
+  };
+
+  const handleSaveEmailConfig = async (e) => {
+    e.preventDefault();
+    setBusyAction('save_config');
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/contabilidad/buzon-dte/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerPreset,
+          emailAddress,
+          imapHost,
+          imapPort,
+          imapSecure,
+          imapPass,
+          mailbox: mailboxFolder,
+          companyNit,
+          pollSeconds,
+          autoSyncEnabled
+        })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setImapPass('');
+        onNotify?.({ type: 'success', msg: data.message });
+        await onRefresh?.();
+      } else {
+        onNotify?.({ type: 'error', msg: data.error || 'Error guardando configuración de correo.' });
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleTestEmailConnection = async () => {
+    setBusyAction('test_connection');
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/contabilidad/buzon-dte/test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          emailAddress,
+          imapHost,
+          imapPort,
+          imapSecure,
+          imapPass,
+          mailbox: mailboxFolder
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setTestResult({ ok: true, msg: data.message });
+        onNotify?.({ type: 'success', msg: data.message });
+        await onRefresh?.();
+      } else {
+        setTestResult({ ok: false, msg: data.error || 'No se pudo conectar al buzón IMAP.' });
+        onNotify?.({ type: 'error', msg: data.error || 'Error de conexión IMAP.' });
+      }
+    } catch (err) {
+      setTestResult({ ok: false, msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const filteredInvoices = invoices.filter(inv => {
@@ -281,7 +402,7 @@ export default function BuzonDtePanel({
                   ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
                   : 'bg-amber-500/20 text-amber-200 border-amber-400/30'
               }`}>
-                {cfg.configured ? `🟢 IMAP Activo: ${cfg.user}` : `🟡 Buzón: ${cfg.user} (Webhook & JSON Listos)`}
+                {cfg.configured ? `🟢 Correo Activo: ${cfg.user}` : `🟡 Correo Receptor Sin Configurar — Clic en "Configurar Correo"`}
               </span>
             </div>
             <h3 className="text-xl font-black">
@@ -293,6 +414,13 @@ export default function BuzonDtePanel({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setSubTab('Configuracion')}
+              className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black rounded-lg shadow transition flex items-center gap-1.5"
+            >
+              <span>✉️</span>
+              <span>Configurar Correo Receptor</span>
+            </button>
             <label className="cursor-pointer px-3.5 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-lg shadow transition flex items-center gap-1.5">
               <span>📎</span>
               <span>{uploadingJson ? 'Procesando JSON...' : 'Subir JSON DTE Real'}</span>
@@ -776,49 +904,237 @@ export default function BuzonDtePanel({
       )}
 
       {/* ================================================================ */}
-      {/* SUB-VISTA 3: CONFIGURACIÓN IMAP, WEBHOOK & CICLO COMPLETO        */}
+      {/* SUB-VISTA 3: CONFIGURACIÓN DE CORREO RECEPTOR (IMAP) & WEBHOOK   */}
       {/* ================================================================ */}
       {subTab === 'Configuracion' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-            <h4 className="font-bold text-sm text-gray-900 border-b pb-2">
-              📬 Opción A (Directa): Buzón Dedicado IMAP (Gmail / Microsoft 365 / cPanel)
-            </h4>
-            <p className="text-gray-600 leading-relaxed">
-              Cree un correo exclusivo para proveedores (ej. <code className="bg-gray-100 px-1.5 py-0.5 rounded font-bold">facturas@suempresa.com</code>) y defina estas variables de entorno en el servidor (o en Render Environment Variables). El worker revisará correos cada 2 minutos automáticamente:
-            </p>
-            <div className="bg-slate-900 text-emerald-300 font-mono text-[11px] p-4 rounded-xl space-y-1 overflow-x-auto">
-              <div>DTE_IMAP_HOST=imap.gmail.com <span className="text-slate-400"># o outlook.office365.com</span></div>
-              <div>DTE_IMAP_PORT=993</div>
-              <div>DTE_IMAP_USER=facturas@suempresa.com</div>
-              <div>DTE_IMAP_PASS=clave_de_aplicacion_16_digitos</div>
-              <div>DTE_COMPANY_NIT=0614-290524-101-8</div>
-              <div>DTE_IMAP_POLL_SECONDS=120</div>
+          {/* FORMULARIO DIRECTO PARA ESCRIBIR EL CORREO RECEPTOR */}
+          <form onSubmit={handleSaveEmailConfig} className="bg-white border-2 border-indigo-200 rounded-2xl p-6 shadow-sm space-y-4">
+            <div className="flex items-start justify-between gap-2 border-b pb-3">
+              <div>
+                <h4 className="font-black text-sm text-indigo-950">
+                  ✉️ Configurar Correo Electrónico donde Llegan las Facturas
+                </h4>
+                <p className="text-[11px] text-gray-500 mt-0.5">
+                  Escriba aquí la cuenta de correo de su empresa donde los proveedores envían los DTE / Consumidor Final. Contabilidad leerá este buzón automáticamente.
+                </p>
+              </div>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                cfg.configured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+              }`}>
+                {cfg.configured ? '● Conectado' : '○ Pendiente'}
+              </span>
             </div>
-            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-900">
-              <strong>Estado Actual en Servidor:</strong> {cfg.configured ? `Conectado a ${cfg.user} (${cfg.host})` : 'Pendiente de configurar credenciales IMAP en variables de entorno. Mientras tanto, el Webhook y la Carga JSON están 100% activos.'}
-            </div>
-          </div>
 
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-            <h4 className="font-bold text-sm text-gray-900 border-b pb-2">
-              🌐 Opción B (En la Nube): Inbound Email Webhook (SendGrid / Mailgun / Make / n8n)
-            </h4>
-            <p className="text-gray-600 leading-relaxed">
-              Configure su reenviador de correo (SendGrid Inbound Parse, Mailgun Routes, Microsoft Power Automate o Make/n8n) para enviar cada JSON DTE recibido directamente a este endpoint:
-            </p>
-            <div className="p-3 bg-gray-100 border border-gray-300 rounded-lg font-mono text-[11px] break-all font-bold text-indigo-900">
-              POST {webhookFullUrl}
+            {/* Selector rápido de proveedor */}
+            <div>
+              <label className="block text-[11px] font-bold text-gray-700 mb-1.5">
+                1. Seleccione su proveedor de correo:
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {Object.entries(EMAIL_PROVIDER_PRESETS).map(([key, info]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleSelectProviderPreset(key)}
+                    className={`px-3 py-2 rounded-lg border text-left font-bold transition ${
+                      providerPreset === key
+                        ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
+                        : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                    }`}
+                  >
+                    {info.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="space-y-1.5 text-gray-700">
-              <div className="font-bold text-gray-900">Tratamiento Tributario Automático Garantizado:</div>
-              <ul className="list-disc pl-5 space-y-1">
-                <li><strong>DTE-03 (Crédito Fiscal):</strong> Carga Costo/Gasto + <strong>13% IVA Crédito Fiscal (1108-01)</strong>, calcula retención 1% si aplica y alimenta Libro de Compras + <strong>F-07</strong>.</li>
-                <li><strong>DTE-01 (Consumidor Final):</strong> <strong>NO acredita IVA</strong> (evita multas del MH); carga 100% a Gasto Operacional/Centro de Costos y lo excluye del Crédito Fiscal F-07.</li>
-                <li><strong>DTE-14 (Sujeto Excluido):</strong> Retiene automáticamente <strong>10% ISR (2106-08)</strong> y alimenta <strong>F-14</strong> + <strong>F-910</strong>.</li>
-                <li><strong>DTE-05 (Nota de Crédito):</strong> Revierte CxP y reduce Crédito Fiscal IVA en F-07.</li>
-                <li><strong>Pago Bancario ([10] Tesorería):</strong> Al dispersar el pago de la CxP generada, cierra el ciclo con la <strong>Póliza de Egreso</strong> (Cargo Proveedor 2101-01-XX / Abono Bancos 1101-01).</li>
-              </ul>
+
+            {/* Correo Electrónico */}
+            <div>
+              <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                2. Correo Electrónico Receptor de Facturas <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="email"
+                required
+                value={emailAddress}
+                onChange={e => setEmailAddress(e.target.value)}
+                placeholder="ejemplo: facturas@tuempresa.com"
+                className="w-full px-3 py-2.5 text-sm font-semibold border-2 border-indigo-200 focus:border-indigo-500 rounded-lg outline-none"
+              />
+            </div>
+
+            {/* Contraseña / Contraseña de Aplicación */}
+            <div>
+              <div className="flex justify-between items-center mb-1">
+                <label className="block text-[11px] font-bold text-gray-700">
+                  3. Contraseña de Aplicación (App Password / IMAP) {!cfg.hasPassword && <span className="text-red-500">*</span>}
+                </label>
+                {cfg.hasPassword && (
+                  <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                    ✓ Contraseña guardada (deje vacío para conservarla)
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  required={!cfg.hasPassword}
+                  value={imapPass}
+                  onChange={e => setImapPass(e.target.value)}
+                  placeholder={cfg.hasPassword ? '•••••••••••••••• (guardada y cifrada)' : 'Ej. abcd efgh ijkl mnop (16 caracteres en Gmail)'}
+                  className="flex-1 px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass(!showPass)}
+                  className="px-3 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 font-bold"
+                >
+                  {showPass ? '🙈 Ocultar' : '👁️ Ver'}
+                </button>
+              </div>
+            </div>
+
+            {/* Servidor IMAP + Puerto + Carpeta */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="sm:col-span-1">
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Servidor IMAP</label>
+                <input
+                  type="text"
+                  required
+                  value={imapHost}
+                  onChange={e => setImapHost(e.target.value)}
+                  className="w-full px-2.5 py-2 font-mono text-xs border border-gray-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Puerto SSL</label>
+                <input
+                  type="number"
+                  value={imapPort}
+                  onChange={e => setImapPort(e.target.value)}
+                  className="w-full px-2.5 py-2 font-mono text-xs border border-gray-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Carpeta a Leer</label>
+                <input
+                  type="text"
+                  value={mailboxFolder}
+                  onChange={e => setMailboxFolder(e.target.value)}
+                  placeholder="INBOX"
+                  className="w-full px-2.5 py-2 font-mono text-xs border border-gray-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            {/* NIT de la Empresa + Frecuencia */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">NIT de su Empresa (Receptor DTE)</label>
+                <input
+                  type="text"
+                  value={companyNit}
+                  onChange={e => setCompanyNit(e.target.value)}
+                  placeholder="0614-290524-101-8"
+                  className="w-full px-3 py-2 font-mono text-xs border border-gray-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-gray-600 mb-1">Revisar Correos Cada:</label>
+                <select
+                  value={pollSeconds}
+                  onChange={e => setPollSeconds(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg"
+                >
+                  <option value={60}>Cada 1 minuto (Tiempo Real)</option>
+                  <option value={120}>Cada 2 minutos (Recomendado)</option>
+                  <option value={300}>Cada 5 minutos</option>
+                  <option value={600}>Cada 10 minutos</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Toggle Auto-Sync */}
+            <label className="flex items-center gap-2.5 p-3 bg-emerald-50 border border-emerald-200 rounded-xl cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoSyncEnabled}
+                onChange={e => setAutoSyncEnabled(e.target.checked)}
+                className="w-4 h-4 accent-emerald-600"
+              />
+              <div>
+                <div className="font-bold text-emerald-950">Activar Lectura y Contabilización Automática en Segundo Plano</div>
+                <div className="text-[11px] text-emerald-800">
+                  Sube las facturas DTE/Consumidor Final y crea CxP + Partida Contable automáticamente sin abrir el sistema.
+                </div>
+              </div>
+            </label>
+
+            {/* Resultado de Prueba de Conexión */}
+            {(testResult || cfg.lastTestMessage) && (
+              <div className={`p-3 rounded-xl border text-[11px] font-semibold ${
+                (testResult ? testResult.ok : cfg.lastTestStatus === 'OK')
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}>
+                {testResult ? testResult.msg : cfg.lastTestMessage}
+              </div>
+            )}
+
+            {/* Botones de Acción */}
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleTestEmailConnection}
+                disabled={Boolean(busyAction)}
+                className="flex-1 py-2.5 px-4 bg-white hover:bg-gray-50 text-indigo-800 border-2 border-indigo-300 font-bold rounded-xl transition"
+              >
+                {busyAction === 'test_connection' ? '⏳ Probando...' : '🔌 Probar Conexión IMAP'}
+              </button>
+              <button
+                type="submit"
+                disabled={Boolean(busyAction)}
+                className="flex-1 py-2.5 px-4 bg-indigo-700 hover:bg-indigo-800 text-white font-black rounded-xl shadow transition"
+              >
+                {busyAction === 'save_config' ? '⏳ Guardando...' : '💾 Guardar y Activar Buzón'}
+              </button>
+            </div>
+          </form>
+
+          {/* GUÍA RÁPIDA + WEBHOOK ALTERNATIVO */}
+          <div className="space-y-4">
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-2.5">
+              <h4 className="font-black text-sm text-amber-950">
+                🔑 ¿Cómo obtener la Contraseña de Aplicación en Gmail o Microsoft 365?
+              </h4>
+              <ol className="list-decimal pl-5 space-y-1.5 text-amber-900 leading-relaxed">
+                <li><strong>En Gmail / Google Workspace:</strong> Entre a <em>Cuenta de Google ➔ Seguridad ➔ Verificación en 2 pasos (activarla) ➔ Contraseñas de aplicaciones</em>. Cree una llamada <strong>"NyTEX Contabilidad"</strong> y copie los 16 caracteres en el campo 3.</li>
+                <li><strong>En Outlook / Microsoft 365:</strong> Active IMAP en su buzón y genere una <em>Contraseña de aplicación</em> desde Seguridad de su cuenta Microsoft.</li>
+                <li><strong>En Correo Propio (cPanel / Hostinger / GoDaddy):</strong> Use directamente el servidor <code className="bg-white px-1 rounded">mail.sudominio.com</code>, puerto <code className="bg-white px-1 rounded">993</code> y la contraseña normal del correo.</li>
+                <li>Una vez guardado, haga clic en <strong>🔌 Probar Conexión IMAP</strong> y luego en <strong>🔄 Sincronizar Correo IMAP</strong> para importar las facturas de los últimos 14 días al instante.</li>
+              </ol>
+            </div>
+
+            <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-3">
+              <h4 className="font-bold text-sm text-gray-900 border-b pb-2">
+                🌐 Opción Alternativa (Webhook sin Contraseña IMAP)
+              </h4>
+              <p className="text-gray-600 leading-relaxed">
+                Si prefiere reenviar correos automáticamente desde SendGrid, Mailgun, Microsoft Power Automate, Make o n8n sin ingresar contraseña IMAP, apunte su webhook a:
+              </p>
+              <div className="p-3 bg-gray-100 border border-gray-300 rounded-lg font-mono text-[11px] break-all font-bold text-indigo-900">
+                POST {webhookFullUrl}
+              </div>
+              <div className="space-y-1 text-gray-700 pt-1">
+                <div className="font-bold text-gray-900">Cierre Contable Automático Garantizado:</div>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li><strong>DTE-03 (CCF):</strong> Inventario/Gasto + <strong>13% IVA Crédito Fiscal (1108-01)</strong> ➔ Libro de Compras + <strong>F-07</strong>.</li>
+                  <li><strong>DTE-01 (Consumidor Final):</strong> 100% Gasto (<strong>sin Crédito Fiscal IVA</strong>, no contamina F-07).</li>
+                  <li><strong>DTE-14 (Sujeto Excluido):</strong> Retiene <strong>10% ISR (2106-08)</strong> ➔ <strong>F-14</strong> + <strong>F-910</strong>.</li>
+                  <li><strong>PDF sin JSON:</strong> Si un proveedor envía solo PDF, entra a <strong>Cuarentena</strong> para no perder ningún documento.</li>
+                </ul>
+              </div>
             </div>
           </div>
         </div>
