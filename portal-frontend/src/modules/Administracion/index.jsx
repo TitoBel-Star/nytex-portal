@@ -1377,8 +1377,8 @@ export default function Administracion() {
                   </div>
                 </div>
 
-                {/* TABLERO EJECUTIVO DE ESTADOS Y SLA: REQUERIDAS, EN PROCESO, EN TIEMPO, ATRASADAS, FINALIZADAS */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                {/* TABLERO EJECUTIVO DE ESTADOS Y SLA: REQUERIDAS, EN PROCESO, EN TIEMPO, ATRASADAS, FINALIZADAS, RECHAZADAS */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                   {[
                     {
                       key: 'Requeridas',
@@ -1424,6 +1424,15 @@ export default function Administracion() {
                       icon: '✅',
                       activeCls: 'border-slate-800 bg-slate-100 ring-2 ring-slate-300',
                       numCls: 'text-slate-900'
+                    },
+                    {
+                      key: 'Rechazada',
+                      label: 'Rechazadas',
+                      sub: 'No aprobadas / denegadas',
+                      count: summary.rechazadas || 0,
+                      icon: '⛔',
+                      activeCls: 'border-rose-700 bg-rose-50/80 ring-2 ring-rose-200',
+                      numCls: 'text-rose-800'
                     }
                   ].map((card) => {
                     const isSelected = requestFilter === card.key;
@@ -1552,14 +1561,16 @@ export default function Administracion() {
                   <div className="p-4 border-b border-slate-100 space-y-3">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div className="flex flex-wrap gap-1.5">
-                        {['Todas', 'Requeridas', 'En Proceso', 'En Tiempo', 'Atrasadas', 'Finalizadas', 'Aprobada', 'Enviada a CxP'].map((st) => (
+                        {['Todas', 'Requeridas', 'En Proceso', 'En Tiempo', 'Atrasadas', 'Finalizadas', 'Aprobada', 'Rechazada', 'Enviada a CxP'].map((st) => (
                           <button
                             key={st}
                             onClick={() => setRequestFilter(st)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                               requestFilter === st
                                 ? st === 'Atrasadas'
                                   ? 'bg-rose-600 text-white'
+                                  : st === 'Rechazada'
+                                  ? 'bg-rose-700 text-white'
                                   : st === 'En Tiempo'
                                   ? 'bg-emerald-600 text-white'
                                   : 'bg-blue-600 text-white'
@@ -1739,7 +1750,13 @@ export default function Administracion() {
                               >
                                 {r.priority}
                               </span>
-                              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  r.status === 'Rechazada'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-indigo-50 text-indigo-700 border-indigo-100'
+                                }`}
+                              >
                                 {r.status === 'Completada' ? 'Finalizada' : r.status}
                               </span>
                               {renderSlaBadge(r)}
