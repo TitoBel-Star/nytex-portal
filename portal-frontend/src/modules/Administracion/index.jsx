@@ -1,8 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const fmtMoney = (n) =>
   '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const computeDefaultDueDate = (priority = 'Media') => {
+  const dt = new Date();
+  const p = String(priority || 'Media').toLowerCase();
+  const days = p === 'urgente' ? 1 : p === 'alta' ? 3 : p === 'baja' ? 10 : 5;
+  dt.setDate(dt.getDate() + days);
+  return dt.toISOString().split('T')[0];
+};
+
+const DEFAULT_VIEWER_PROFILE = {
+  key: 'global_default',
+  scope: 'global_manager',
+  employeeCode: '',
+  department: 'Dirección General',
+  name: 'Gerencia General (Acceso Total)'
+};
+
+const loadSavedViewerProfile = () => {
+  try {
+    const raw = sessionStorage.getItem('nytex_admin_req_viewer');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.key && parsed.scope) return parsed;
+    }
+  } catch (_) {}
+  return DEFAULT_VIEWER_PROFILE;
+};
 
 export default function Administracion() {
   const navigate = useNavigate();
@@ -12,21 +39,38 @@ export default function Administracion() {
   const [actionMessage, setActionMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
+  const [viewerProfile, setViewerProfile] = useState(loadSavedViewerProfile);
+  const viewerRef = useRef(viewerProfile);
+  viewerRef.current = viewerProfile;
+
   const [data, setData] = useState({
     kpis: {},
+    viewerContext: DEFAULT_VIEWER_PROFILE,
+    requestSummary: { total: 0, requeridas: 0, enProceso: 0, enTiempo: 0, atrasadas: 0, finalizadas: 0, rechazadas: 0, byDepartment: {} },
     contracts: [],
     requests: [],
     custodies: [],
     fleet: [],
     documents: [],
     budgetLines: [],
-    catalogs: { vendors: [], assets: [], employees: [], expenseAccounts: [] }
+    catalogs: {
+      vendors: [],
+      assets: [],
+      employees: [],
+      authorizedRequesters: [],
+      globalManagers: [],
+      departmentManagers: [],
+      departments: [],
+      expenseAccounts: []
+    }
   });
 
   // Filtros
   const [contractFilter, setContractFilter] = useState('Todos');
   const [contractSearch, setContractSearch] = useState('');
   const [requestFilter, setRequestFilter] = useState('Todas');
+  const [requestDeptFilter, setRequestDeptFilter] = useState('Todos');
+  const [requestSearch, setRequestSearch] = useState('');
   const [docSearch, setDocSearch] = useState('');
 
   // Modales
@@ -51,15 +95,29 @@ export default function Administracion() {
   const [requestForm, setRequestForm] = useState({
     title: '',
     category: 'Mantenimiento Edificio',
-    department: 'Administración',
+    targetDepartment: 'Administración',
+    requesterEmployeeCode: '',
     requesterName: '',
     priority: 'Media',
+    dueDate: computeDefaultDueDate('Media'),
     estimatedAmount: '',
     vendorCode: '',
     vendorName: '',
     accountingCode: '6102-06',
     notes: ''
   });
+
+  const [respondModalReq, setRespondModalReq] = useState(null);
+  const [respondForm, setRespondForm] = useState({
+    responseMessage: '',
+    newStatus: 'En Proceso',
+    estimatedAmount: '',
+    vendorName: '',
+    dueDate: ''
+  });
+
+  const [accessModalOpen, setAccessModalOpen] = useState(false);
+  const [accessDraft, setAccessDraft] = useState([]);
 
   const [custodyModalOpen, setCustodyModalOpen] = useState(false);
   const [custodyForm, setCustodyForm] = useState({
@@ -136,9 +194,16 @@ export default function Administracion() {
     setTimeout(() => setErrorMessage(''), 7000);
   };
 
-  const fetchOverview = async () => {
+  const fetchOverview = async (overrideProfile = null) => {
     try {
-      const res = await fetch('/api/administracion/overview');
+      const active = overrideProfile || viewerRef.current || DEFAULT_VIEWER_PROFILE;
+      const params = new URLSearchParams();
+      if (active.scope) params.set('viewerScope', active.scope);
+      if (active.department) params.set('viewerDepartment', active.department);
+      if (active.employeeCode) params.set('viewerEmployeeCode', active.employeeCode);
+      if (active.name) params.set('viewerName', active.name);
+
+      const res = await fetch(`/api/administracion/overview?${params.toString()}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Error al cargar Administración');
       setData(json);
@@ -160,6 +225,49 @@ export default function Administracion() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
+
+  const handleViewerChange = (selectedKey) => {
+    const emps = data.catalogs?.employees || [];
+    let nextProfile = DEFAULT_VIEWER_PROFILE;
+
+    if (selectedKey === 'global_default') {
+      nextProfile = DEFAULT_VIEWER_PROFILE;
+    } else if (selectedKey.startsWith('emp:')) {
+      const code = selectedKey.slice(4);
+      const emp = emps.find((e) => e.employeeCode === code);
+      if (emp) {
+        const scope = emp.adminAccessScope === 'global_manager'
+          ? 'global_manager'
+          : emp.adminAccessScope === 'dept_manager'
+          ? 'dept_manager'
+          : 'requester';
+        nextProfile = {
+          key: selectedKey,
+          scope,
+          employeeCode: emp.employeeCode,
+          department: scope === 'dept_manager' ? (emp.managedDepartment || emp.department || 'Administración') : (emp.department || 'Dirección General'),
+          name: emp.fullName
+        };
+      }
+    } else if (selectedKey.startsWith('dept:')) {
+      const dept = selectedKey.slice(5);
+      nextProfile = {
+        key: selectedKey,
+        scope: 'dept_manager',
+        employeeCode: '',
+        department: dept,
+        name: `Jefatura de ${dept}`
+      };
+    }
+
+    setViewerProfile(nextProfile);
+    viewerRef.current = nextProfile;
+    setRequestDeptFilter('Todos');
+    try {
+      sessionStorage.setItem('nytex_admin_req_viewer', JSON.stringify(nextProfile));
+    } catch (_) {}
+    fetchOverview(nextProfile);
+  };
 
   // --- HANDLERS CONTRATOS ---
   const openNewContractModal = () => {
@@ -249,14 +357,53 @@ export default function Administracion() {
   };
 
   // --- HANDLERS SOLICITUDES ---
+  const openNewRequestModal = () => {
+    const authReqs = data.catalogs?.authorizedRequesters || [];
+    const depts = data.catalogs?.departments || ['Administración'];
+    const activeCtx = data.viewerContext || viewerProfile;
+    const preferredRequester =
+      authReqs.find((e) => e.employeeCode === activeCtx.employeeCode) || authReqs[0] || null;
+    const defaultTargetDept =
+      activeCtx.scope === 'dept_manager' && depts.includes(activeCtx.department)
+        ? activeCtx.department
+        : depts[0] || 'Administración';
+
+    setRequestForm({
+      title: '',
+      category: 'Mantenimiento Edificio',
+      targetDepartment: defaultTargetDept,
+      requesterEmployeeCode: preferredRequester ? preferredRequester.employeeCode : '',
+      requesterName: preferredRequester ? preferredRequester.fullName : '',
+      priority: 'Media',
+      dueDate: computeDefaultDueDate('Media'),
+      estimatedAmount: '',
+      vendorCode: '',
+      vendorName: '',
+      accountingCode: '6102-06',
+      notes: ''
+    });
+    setRequestModalOpen(true);
+  };
+
   const handleCreateRequest = async (e) => {
     e.preventDefault();
+    if (!requestForm.requesterEmployeeCode) {
+      notifyError('Debe seleccionar un solicitante autorizado del listado.');
+      return;
+    }
+    if (!requestForm.targetDepartment) {
+      notifyError('Debe seleccionar el departamento destino al que va dirigido el requerimiento.');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/administracion/requests', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestForm)
+        body: JSON.stringify({
+          ...requestForm,
+          department: requestForm.targetDepartment
+        })
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Error creando solicitud');
@@ -270,17 +417,126 @@ export default function Administracion() {
     }
   };
 
+  const openRespondModal = (reqItem) => {
+    setRespondModalReq(reqItem);
+    setRespondForm({
+      responseMessage: '',
+      newStatus: reqItem.status === 'Pendiente' ? 'En Proceso' : reqItem.status,
+      estimatedAmount: reqItem.estimatedAmount ? String(reqItem.estimatedAmount) : '',
+      vendorName: reqItem.vendorName || '',
+      dueDate: reqItem.dueDate || computeDefaultDueDate(reqItem.priority)
+    });
+  };
+
+  const handleRespondRequest = async (e) => {
+    e.preventDefault();
+    if (!respondModalReq) return;
+    setSubmitting(true);
+    try {
+      const active = viewerRef.current || DEFAULT_VIEWER_PROFILE;
+      const res = await fetch(`/api/administracion/requests/${respondModalReq.requestCode}/respond`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...respondForm,
+          actorEmployeeCode: active.employeeCode,
+          actorScope: active.scope,
+          actorDepartment: active.department,
+          actorName: active.name
+        })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error enviando respuesta');
+      setRespondModalReq(null);
+      notify(`💬 ${json.message}`);
+      await fetchOverview();
+    } catch (err) {
+      notifyError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleRequestAction = async (reqItem, payload) => {
     setSubmitting(true);
     try {
+      const active = viewerRef.current || DEFAULT_VIEWER_PROFILE;
       const res = await fetch(`/api/administracion/requests/${reqItem.requestCode}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          ...payload,
+          actorEmployeeCode: active.employeeCode,
+          actorScope: active.scope,
+          actorDepartment: active.department,
+          actorName: active.name
+        })
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Error actualizando solicitud');
       notify(`✅ ${json.message}`);
+      await fetchOverview();
+    } catch (err) {
+      notifyError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openAccessConfigModal = () => {
+    const emps = data.catalogs?.employees || [];
+    setAccessDraft(
+      emps.map((e) => ({
+        employeeCode: e.employeeCode,
+        fullName: e.fullName,
+        jobTitle: e.jobTitle,
+        department: e.department,
+        avatar: e.avatar || '👤',
+        status: e.status,
+        canRequestAdmin: Boolean(e.canRequestAdmin),
+        adminAccessScope: e.adminAccessScope || 'none',
+        managedDepartment: e.managedDepartment || e.department || 'Administración'
+      }))
+    );
+    setAccessModalOpen(true);
+  };
+
+  const handleSaveAccessConfig = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const res = await fetch('/api/administracion/access-config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ employees: accessDraft })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Error guardando permisos');
+      setAccessModalOpen(false);
+      notify(`🔐 ${json.message}`);
+
+      // Si el perfil activo es un empleado editado, refrescar su scope y departamento
+      const active = viewerRef.current;
+      if (active?.employeeCode) {
+        const updatedEmp = accessDraft.find((x) => x.employeeCode === active.employeeCode);
+        if (updatedEmp) {
+          const scope = updatedEmp.adminAccessScope === 'global_manager'
+            ? 'global_manager'
+            : updatedEmp.adminAccessScope === 'dept_manager'
+            ? 'dept_manager'
+            : 'requester';
+          const syncedProfile = {
+            ...active,
+            scope,
+            department: scope === 'dept_manager' ? (updatedEmp.managedDepartment || updatedEmp.department) : updatedEmp.department
+          };
+          setViewerProfile(syncedProfile);
+          viewerRef.current = syncedProfile;
+          try { sessionStorage.setItem('nytex_admin_req_viewer', JSON.stringify(syncedProfile)); } catch (_) {}
+          await fetchOverview(syncedProfile);
+          return;
+        }
+      }
       await fetchOverview();
     } catch (err) {
       notifyError(err.message);
@@ -438,9 +694,61 @@ export default function Administracion() {
   });
 
   const filteredRequests = data.requests.filter((r) => {
-    if (requestFilter !== 'Todas' && r.status !== requestFilter) return false;
+    if (requestFilter === 'Requeridas' && r.lifecycleGroup !== 'Requeridas') return false;
+    if (requestFilter === 'En Proceso' && r.lifecycleGroup !== 'En Proceso') return false;
+    if (requestFilter === 'En Tiempo' && r.slaStatus !== 'En Tiempo') return false;
+    if (requestFilter === 'Atrasadas' && r.slaStatus !== 'Atrasada') return false;
+    if (requestFilter === 'Finalizadas' && r.lifecycleGroup !== 'Finalizadas') return false;
+    if (['Pendiente', 'Aprobada', 'Enviada a CxP', 'Completada', 'Rechazada'].includes(requestFilter) && r.status !== requestFilter) {
+      return false;
+    }
+    if (requestDeptFilter !== 'Todos' && (r.targetDepartment || r.department) !== requestDeptFilter) {
+      return false;
+    }
+    if (requestSearch.trim()) {
+      const q = requestSearch.toLowerCase();
+      return (
+        String(r.requestCode || '').toLowerCase().includes(q) ||
+        String(r.title || '').toLowerCase().includes(q) ||
+        String(r.targetDepartment || r.department || '').toLowerCase().includes(q) ||
+        String(r.requesterName || '').toLowerCase().includes(q) ||
+        String(r.category || '').toLowerCase().includes(q) ||
+        String(r.vendorName || '').toLowerCase().includes(q)
+      );
+    }
     return true;
   });
+
+  const renderSlaBadge = (r) => {
+    if (r.slaStatus === 'Finalizada') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          ✅ Finalizada
+        </span>
+      );
+    }
+    if (r.slaStatus === 'Rechazada') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+          ⛔ Rechazada
+        </span>
+      );
+    }
+    if (r.slaStatus === 'Atrasada') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+          🔴 Atrasada ({r.daysOverdue}d)
+        </span>
+      );
+    }
+    const rem = r.daysToDue;
+    const remText = rem === 0 ? 'vence hoy' : rem > 0 ? `${rem}d restantes` : '';
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+        🟢 En Tiempo {remText ? `(${remText})` : ''}
+      </span>
+    );
+  };
 
   const filteredDocs = data.documents.filter((d) => {
     if (!docSearch.trim()) return true;
@@ -555,7 +863,7 @@ export default function Administracion() {
               + Nuevo Contrato
             </button>
             <button
-              onClick={() => setRequestModalOpen(true)}
+              onClick={openNewRequestModal}
               className="px-3.5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
             >
               + Nueva Solicitud
@@ -650,11 +958,20 @@ export default function Administracion() {
             <span className="text-lg">🛠️</span>
           </div>
           <div className="text-2xl font-black text-slate-900 mt-1">{k.openRequests || 0} Abiertas</div>
-          <div className="text-xs text-slate-500 mt-2">
+          <div className="flex flex-wrap gap-1.5 mt-2 text-xs">
+            {(k.overdueRequests || 0) > 0 && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                🔴 {k.overdueRequests} atrasadas
+              </span>
+            )}
             {(k.urgentRequests || 0) > 0 ? (
-              <span className="text-rose-600 font-bold">🔥 {k.urgentRequests} prioridad urgente</span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                🔥 {k.urgentRequests} urgentes
+              </span>
             ) : (
-              <span className="text-emerald-600 font-semibold">Sin tickets urgentes pendientes</span>
+              (k.overdueRequests || 0) === 0 && (
+                <span className="text-emerald-600 font-semibold">En tiempo · sin urgentes</span>
+              )
             )}
           </div>
         </div>
@@ -810,107 +1127,457 @@ export default function Administracion() {
           )}
 
           {/* ==================== TAB 2: SOLICITUDES INTERNAS & MANTENIMIENTO ==================== */}
-          {activeTab === 'solicitudes' && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap gap-2">
-                  {['Todas', 'Pendiente', 'Aprobada', 'Enviada a CxP', 'En Proceso', 'Completada'].map((st) => (
-                    <button
-                      key={st}
-                      onClick={() => setRequestFilter(st)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
-                        requestFilter === st
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  onClick={() => setRequestModalOpen(true)}
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white"
-                >
-                  + Registrar Solicitud
-                </button>
-              </div>
+          {activeTab === 'solicitudes' && (() => {
+            const activeCtx = data.viewerContext || viewerProfile;
+            const summary = data.requestSummary || {
+              total: data.requests.length,
+              requeridas: 0,
+              enProceso: 0,
+              enTiempo: 0,
+              atrasadas: 0,
+              finalizadas: 0,
+              byDepartment: {}
+            };
+            const isGlobalViewer = activeCtx.scope === 'global_manager';
+            const isDeptViewer = activeCtx.scope === 'dept_manager';
+            const deptEntries = Object.entries(summary.byDepartment || {});
+            const globalMgrs = data.catalogs?.globalManagers || [];
+            const deptMgrs = data.catalogs?.departmentManagers || [];
+            const authOnlyReqs = (data.catalogs?.authorizedRequesters || []).filter(
+              (e) => e.adminAccessScope === 'none'
+            );
+            const allDepts = data.catalogs?.departments || [];
 
-              <div className="divide-y divide-slate-100">
-                {filteredRequests.map((r) => (
-                  <div key={r.requestCode} className="p-4 hover:bg-slate-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="flex-1">
-                      <div className="flex flex-wrap items-center gap-2 mb-1">
-                        <span className="font-mono text-xs font-bold text-blue-700">{r.requestCode}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                            r.priority === 'Urgente'
-                              ? 'bg-rose-100 text-rose-800'
-                              : r.priority === 'Alta'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {r.priority}
+            return (
+              <div className="space-y-4">
+                {/* BARRA DE PERFIL / CONTROL DE ACCESO POR GERENCIA Y DEPARTAMENTO */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs font-black uppercase tracking-wider text-slate-500">
+                          🔐 Perfil de Acceso Activo:
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700">
-                          {r.status}
-                        </span>
-                        <span className="text-xs text-slate-400">{r.requestDate}</span>
                       </div>
-                      <div className="font-bold text-slate-900">{r.title}</div>
-                      <div className="text-xs text-slate-500 mt-1">
-                        <strong>{r.category}</strong> · Depto: {r.department} · Solicitante: {r.requesterName}
-                        {r.vendorName ? ` · Proveedor: ${r.vendorName}` : ''}
-                      </div>
-                      {r.notes && <div className="text-xs text-slate-500 italic mt-1">{r.notes}</div>}
+                      <select
+                        value={viewerProfile.key}
+                        onChange={(e) => handleViewerChange(e.target.value)}
+                        className="px-3 py-2 text-xs font-bold border border-slate-300 rounded-xl bg-slate-50 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-md w-full"
+                      >
+                        <optgroup label="👑 Gerentes con Acceso Total (Ven todas las solicitudes)">
+                          <option value="global_default">
+                            👑 Gerencia General / Dirección (Acceso Total a todos los Deptos.)
+                          </option>
+                          {globalMgrs.map((emp) => (
+                            <option key={emp.employeeCode} value={`emp:${emp.employeeCode}`}>
+                              👑 {emp.fullName} ({emp.employeeCode}) — Gerente Acceso Total
+                            </option>
+                          ))}
+                        </optgroup>
+
+                        {deptMgrs.length > 0 && (
+                          <optgroup label="🏢 Gerencias / Jefaturas Asignadas (Solo su Departamento)">
+                            {deptMgrs.map((emp) => (
+                              <option key={emp.employeeCode} value={`emp:${emp.employeeCode}`}>
+                                🔒 {emp.fullName} — Jefatura: {emp.managedDepartment || emp.department}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+
+                        <optgroup label="🏢 Bandeja Exclusiva por Departamento (Solo ver y contestar su área)">
+                          {allDepts.map((dept) => (
+                            <option key={dept} value={`dept:${dept}`}>
+                              🔒 Gerencia / Jefatura de: {dept}
+                            </option>
+                          ))}
+                        </optgroup>
+
+                        {authOnlyReqs.length > 0 && (
+                          <optgroup label="👤 Vista de Solicitante Autorizado (Solo sus propias solicitudes)">
+                            {authOnlyReqs.map((emp) => (
+                              <option key={emp.employeeCode} value={`emp:${emp.employeeCode}`}>
+                                👤 {emp.fullName} ({emp.department}) — Solicitante
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                      <div className="text-right">
-                        <div className="text-xs text-slate-400">Monto Estimado</div>
-                        <div className="font-black text-slate-900">{fmtMoney(r.estimatedAmount)}</div>
-                        <div className="mt-1">{renderCxpStatusBadge(r.cxpStatus, r.linkedBillCode)}</div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5">
-                        {r.status === 'Pendiente' && (
-                          <button
-                            disabled={submitting}
-                            onClick={() => handleRequestAction(r, { status: 'Aprobada' })}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
-                          >
-                            ✓ Aprobar
-                          </button>
-                        )}
-                        {!r.linkedBillCode && r.status !== 'Rechazada' && (r.estimatedAmount || 0) > 0 && (
-                          <button
-                            disabled={submitting}
-                            onClick={() => handleRequestAction(r, { sendToCxp: true, amount: r.estimatedAmount })}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
-                          >
-                            📤 Enviar a CxP [9]
-                          </button>
-                        )}
-                        {r.status !== 'Completada' && r.status !== 'Rechazada' && (
-                          <button
-                            disabled={submitting}
-                            onClick={() => handleRequestAction(r, { status: 'Completada' })}
-                            className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white"
-                          >
-                            ✓ Completar
-                          </button>
-                        )}
-                      </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={openAccessConfigModal}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors"
+                      >
+                        ⚙️ Autorizar Solicitantes y Gerencias ({(data.catalogs?.authorizedRequesters || []).length})
+                      </button>
+                      <button
+                        onClick={openNewRequestModal}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm"
+                      >
+                        + Registrar Solicitud
+                      </button>
                     </div>
                   </div>
-                ))}
-                {filteredRequests.length === 0 && (
-                  <div className="py-8 text-center text-slate-400 text-sm">No hay solicitudes en este estado.</div>
+
+                  {/* BANNER EXPLICATIVO DE SEGREGACIÓN ACTIVA */}
+                  <div
+                    className={`mt-3 px-3.5 py-2 rounded-xl text-xs font-semibold flex flex-wrap items-center justify-between gap-2 border ${
+                      isGlobalViewer
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : isDeptViewer
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {isGlobalViewer ? (
+                      <span>
+                        🌐 <strong>Gerencia con Acceso Total ({activeCtx.employeeName || viewerProfile.name}):</strong>{' '}
+                        Visualiza todas las solicitudes de todos los departamentos (Requeridas, En Proceso, En Tiempo, Atrasadas y Finalizadas).
+                      </span>
+                    ) : isDeptViewer ? (
+                      <span>
+                        🔒 <strong>Bandeja Exclusiva de "{activeCtx.department}" ({activeCtx.employeeName || viewerProfile.name}):</strong>{' '}
+                        Solamente puede ver y contestar los requerimientos dirigidos a <strong>{activeCtx.department}</strong>. Las solicitudes de otros departamentos permanecen ocultas.
+                      </span>
+                    ) : (
+                      <span>
+                        👤 <strong>Vista de Solicitante ({activeCtx.employeeName || viewerProfile.name}):</strong>{' '}
+                        Solo visualiza las solicitudes enviadas por usted. Únicamente la jefatura del departamento destino puede contestarlas.
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] opacity-80">
+                      Mostrando {data.requests.length} solicitud{data.requests.length === 1 ? '' : 'es'} autorizada{data.requests.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* TABLERO EJECUTIVO DE ESTADOS Y SLA: REQUERIDAS, EN PROCESO, EN TIEMPO, ATRASADAS, FINALIZADAS */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                  {[
+                    {
+                      key: 'Requeridas',
+                      label: 'Requeridas',
+                      sub: 'Pendientes de atención',
+                      count: summary.requeridas || 0,
+                      icon: '📥',
+                      activeCls: 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-200',
+                      numCls: 'text-blue-700'
+                    },
+                    {
+                      key: 'En Proceso',
+                      label: 'En Proceso',
+                      sub: 'Aprobadas / en ejecución',
+                      count: summary.enProceso || 0,
+                      icon: '⚙️',
+                      activeCls: 'border-indigo-500 bg-indigo-50/70 ring-2 ring-indigo-200',
+                      numCls: 'text-indigo-700'
+                    },
+                    {
+                      key: 'En Tiempo',
+                      label: 'En Tiempo',
+                      sub: 'Dentro de fecha límite',
+                      count: summary.enTiempo || 0,
+                      icon: '🟢',
+                      activeCls: 'border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-200',
+                      numCls: 'text-emerald-700'
+                    },
+                    {
+                      key: 'Atrasadas',
+                      label: 'Atrasadas',
+                      sub: 'Fecha límite vencida',
+                      count: summary.atrasadas || 0,
+                      icon: '🔴',
+                      activeCls: 'border-rose-500 bg-rose-50/70 ring-2 ring-rose-200',
+                      numCls: 'text-rose-700'
+                    },
+                    {
+                      key: 'Finalizadas',
+                      label: 'Finalizadas',
+                      sub: 'Completadas y cerradas',
+                      count: summary.finalizadas || 0,
+                      icon: '✅',
+                      activeCls: 'border-slate-800 bg-slate-100 ring-2 ring-slate-300',
+                      numCls: 'text-slate-900'
+                    }
+                  ].map((card) => {
+                    const isSelected = requestFilter === card.key;
+                    return (
+                      <button
+                        key={card.key}
+                        type="button"
+                        onClick={() => setRequestFilter(isSelected ? 'Todas' : card.key)}
+                        className={`text-left p-3.5 rounded-2xl border bg-white shadow-sm transition-all hover:shadow ${
+                          isSelected ? card.activeCls : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{card.label}</span>
+                          <span className="text-base">{card.icon}</span>
+                        </div>
+                        <div className={`text-2xl font-black mt-1 ${card.numCls}`}>{card.count}</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">{card.sub}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* RESUMEN POR DEPARTAMENTO (SOLO VISIBLE PARA GERENTES CON ACCESO TOTAL) */}
+                {isGlobalViewer && deptEntries.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-600">
+                        📊 Vista Global por Departamento Destino (clic para filtrar)
+                      </h3>
+                      {requestDeptFilter !== 'Todos' && (
+                        <button
+                          type="button"
+                          onClick={() => setRequestDeptFilter('Todos')}
+                          className="text-xs font-bold text-blue-600 hover:underline"
+                        >
+                          Mostrar todos los departamentos
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {deptEntries.map(([dept, stats]) => {
+                        const active = requestDeptFilter === dept;
+                        return (
+                          <button
+                            key={dept}
+                            type="button"
+                            onClick={() => setRequestDeptFilter(active ? 'Todos' : dept)}
+                            className={`px-3 py-2 rounded-xl border text-left transition-all text-xs ${
+                              active
+                                ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                                : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                            }`}
+                          >
+                            <div className="font-bold flex items-center gap-1.5">
+                              <span>🏢 {dept}</span>
+                              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${active ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                                {stats.total}
+                              </span>
+                            </div>
+                            <div className={`text-[10px] mt-1 flex flex-wrap gap-2 ${active ? 'text-slate-200' : 'text-slate-500'}`}>
+                              <span>Req: <strong>{stats.requeridas}</strong></span>
+                              <span>Proc: <strong>{stats.enProceso}</strong></span>
+                              <span className={active ? 'text-emerald-300' : 'text-emerald-700'}>Tiempo: <strong>{stats.enTiempo}</strong></span>
+                              {stats.atrasadas > 0 && (
+                                <span className={active ? 'text-rose-300 font-bold' : 'text-rose-600 font-bold'}>
+                                  Atrasadas: {stats.atrasadas}
+                                </span>
+                              )}
+                              <span>Fin: <strong>{stats.finalizadas}</strong></span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
+
+                {/* LISTA DE SOLICITUDES CON FILTROS */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      {['Todas', 'Requeridas', 'En Proceso', 'En Tiempo', 'Atrasadas', 'Finalizadas', 'Aprobada', 'Enviada a CxP'].map((st) => (
+                        <button
+                          key={st}
+                          onClick={() => setRequestFilter(st)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                            requestFilter === st
+                              ? st === 'Atrasadas'
+                                ? 'bg-rose-600 text-white'
+                                : st === 'En Tiempo'
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-blue-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isGlobalViewer ? (
+                        <select
+                          value={requestDeptFilter}
+                          onChange={(e) => setRequestDeptFilter(e.target.value)}
+                          className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        >
+                          <option value="Todos">🏢 Todos los Departamentos</option>
+                          {allDepts.map((d) => (
+                            <option key={d} value={d}>{d}</option>
+                          ))}
+                        </select>
+                      ) : isDeptViewer ? (
+                        <span className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-100 text-amber-900 border border-amber-200">
+                          🔒 Depto: {activeCtx.department}
+                        </span>
+                      ) : null}
+
+                      <input
+                        type="text"
+                        value={requestSearch}
+                        onChange={(e) => setRequestSearch(e.target.value)}
+                        placeholder="🔍 Buscar código, título o solicitante..."
+                        className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg w-full sm:w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-100">
+                    {filteredRequests.map((r) => {
+                      const targetDept = r.targetDepartment || r.department || 'Administración';
+                      const replies = Array.isArray(r.responsesLog) ? r.responsesLog : [];
+                      return (
+                        <div key={r.requestCode} className="p-4 hover:bg-slate-50/70 flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                          <div className="flex-1">
+                            <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                              <span className="font-mono text-xs font-bold text-blue-700">{r.requestCode}</span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                  r.priority === 'Urgente'
+                                    ? 'bg-rose-100 text-rose-800'
+                                    : r.priority === 'Alta'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-100 text-slate-700'
+                                }`}
+                              >
+                                {r.priority}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                                {r.status === 'Completada' ? 'Finalizada' : r.status}
+                              </span>
+                              {renderSlaBadge(r)}
+                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                                🎯 Dirigido a: {targetDept}
+                              </span>
+                            </div>
+
+                            <div className="font-bold text-slate-900 text-sm">{r.title}</div>
+
+                            <div className="text-xs text-slate-500 mt-1 flex flex-wrap gap-x-2 gap-y-0.5">
+                              <span><strong>{r.category}</strong></span>
+                              <span>·</span>
+                              <span>
+                                👤 Solicitante: <strong className="text-slate-700">{r.requesterName}</strong>
+                                {r.requesterDepartment ? ` (${r.requesterDepartment})` : ''}
+                              </span>
+                              {r.vendorName && (
+                                <>
+                                  <span>·</span>
+                                  <span>Proveedor: {r.vendorName}</span>
+                                </>
+                              )}
+                              <span>·</span>
+                              <span>Fecha: {r.requestDate}</span>
+                              {r.dueDate && (
+                                <>
+                                  <span>·</span>
+                                  <span className={r.slaStatus === 'Atrasada' ? 'text-rose-600 font-bold' : 'font-medium'}>
+                                    Límite SLA: {r.dueDate}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+
+                            {r.notes && (
+                              <div className="text-xs text-slate-500 italic mt-1">📝 {r.notes}</div>
+                            )}
+
+                            {/* RESPUESTA DE LA GERENCIA / JEFATURA DEL DEPARTAMENTO DESTINO */}
+                            {r.responseMessage ? (
+                              <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
+                                  <span className="font-bold text-slate-700">
+                                    💬 Respuesta de Jefatura ({r.respondedBy || `Jefatura de ${targetDept}`})
+                                  </span>
+                                  <span>
+                                    {r.respondedAt}
+                                    {replies.length > 1 ? ` · ${replies.length} respuestas en historial` : ''}
+                                  </span>
+                                </div>
+                                <div className="text-slate-800">{r.responseMessage}</div>
+                              </div>
+                            ) : (
+                              !['Completada', 'Finalizada', 'Rechazada'].includes(r.status) && (
+                                <div className="mt-2 text-[11px] text-amber-700 font-medium">
+                                  ⏳ Pendiente de respuesta por la gerencia/jefatura de <strong>{targetDept}</strong>
+                                </div>
+                              )
+                            )}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row lg:flex-col items-end gap-3 shrink-0">
+                            <div className="text-right">
+                              <div className="text-xs text-slate-400">Monto Estimado</div>
+                              <div className="font-black text-slate-900">{fmtMoney(r.estimatedAmount)}</div>
+                              <div className="mt-1">{renderCxpStatusBadge(r.cxpStatus, r.linkedBillCode)}</div>
+                            </div>
+
+                            {r.canRespond ? (
+                              <div className="flex flex-wrap justify-end gap-1.5">
+                                <button
+                                  disabled={submitting}
+                                  onClick={() => openRespondModal(r)}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
+                                >
+                                  💬 Contestar{replies.length > 0 ? ` (${replies.length})` : ''}
+                                </button>
+                                {r.status === 'Pendiente' && (
+                                  <button
+                                    disabled={submitting}
+                                    onClick={() => handleRequestAction(r, { status: 'Aprobada' })}
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                                  >
+                                    ✓ Aprobar
+                                  </button>
+                                )}
+                                {!r.linkedBillCode && r.status !== 'Rechazada' && (r.estimatedAmount || 0) > 0 && (
+                                  <button
+                                    disabled={submitting}
+                                    onClick={() => handleRequestAction(r, { sendToCxp: true, amount: r.estimatedAmount })}
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
+                                  >
+                                    📤 Enviar a CxP [9]
+                                  </button>
+                                )}
+                                {r.status !== 'Completada' && r.status !== 'Rechazada' && (
+                                  <button
+                                    disabled={submitting}
+                                    onClick={() => handleRequestAction(r, { status: 'Completada' })}
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white"
+                                  >
+                                    ✓ Finalizar
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                                🔒 Solo contesta {targetDept}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {filteredRequests.length === 0 && (
+                      <div className="py-10 text-center text-slate-400 text-sm">
+                        {isDeptViewer
+                          ? `No hay solicitudes dirigidas al departamento "${activeCtx.department}" con el filtro seleccionado.`
+                          : 'No hay solicitudes que coincidan con los filtros seleccionados.'}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ==================== TAB 3: RESGUARDOS DE ACTIVOS & FLOTA VEHICULAR ==================== */}
           {activeTab === 'resguardos_flota' && (
@@ -1446,12 +2113,17 @@ export default function Administracion() {
       {/* ==================== MODAL: SOLICITUD INTERNA ==================== */}
       {requestModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6">
             <div className="flex justify-between items-center pb-3 border-b border-slate-200 mb-4">
-              <h3 className="text-lg font-black text-slate-900">Nueva Solicitud Interna / Mantenimiento</h3>
-              <button onClick={() => setRequestModalOpen(false)} className="text-slate-400 font-bold">✕</button>
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Nueva Solicitud Interna / Mantenimiento</h3>
+                <p className="text-xs text-slate-500">
+                  Seleccione un solicitante autorizado y el departamento de la empresa al que va dirigido el requerimiento.
+                </p>
+              </div>
+              <button onClick={() => setRequestModalOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
             </div>
-            <form onSubmit={handleCreateRequest} className="space-y-3 text-sm">
+            <form onSubmit={handleCreateRequest} className="space-y-3.5 text-sm">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">Descripción de la Solicitud *</label>
                 <input
@@ -1459,16 +2131,17 @@ export default function Administracion() {
                   value={requestForm.title}
                   onChange={(e) => setRequestForm({ ...requestForm, title: e.target.value })}
                   placeholder="Ej. Reparación de luminarias LED en almacén"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Categoría</label>
                   <select
                     value={requestForm.category}
                     onChange={(e) => setRequestForm({ ...requestForm, category: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                   >
                     <option>Mantenimiento Edificio</option>
                     <option>Insumos de Oficina</option>
@@ -1479,40 +2152,109 @@ export default function Administracion() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Prioridad</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Prioridad (define SLA sugerido)</label>
                   <select
                     value={requestForm.priority}
-                    onChange={(e) => setRequestForm({ ...requestForm, priority: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    onChange={(e) => {
+                      const nextPriority = e.target.value;
+                      setRequestForm({
+                        ...requestForm,
+                        priority: nextPriority,
+                        dueDate: computeDefaultDueDate(nextPriority)
+                      });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                   >
-                    <option>Baja</option>
-                    <option>Media</option>
-                    <option>Alta</option>
-                    <option>Urgente</option>
+                    <option value="Baja">Baja (10 días)</option>
+                    <option value="Media">Media (5 días)</option>
+                    <option value="Alta">Alta (3 días)</option>
+                    <option value="Urgente">Urgente (1 día)</option>
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Solicitante *</label>
-                  <input
-                    required
-                    value={requestForm.requesterName}
-                    onChange={(e) => setRequestForm({ ...requestForm, requesterName: e.target.value })}
-                    placeholder="Nombre del colaborador"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-600">Solicitante Autorizado *</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequestModalOpen(false);
+                        openAccessConfigModal();
+                      }}
+                      className="text-[11px] font-bold text-indigo-600 hover:underline"
+                    >
+                      ⚙️ Autorizar empleados
+                    </button>
+                  </div>
+                  {(data.catalogs?.authorizedRequesters || []).length > 0 ? (
+                    <select
+                      required
+                      value={requestForm.requesterEmployeeCode}
+                      onChange={(e) => {
+                        const emp = (data.catalogs?.authorizedRequesters || []).find(
+                          (x) => x.employeeCode === e.target.value
+                        );
+                        setRequestForm({
+                          ...requestForm,
+                          requesterEmployeeCode: e.target.value,
+                          requesterName: emp ? emp.fullName : ''
+                        });
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                    >
+                      <option value="">-- Seleccione empleado autorizado --</option>
+                      {(data.catalogs?.authorizedRequesters || []).map((emp) => (
+                        <option key={emp.employeeCode} value={emp.employeeCode}>
+                          {emp.employeeCode} · {emp.fullName} ({emp.department})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                      No hay empleados autorizados para emitir solicitudes. Haga clic en <strong>Autorizar empleados</strong>.
+                    </div>
+                  )}
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Solo aparecen empleados autorizados desde RRHH [13].
+                  </p>
                 </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Departamento</label>
-                  <input
-                    value={requestForm.department}
-                    onChange={(e) => setRequestForm({ ...requestForm, department: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    Departamento Destino (a quién va dirigido) *
+                  </label>
+                  <select
+                    required
+                    value={requestForm.targetDepartment}
+                    onChange={(e) => setRequestForm({ ...requestForm, targetDepartment: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                  >
+                    <option value="">-- Seleccione departamento --</option>
+                    {(data.catalogs?.departments || []).map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Solo la jefatura de este departamento y gerentes con acceso total podrán verla y contestarla.
+                  </p>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Fecha Límite (SLA)</label>
+                  <input
+                    type="date"
+                    required
+                    value={requestForm.dueDate}
+                    onChange={(e) => setRequestForm({ ...requestForm, dueDate: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Monto Estimado ($ USD)</label>
                   <input
@@ -1520,22 +2262,328 @@ export default function Administracion() {
                     step="0.01"
                     value={requestForm.estimatedAmount}
                     onChange={(e) => setRequestForm({ ...requestForm, estimatedAmount: e.target.value })}
+                    placeholder="0.00"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Proveedor Sugerido</label>
                   <input
+                    list="admin-vendors-list"
                     value={requestForm.vendorName}
                     onChange={(e) => setRequestForm({ ...requestForm, vendorName: e.target.value })}
                     placeholder="Opcional"
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                   />
+                  <datalist id="admin-vendors-list">
+                    {(data.catalogs?.vendors || []).map((v) => (
+                      <option key={v.code} value={v.name} />
+                    ))}
+                  </datalist>
                 </div>
               </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Notas / Detalles Adicionales</label>
+                <textarea
+                  rows={2}
+                  value={requestForm.notes}
+                  onChange={(e) => setRequestForm({ ...requestForm, notes: e.target.value })}
+                  placeholder="Detalle ubicación, urgencia técnica o especificaciones..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button type="button" onClick={() => setRequestModalOpen(false)} className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">Cancelar</button>
-                <button disabled={submitting} type="submit" className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs">Crear Solicitud</button>
+                <button
+                  type="button"
+                  onClick={() => setRequestModalOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+                >
+                  Cancelar
+                </button>
+                <button
+                  disabled={submitting || (data.catalogs?.authorizedRequesters || []).length === 0}
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs disabled:opacity-50"
+                >
+                  {submitting ? 'Enviando...' : 'Crear Solicitud'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: CONTESTAR / GESTIONAR SOLICITUD ==================== */}
+      {respondModalReq && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6">
+            <div className="flex justify-between items-start pb-3 border-b border-slate-200 mb-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="font-mono text-xs font-bold text-indigo-700">{respondModalReq.requestCode}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                    🎯 Depto: {respondModalReq.targetDepartment || respondModalReq.department}
+                  </span>
+                  {renderSlaBadge(respondModalReq)}
+                </div>
+                <h3 className="text-base font-black text-slate-900">{respondModalReq.title}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Solicitante: <strong>{respondModalReq.requesterName}</strong> · Contestando como:{' '}
+                  <strong>{data.viewerContext?.employeeName || viewerProfile.name}</strong>
+                </p>
+              </div>
+              <button onClick={() => setRespondModalReq(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-2">✕</button>
+            </div>
+
+            {/* HISTORIAL DE RESPUESTAS */}
+            {Array.isArray(respondModalReq.responsesLog) && respondModalReq.responsesLog.length > 0 && (
+              <div className="mb-4">
+                <div className="text-xs font-bold text-slate-600 mb-1.5">Historial de Respuestas ({respondModalReq.responsesLog.length})</div>
+                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                  {respondModalReq.responsesLog.map((entry, idx) => (
+                    <div key={entry.id || idx} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                      <div className="flex items-center justify-between text-[11px] text-slate-500 mb-0.5">
+                        <span className="font-bold text-slate-800">{entry.authorName}</span>
+                        <span>
+                          {String(entry.date || '').split('T')[0]} · <strong>{entry.statusChange}</strong>
+                        </span>
+                      </div>
+                      <div className="text-slate-700">{entry.message}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleRespondRequest} className="space-y-3 text-sm">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Respuesta / Dictamen de Gerencia o Jefatura *
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={respondForm.responseMessage}
+                  onChange={(e) => setRespondForm({ ...respondForm, responseMessage: e.target.value })}
+                  placeholder="Escriba la respuesta oficial, acciones asignadas, fecha de atención o motivo..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Actualizar Estado</label>
+                  <select
+                    value={respondForm.newStatus}
+                    onChange={(e) => setRespondForm({ ...respondForm, newStatus: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
+                  >
+                    <option value="Pendiente">Pendiente (Requerida)</option>
+                    <option value="En Proceso">En Proceso</option>
+                    <option value="Aprobada">Aprobada</option>
+                    <option value="Completada">Finalizada (Completada)</option>
+                    <option value="Rechazada">Rechazada</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Fecha Límite / Compromiso (SLA)</label>
+                  <input
+                    type="date"
+                    value={respondForm.dueDate}
+                    onChange={(e) => setRespondForm({ ...respondForm, dueDate: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Monto Estimado ($ USD)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={respondForm.estimatedAmount}
+                    onChange={(e) => setRespondForm({ ...respondForm, estimatedAmount: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Proveedor Asignado</label>
+                  <input
+                    list="admin-vendors-list"
+                    value={respondForm.vendorName}
+                    onChange={(e) => setRespondForm({ ...respondForm, vendorName: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setRespondModalReq(null)}
+                  className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs"
+                >
+                  Cancelar
+                </button>
+                <button
+                  disabled={submitting}
+                  type="submit"
+                  className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs disabled:opacity-50"
+                >
+                  {submitting ? 'Guardando...' : '💬 Enviar Respuesta'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MODAL: CONFIGURAR SOLICITANTES AUTORIZADOS Y PERMISOS DE GERENCIAS ==================== */}
+      {accessModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex justify-between items-start p-5 border-b border-slate-200">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">
+                  🔐 Autorización de Solicitantes, Jefaturas por Departamento y Gerentes Globales
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Defina qué empleados de <strong>RRHH [13]</strong> están autorizados para aparecer en <strong>"Solicitante *"</strong>, qué jefaturas solo pueden ver y contestar su departamento, y qué gerentes tienen acceso total a todas las solicitudes.
+                </p>
+                <div className="flex flex-wrap gap-2 mt-2.5 text-[11px] font-bold">
+                  <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                    ✅ Solicitantes Autorizados: {accessDraft.filter((e) => e.canRequestAdmin).length} / {accessDraft.length}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    🔒 Jefaturas por Depto: {accessDraft.filter((e) => e.adminAccessScope === 'dept_manager').length}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    👑 Gerentes Acceso Total: {accessDraft.filter((e) => e.adminAccessScope === 'global_manager').length}
+                  </span>
+                </div>
+              </div>
+              <button onClick={() => setAccessModalOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold ml-4">✕</button>
+            </div>
+
+            <form onSubmit={handleSaveAccessConfig} className="flex flex-col flex-1 overflow-hidden">
+              <div className="overflow-y-auto flex-1">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 font-bold z-10">
+                    <tr>
+                      <th className="py-3 px-4">Colaborador (RRHH [13])</th>
+                      <th className="py-3 px-3 text-center">¿Autorizado a Solicitar?</th>
+                      <th className="py-3 px-3">Nivel de Acceso Gerencial</th>
+                      <th className="py-3 px-4">Departamento que Gestiona</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {accessDraft.map((emp, idx) => (
+                      <tr key={emp.employeeCode} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-slate-900">
+                            {emp.avatar} {emp.fullName}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            <span className="font-mono font-semibold text-indigo-600">{emp.employeeCode}</span> · {emp.jobTitle} · Depto. RRHH: {emp.department}
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = [...accessDraft];
+                              next[idx] = { ...next[idx], canRequestAdmin: !next[idx].canRequestAdmin };
+                              setAccessDraft(next);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                              emp.canRequestAdmin
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
+                                : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                            }`}
+                          >
+                            {emp.canRequestAdmin ? '✅ Autorizado' : '⛔ No autorizado'}
+                          </button>
+                        </td>
+
+                        <td className="py-3 px-3">
+                          <select
+                            value={emp.adminAccessScope}
+                            onChange={(e) => {
+                              const next = [...accessDraft];
+                              const nextScope = e.target.value;
+                              next[idx] = {
+                                ...next[idx],
+                                adminAccessScope: nextScope,
+                                managedDepartment:
+                                  nextScope === 'dept_manager'
+                                    ? next[idx].managedDepartment || next[idx].department || 'Administración'
+                                    : nextScope === 'global_manager'
+                                    ? 'Dirección General'
+                                    : ''
+                              };
+                              setAccessDraft(next);
+                            }}
+                            className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white font-semibold text-xs"
+                          >
+                            <option value="none">Sin bandeja gerencial (solo colaborador)</option>
+                            <option value="dept_manager">🔒 Gerencia / Jefatura de Depto (Solo su Depto.)</option>
+                            <option value="global_manager">👑 Gerente Acceso Total (Ve todas)</option>
+                          </select>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          {emp.adminAccessScope === 'dept_manager' ? (
+                            <select
+                              value={emp.managedDepartment}
+                              onChange={(e) => {
+                                const next = [...accessDraft];
+                                next[idx] = { ...next[idx], managedDepartment: e.target.value };
+                                setAccessDraft(next);
+                              }}
+                              className="w-full px-2.5 py-1.5 border border-amber-300 bg-amber-50/50 rounded-lg font-semibold text-xs text-amber-950"
+                            >
+                              {(data.catalogs?.departments || []).map((dept) => (
+                                <option key={dept} value={dept}>{dept}</option>
+                              ))}
+                            </select>
+                          ) : emp.adminAccessScope === 'global_manager' ? (
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold text-[11px] border border-emerald-200">
+                              🌐 Todos los Departamentos
+                            </span>
+                          ) : (
+                            <span className="text-slate-400 italic text-[11px]">No aplica</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 p-4 border-t border-slate-200 bg-slate-50">
+                <span className="text-[11px] text-slate-500">
+                  Los cambios se guardan en la base de datos y se aplican inmediatamente al formulario y a las bandejas.
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAccessModalOpen(false)}
+                    className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold text-xs"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    disabled={submitting}
+                    type="submit"
+                    className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs disabled:opacity-50"
+                  >
+                    {submitting ? 'Guardando...' : '💾 Guardar Permisos'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

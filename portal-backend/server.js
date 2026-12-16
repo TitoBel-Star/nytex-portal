@@ -677,7 +677,10 @@ const Employee = sequelize.define('Employee', {
   bankAccount: { type: DataTypes.STRING, defaultValue: '072910294411' }, // Cuenta / Transfer365
   hireDate: { type: DataTypes.STRING, defaultValue: '2024-01-15' },
   status: { type: DataTypes.STRING, defaultValue: 'Activo' }, // 'Activo', 'Incapacidad', 'Vacaciones', 'Baja'
-  avatar: { type: DataTypes.STRING, defaultValue: '👤' }
+  avatar: { type: DataTypes.STRING, defaultValue: '👤' },
+  canRequestAdmin: { type: DataTypes.BOOLEAN, defaultValue: false }, // Autorizado para emitir solicitudes internas
+  adminAccessScope: { type: DataTypes.STRING, defaultValue: 'none' }, // 'none' | 'dept_manager' | 'global_manager'
+  managedDepartment: { type: DataTypes.STRING, defaultValue: '' } // Departamento que gestiona cuando es dept_manager
 });
 
 // Incidencias de Asistencia (Faltas, Horas Extra, Retardos, Incapacidades)
@@ -880,9 +883,14 @@ const AdminRequest = sequelize.define('AdminRequest', {
   requestCode: { type: DataTypes.STRING, unique: true, allowNull: false },
   title: { type: DataTypes.STRING, allowNull: false },
   category: { type: DataTypes.STRING, defaultValue: 'Mantenimiento Edificio' }, // Mantenimiento Edificio, Insumos de Oficina, Servicios Generales, Soporte IT / Equipos, Logística Interna, Trámites Legales
-  department: { type: DataTypes.STRING, defaultValue: 'Administración' },
+  department: { type: DataTypes.STRING, defaultValue: 'Administración' }, // Sincronizado con targetDepartment para compatibilidad
+  targetDepartment: { type: DataTypes.STRING, defaultValue: '' }, // Departamento destino al que va dirigido el requerimiento
+  requesterEmployeeCode: { type: DataTypes.STRING, defaultValue: '' },
   requesterName: { type: DataTypes.STRING, allowNull: false },
+  requesterDepartment: { type: DataTypes.STRING, defaultValue: '' },
   priority: { type: DataTypes.STRING, defaultValue: 'Media' }, // Baja, Media, Alta, Urgente
+  dueDate: { type: DataTypes.STRING, defaultValue: '' }, // Fecha límite SLA (En Tiempo vs Atrasada)
+  completedAt: { type: DataTypes.STRING, defaultValue: '' },
   estimatedAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
   vendorCode: { type: DataTypes.STRING, defaultValue: '' },
   vendorName: { type: DataTypes.STRING, defaultValue: '' },
@@ -892,6 +900,10 @@ const AdminRequest = sequelize.define('AdminRequest', {
   requestDate: { type: DataTypes.STRING, allowNull: false },
   approvedBy: { type: DataTypes.STRING, defaultValue: '' },
   approvedAt: { type: DataTypes.STRING, defaultValue: '' },
+  responseMessage: { type: DataTypes.TEXT, defaultValue: '' },
+  respondedBy: { type: DataTypes.STRING, defaultValue: '' },
+  respondedAt: { type: DataTypes.STRING, defaultValue: '' },
+  responsesLog: { type: DataTypes.JSON, defaultValue: [] },
   notes: { type: DataTypes.TEXT, defaultValue: '' }
 });
 
@@ -9510,10 +9522,144 @@ async function createAdminCxpProvision({
   return { bill: newBill, journalEntry: autoEntry };
 }
 
+const COMPANY_DEPARTMENTS_BASE = [
+  'Administración',
+  'Administración & Finanzas',
+  'Compras & Abastecimiento',
+  'Contabilidad',
+  'Dirección General',
+  'Dirección Técnica',
+  'Logística & Despachos',
+  'Logística & WMS',
+  'Mantenimiento & Servicios Generales',
+  'Producción & Manufactura',
+  'RRHH',
+  'Tecnología & Sistemas (TI)',
+  'Tesorería',
+  'Ventas & Comercial'
+];
+
+function normalizeDeptKey(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function computeAdminRequestDueDate(requestDate, priority) {
+  const base = requestDate ? new Date(`${requestDate}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return new Date().toISOString().split('T')[0];
+  const p = String(priority || 'Media').toLowerCase();
+  const slaDays = p === 'urgente' ? 1 : p === 'alta' ? 3 : p === 'baja' ? 10 : 5;
+  base.setDate(base.getDate() + slaDays);
+  return base.toISOString().split('T')[0];
+}
+
+function parseResponsesLog(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizeEmployeeAdminAccess(emp) {
+  const rawCanReq = emp.canRequestAdmin;
+  const canRequestAdmin = rawCanReq === true || rawCanReq === 1 || rawCanReq === '1' || rawCanReq === 'true';
+  const validScopes = ['none', 'dept_manager', 'global_manager'];
+  const adminAccessScope = validScopes.includes(emp.adminAccessScope) ? emp.adminAccessScope : 'none';
+  const managedDepartment = emp.managedDepartment || (adminAccessScope === 'dept_manager' ? (emp.department || 'Administración') : '');
+  return {
+    ...emp,
+    canRequestAdmin,
+    adminAccessScope,
+    managedDepartment
+  };
+}
+
+function buildCompanyDepartmentsCatalog(employees = [], requests = []) {
+  const seen = new Map();
+  const addDept = (d) => {
+    const clean = String(d || '').trim();
+    if (!clean) return;
+    const key = normalizeDeptKey(clean);
+    if (!seen.has(key)) seen.set(key, clean);
+  };
+  COMPANY_DEPARTMENTS_BASE.forEach(addDept);
+  employees.forEach((e) => {
+    addDept(e.department);
+    addDept(e.managedDepartment);
+  });
+  requests.forEach((r) => {
+    addDept(r.targetDepartment || r.department);
+    addDept(r.requesterDepartment);
+  });
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'es'));
+}
+
+async function resolveAdminRequestActor({ actorEmployeeCode, actorScope, actorDepartment, actorName }) {
+  if (actorEmployeeCode) {
+    const empRow = await Employee.findOne({ where: { employeeCode: actorEmployeeCode }, raw: true });
+    if (empRow) {
+      const emp = normalizeEmployeeAdminAccess(empRow);
+      if (emp.adminAccessScope === 'global_manager') {
+        return {
+          scope: 'global_manager',
+          department: emp.managedDepartment || 'Dirección General',
+          employeeCode: emp.employeeCode,
+          employeeName: emp.fullName
+        };
+      }
+      if (emp.adminAccessScope === 'dept_manager') {
+        return {
+          scope: 'dept_manager',
+          department: emp.managedDepartment || emp.department || 'Administración',
+          employeeCode: emp.employeeCode,
+          employeeName: emp.fullName
+        };
+      }
+      return {
+        scope: 'requester',
+        department: emp.department || '',
+        employeeCode: emp.employeeCode,
+        employeeName: emp.fullName
+      };
+    }
+  }
+  if (actorScope === 'dept_manager') {
+    return {
+      scope: 'dept_manager',
+      department: String(actorDepartment || '').trim(),
+      employeeCode: '',
+      employeeName: actorName || `Jefatura de ${actorDepartment || 'Departamento'}`
+    };
+  }
+  if (actorScope === 'requester' || actorScope === 'none') {
+    return {
+      scope: 'requester',
+      department: String(actorDepartment || '').trim(),
+      employeeCode: actorEmployeeCode || '',
+      employeeName: actorName || 'Solicitante'
+    };
+  }
+  return {
+    scope: 'global_manager',
+    department: 'Dirección General',
+    employeeCode: '',
+    employeeName: actorName || 'Gerencia General (Acceso Total)'
+  };
+}
+
 // 1. Vista integral del módulo de Administración
 app.get('/api/administracion/overview', async (req, res) => {
   try {
-    const [contracts, requests, custodies, fleet, documents, budgetLines, cxpBills, vendors, assets, employees, accounts] = await Promise.all([
+    const [contracts, requests, custodies, fleet, documents, budgetLines, cxpBills, vendors, assets, rawEmployees, accounts] = await Promise.all([
       AdminContract.findAll({ order: [['endDate', 'ASC']] }),
       AdminRequest.findAll({ order: [['id', 'DESC']] }),
       AdminAssetCustody.findAll({ order: [['id', 'DESC']] }),
@@ -9526,6 +9672,17 @@ app.get('/api/administracion/overview', async (req, res) => {
       Employee.findAll({ order: [['fullName', 'ASC']], raw: true }),
       AccountCatalog.findAll({ order: [['code', 'ASC']], raw: true })
     ]);
+
+    const employees = rawEmployees.map(normalizeEmployeeAdminAccess);
+    const empByCode = {};
+    for (const e of employees) empByCode[e.employeeCode] = e;
+
+    const viewerContext = await resolveAdminRequestActor({
+      actorEmployeeCode: req.query.viewerEmployeeCode || '',
+      actorScope: req.query.viewerScope || 'global_manager',
+      actorDepartment: req.query.viewerDepartment || '',
+      actorName: req.query.viewerName || ''
+    });
 
     const billByCode = {};
     for (const b of cxpBills) billByCode[b.billCode] = b;
@@ -9561,13 +9718,100 @@ app.get('/api/administracion/overview', async (req, res) => {
       };
     });
 
-    const enrichedRequests = requests.map(r => {
+    const allEnrichedRequests = requests.map(r => {
       const plain = r.toJSON();
+      const targetDepartment = String(plain.targetDepartment || plain.department || 'Administración').trim();
+      const matchedEmp = plain.requesterEmployeeCode ? empByCode[plain.requesterEmployeeCode] : null;
+      const requesterDepartment = plain.requesterDepartment || matchedEmp?.department || '';
+      const dueDate = plain.dueDate || computeAdminRequestDueDate(plain.requestDate, plain.priority);
+      const daysToDue = computeDaysUntil(dueDate);
+      const isFinalized = plain.status === 'Completada' || plain.status === 'Finalizada';
+      const isRejected = plain.status === 'Rechazada';
+      let slaStatus = 'En Tiempo';
+      let daysOverdue = 0;
+      if (isFinalized) {
+        slaStatus = 'Finalizada';
+      } else if (isRejected) {
+        slaStatus = 'Rechazada';
+      } else if (daysToDue !== null && daysToDue < 0) {
+        slaStatus = 'Atrasada';
+        daysOverdue = Math.abs(daysToDue);
+      } else {
+        slaStatus = 'En Tiempo';
+      }
+
+      const lifecycleGroup = isFinalized
+        ? 'Finalizadas'
+        : isRejected
+        ? 'Rechazadas'
+        : plain.status === 'Pendiente'
+        ? 'Requeridas'
+        : 'En Proceso';
+
+      const responsesLog = parseResponsesLog(plain.responsesLog);
       return {
         ...plain,
+        department: targetDepartment,
+        targetDepartment,
+        requesterDepartment,
+        dueDate,
+        daysToDue,
+        slaStatus,
+        daysOverdue,
+        lifecycleGroup,
+        responsesLog,
         ...resolveCxpBadge(plain.linkedBillCode)
       };
     });
+
+    // Filtrado estricto en servidor según perfil de acceso activo
+    const visibleRequests = allEnrichedRequests
+      .filter((r) => {
+        if (viewerContext.scope === 'global_manager') return true;
+        if (viewerContext.scope === 'dept_manager') {
+          return normalizeDeptKey(r.targetDepartment) === normalizeDeptKey(viewerContext.department);
+        }
+        // Solicitante estándar: solo ve sus propias solicitudes
+        if (viewerContext.employeeCode && r.requesterEmployeeCode) {
+          return r.requesterEmployeeCode === viewerContext.employeeCode;
+        }
+        if (viewerContext.employeeName) {
+          return normalizeDeptKey(r.requesterName) === normalizeDeptKey(viewerContext.employeeName);
+        }
+        return false;
+      })
+      .map((r) => ({
+        ...r,
+        canRespond:
+          viewerContext.scope === 'global_manager' ||
+          (viewerContext.scope === 'dept_manager' &&
+            normalizeDeptKey(r.targetDepartment) === normalizeDeptKey(viewerContext.department))
+      }));
+
+    const byDepartment = {};
+    for (const r of visibleRequests) {
+      const dept = r.targetDepartment || 'Administración';
+      if (!byDepartment[dept]) {
+        byDepartment[dept] = { total: 0, requeridas: 0, enProceso: 0, enTiempo: 0, atrasadas: 0, finalizadas: 0 };
+      }
+      byDepartment[dept].total += 1;
+      if (r.lifecycleGroup === 'Requeridas') byDepartment[dept].requeridas += 1;
+      if (r.lifecycleGroup === 'En Proceso') byDepartment[dept].enProceso += 1;
+      if (r.slaStatus === 'En Tiempo') byDepartment[dept].enTiempo += 1;
+      if (r.slaStatus === 'Atrasada') byDepartment[dept].atrasadas += 1;
+      if (r.lifecycleGroup === 'Finalizadas') byDepartment[dept].finalizadas += 1;
+    }
+
+    const requestSummary = {
+      total: visibleRequests.length,
+      requeridas: visibleRequests.filter(r => r.lifecycleGroup === 'Requeridas').length,
+      enProceso: visibleRequests.filter(r => r.lifecycleGroup === 'En Proceso').length,
+      enTiempo: visibleRequests.filter(r => r.slaStatus === 'En Tiempo').length,
+      atrasadas: visibleRequests.filter(r => r.slaStatus === 'Atrasada').length,
+      finalizadas: visibleRequests.filter(r => r.lifecycleGroup === 'Finalizadas').length,
+      rechazadas: visibleRequests.filter(r => r.lifecycleGroup === 'Rechazadas').length,
+      byDepartment
+    };
 
     const enrichedDocs = documents.map(d => {
       const plain = d.toJSON();
@@ -9595,7 +9839,7 @@ app.get('/api/administracion/overview', async (req, res) => {
         extraExecutedByAcc[acc] = (extraExecutedByAcc[acc] || 0) + (billByCode[c.lastCxpBillCode].subtotal || 0);
       }
     }
-    for (const r of enrichedRequests) {
+    for (const r of allEnrichedRequests) {
       if (r.linkedBillCode && billByCode[r.linkedBillCode]) {
         const acc = r.accountingCode || mapAdminCategoryToBudgetAccount(r.category);
         extraExecutedByAcc[acc] = (extraExecutedByAcc[acc] || 0) + (billByCode[r.linkedBillCode].subtotal || 0);
@@ -9637,8 +9881,9 @@ app.get('/api/administracion/overview', async (req, res) => {
       activeContracts: enrichedContracts.filter(c => c.computedStatus === 'Vigente').length,
       expiringSoonCount: enrichedContracts.filter(c => c.computedStatus === 'Por Vencer').length,
       expiredCount: enrichedContracts.filter(c => c.computedStatus === 'Vencido').length,
-      openRequests: enrichedRequests.filter(r => ['Pendiente', 'Aprobada', 'En Proceso', 'Enviada a CxP'].includes(r.status)).length,
-      urgentRequests: enrichedRequests.filter(r => r.priority === 'Urgente' && !['Completada', 'Rechazada'].includes(r.status)).length,
+      openRequests: visibleRequests.filter(r => ['Pendiente', 'Aprobada', 'En Proceso', 'Enviada a CxP'].includes(r.status)).length,
+      urgentRequests: visibleRequests.filter(r => r.priority === 'Urgente' && !['Completada', 'Finalizada', 'Rechazada'].includes(r.status)).length,
+      overdueRequests: requestSummary.atrasadas,
       assignedAssetsCount: custodies.filter(c => c.status === 'Asignado').length,
       activeVehiclesCount: fleet.filter(v => v.status === 'Operativo').length,
       totalVehicles: fleet.length,
@@ -9652,11 +9897,17 @@ app.get('/api/administracion/overview', async (req, res) => {
 
     const supplierCatalog = vendors.filter(v => v.type === 'Proveedor' || v.type === 'Ambos');
     const expenseAccounts = accounts.filter(a => String(a.code || '').startsWith('6') || String(a.code || '').startsWith('5'));
+    const departmentsCatalog = buildCompanyDepartmentsCatalog(employees, allEnrichedRequests);
+    const authorizedRequesters = employees.filter(e => e.canRequestAdmin && e.status !== 'Baja');
+    const globalManagers = employees.filter(e => e.adminAccessScope === 'global_manager' && e.status !== 'Baja');
+    const departmentManagers = employees.filter(e => e.adminAccessScope === 'dept_manager' && e.status !== 'Baja');
 
     res.json({
       kpis,
+      viewerContext,
+      requestSummary,
       contracts: enrichedContracts,
-      requests: enrichedRequests,
+      requests: visibleRequests,
       custodies,
       fleet,
       documents: enrichedDocs,
@@ -9665,6 +9916,10 @@ app.get('/api/administracion/overview', async (req, res) => {
         vendors: supplierCatalog.length > 0 ? supplierCatalog : vendors,
         assets,
         employees,
+        authorizedRequesters,
+        globalManagers,
+        departmentManagers,
+        departments: departmentsCatalog,
         expenseAccounts
       }
     });
@@ -9769,31 +10024,188 @@ app.post('/api/administracion/contracts/:contractCode/send-to-cxp', async (req, 
   }
 });
 
-// 3. Solicitudes Internas & Mantenimiento
+// 3. Solicitudes Internas & Mantenimiento (con control de solicitantes autorizados, departamento destino y permisos por jefatura/gerencia)
 app.post('/api/administracion/requests', async (req, res) => {
   try {
-    const { title, category, department, requesterName, priority, estimatedAmount, vendorCode, vendorName, accountingCode, notes } = req.body;
-    if (!title || !requesterName) {
-      return res.status(400).json({ error: 'Título y nombre del solicitante son obligatorios' });
+    const {
+      title,
+      category,
+      targetDepartment,
+      department,
+      requesterEmployeeCode,
+      requesterName,
+      priority,
+      dueDate,
+      estimatedAmount,
+      vendorCode,
+      vendorName,
+      accountingCode,
+      notes
+    } = req.body;
+
+    const resolvedTargetDept = String(targetDepartment || department || '').trim();
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: 'La descripción de la solicitud es obligatoria.' });
     }
+    if (!resolvedTargetDept) {
+      return res.status(400).json({ error: 'Debe seleccionar el departamento destino al que va dirigido el requerimiento.' });
+    }
+
+    let requesterEmp = null;
+    if (requesterEmployeeCode) {
+      requesterEmp = await Employee.findOne({ where: { employeeCode: requesterEmployeeCode }, raw: true });
+    } else if (requesterName) {
+      const allEmps = await Employee.findAll({ raw: true });
+      requesterEmp = allEmps.find((e) => normalizeDeptKey(e.fullName) === normalizeDeptKey(requesterName)) || null;
+    }
+
+    if (!requesterEmp) {
+      return res.status(400).json({ error: 'Debe seleccionar un solicitante válido del listado de empleados autorizados.' });
+    }
+    const normEmp = normalizeEmployeeAdminAccess(requesterEmp);
+    if (!normEmp.canRequestAdmin || normEmp.status === 'Baja') {
+      return res.status(403).json({
+        error: `El empleado "${normEmp.fullName}" no está autorizado para requerir solicitudes. Habilítelo en "Configurar Accesos y Solicitantes".`
+      });
+    }
+
     const partner = vendorCode ? await BusinessPartner.findOne({ where: { code: vendorCode } }) : null;
     const requestCode = await generateNextAdminCode(AdminRequest, 'requestCode', 'SOL-ADM-2026-', 4);
+    const todayIso = new Date().toISOString().split('T')[0];
+    const resolvedDueDate = String(dueDate || '').trim() || computeAdminRequestDueDate(todayIso, priority || 'Media');
+
     const created = await AdminRequest.create({
       requestCode,
       title: title.trim(),
       category: category || 'Mantenimiento Edificio',
-      department: department || 'Administración',
-      requesterName: requesterName.trim(),
+      department: resolvedTargetDept,
+      targetDepartment: resolvedTargetDept,
+      requesterEmployeeCode: normEmp.employeeCode,
+      requesterName: normEmp.fullName,
+      requesterDepartment: normEmp.department || '',
       priority: priority || 'Media',
+      dueDate: resolvedDueDate,
       estimatedAmount: parseFloat(estimatedAmount) || 0,
       vendorCode: partner ? partner.code : (vendorCode || ''),
       vendorName: partner ? partner.name : (vendorName || ''),
       accountingCode: accountingCode || mapAdminCategoryToBudgetAccount(category),
       status: 'Pendiente',
-      requestDate: new Date().toISOString().split('T')[0],
+      requestDate: todayIso,
+      responsesLog: [],
       notes: notes || ''
     });
-    res.json({ success: true, message: `Solicitud interna ${requestCode} creada.`, request: created });
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'ADMIN_REQUEST_CREATED',
+      module: 'Administracion',
+      user: normEmp.fullName,
+      details: `Solicitud ${requestCode} creada por ${normEmp.fullName} (${normEmp.employeeCode}) dirigida al departamento "${resolvedTargetDept}" con fecha límite ${resolvedDueDate}.`,
+      severity: 'INFO'
+    });
+
+    res.json({
+      success: true,
+      message: `Solicitud ${requestCode} creada y dirigida exclusivamente al departamento "${resolvedTargetDept}".`,
+      request: created
+    });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.post('/api/administracion/requests/:requestCode/respond', async (req, res) => {
+  try {
+    const request = await AdminRequest.findOne({ where: { requestCode: req.params.requestCode } });
+    if (!request) return res.status(404).json({ error: 'Solicitud no encontrada' });
+
+    const {
+      responseMessage,
+      newStatus,
+      estimatedAmount,
+      vendorName,
+      dueDate,
+      actorEmployeeCode,
+      actorScope,
+      actorDepartment,
+      actorName
+    } = req.body;
+
+    const actor = await resolveAdminRequestActor({ actorEmployeeCode, actorScope, actorDepartment, actorName });
+    const reqTargetDept = request.targetDepartment || request.department || 'Administración';
+
+    if (actor.scope === 'requester') {
+      return res.status(403).json({
+        error: `Acceso denegado: solo la Gerencia/Jefatura de "${reqTargetDept}" puede contestar esta solicitud.`
+      });
+    }
+    if (actor.scope === 'dept_manager' && normalizeDeptKey(actor.department) !== normalizeDeptKey(reqTargetDept)) {
+      return res.status(403).json({
+        error: `Acceso denegado: esta solicitud está dirigida a "${reqTargetDept}". La jefatura de "${actor.department}" no puede ver ni contestar solicitudes de otro departamento.`
+      });
+    }
+
+    const cleanMsg = String(responseMessage || '').trim();
+    if (!cleanMsg && !newStatus) {
+      return res.status(400).json({ error: 'Escriba una respuesta o seleccione un cambio de estado.' });
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
+    const nowIso = new Date().toISOString();
+    const prevLog = parseResponsesLog(request.responsesLog);
+    const updatedStatus = newStatus || (request.status === 'Pendiente' ? 'En Proceso' : request.status);
+
+    const entry = {
+      id: `RESP-${Date.now()}`,
+      date: nowIso,
+      authorCode: actor.employeeCode || '',
+      authorName: actor.employeeName,
+      authorScope: actor.scope,
+      authorDepartment: actor.department,
+      message: cleanMsg || `Estado actualizado a "${updatedStatus}".`,
+      statusChange: updatedStatus
+    };
+
+    request.responsesLog = [...prevLog, entry];
+    if (cleanMsg) request.responseMessage = cleanMsg;
+    request.respondedBy = actor.employeeName;
+    request.respondedAt = todayIso;
+    request.status = updatedStatus;
+
+    if (updatedStatus === 'Aprobada') {
+      request.approvedBy = actor.employeeName;
+      request.approvedAt = todayIso;
+    }
+    if (updatedStatus === 'Completada' || updatedStatus === 'Finalizada') {
+      request.status = 'Completada';
+      request.completedAt = todayIso;
+    }
+    if (estimatedAmount !== undefined && estimatedAmount !== '' && !Number.isNaN(parseFloat(estimatedAmount))) {
+      request.estimatedAmount = parseFloat(estimatedAmount);
+    }
+    if (vendorName !== undefined) {
+      request.vendorName = String(vendorName).trim();
+    }
+    if (dueDate && String(dueDate).trim()) {
+      request.dueDate = String(dueDate).trim();
+    }
+
+    await request.save();
+
+    await AuditLog.create({
+      timestamp: nowIso,
+      action: 'ADMIN_REQUEST_RESPONDED',
+      module: 'Administracion',
+      user: actor.employeeName,
+      details: `${actor.employeeName} (${actor.scope === 'global_manager' ? 'Acceso Total' : actor.department}) contestó ${request.requestCode} [Estado: ${request.status}]: ${entry.message}`,
+      severity: 'INFO'
+    });
+
+    res.json({
+      success: true,
+      message: `Respuesta registrada en ${request.requestCode} por ${actor.employeeName} (${request.status}).`,
+      request
+    });
   } catch (error) {
     res.status(400).json({ error: formatSequelizeError(error) });
   }
@@ -9803,8 +10215,33 @@ app.put('/api/administracion/requests/:requestCode/status', async (req, res) => 
   try {
     const request = await AdminRequest.findOne({ where: { requestCode: req.params.requestCode } });
     if (!request) return res.status(404).json({ error: 'Solicitud no encontrada' });
-    const { status, sendToCxp, amount, vendorCode, vendorName } = req.body;
+    const {
+      status,
+      sendToCxp,
+      amount,
+      vendorCode,
+      vendorName,
+      actorEmployeeCode,
+      actorScope,
+      actorDepartment,
+      actorName
+    } = req.body;
 
+    const actor = await resolveAdminRequestActor({ actorEmployeeCode, actorScope, actorDepartment, actorName });
+    const reqTargetDept = request.targetDepartment || request.department || 'Administración';
+
+    if (actor.scope === 'requester') {
+      return res.status(403).json({
+        error: `Acceso denegado: solo la Gerencia/Jefatura de "${reqTargetDept}" puede gestionar esta solicitud.`
+      });
+    }
+    if (actor.scope === 'dept_manager' && normalizeDeptKey(actor.department) !== normalizeDeptKey(reqTargetDept)) {
+      return res.status(403).json({
+        error: `Acceso denegado: esta solicitud corresponde al departamento "${reqTargetDept}" y no a "${actor.department}".`
+      });
+    }
+
+    const todayIso = new Date().toISOString().split('T')[0];
     let cxpResult = null;
     if (sendToCxp) {
       const sub = parseFloat(amount) || request.estimatedAmount;
@@ -9813,7 +10250,7 @@ app.put('/api/administracion/requests/:requestCode/status', async (req, res) => 
       }
       cxpResult = await createAdminCxpProvision({
         originCode: request.requestCode,
-        concept: `${request.title} [${request.department}]`,
+        concept: `${request.title} [${reqTargetDept}]`,
         vendorCode: vendorCode || request.vendorCode,
         vendorName: vendorName || request.vendorName || 'Proveedor de Servicios Generales',
         subtotal: sub,
@@ -9822,13 +10259,16 @@ app.put('/api/administracion/requests/:requestCode/status', async (req, res) => 
       });
       request.linkedBillCode = cxpResult.bill.billCode;
       request.status = 'Enviada a CxP';
-      request.approvedBy = 'Gerencia Administrativa';
-      request.approvedAt = new Date().toISOString().split('T')[0];
+      request.approvedBy = actor.employeeName;
+      request.approvedAt = todayIso;
     } else if (status) {
-      request.status = status;
-      if (status === 'Aprobada') {
-        request.approvedBy = 'Gerencia Administrativa';
-        request.approvedAt = new Date().toISOString().split('T')[0];
+      request.status = status === 'Finalizada' ? 'Completada' : status;
+      if (request.status === 'Aprobada') {
+        request.approvedBy = actor.employeeName;
+        request.approvedAt = todayIso;
+      }
+      if (request.status === 'Completada') {
+        request.completedAt = todayIso;
       }
     }
     await request.save();
@@ -9839,6 +10279,78 @@ app.put('/api/administracion/requests/:requestCode/status', async (req, res) => 
         : `Solicitud ${request.requestCode} actualizada a "${request.status}".`,
       request,
       bill: cxpResult?.bill || null
+    });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+// 3B. Configuración de Empleados Autorizados a Solicitar y Permisos de Gerencia / Jefatura
+app.put('/api/administracion/access-config', async (req, res) => {
+  try {
+    const items = Array.isArray(req.body.employees) ? req.body.employees : [];
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'No se recibieron empleados para actualizar.' });
+    }
+    const validScopes = ['none', 'dept_manager', 'global_manager'];
+    let updatedCount = 0;
+
+    for (const item of items) {
+      if (!item.employeeCode) continue;
+      const emp = await Employee.findOne({ where: { employeeCode: item.employeeCode } });
+      if (!emp) continue;
+      const scope = validScopes.includes(item.adminAccessScope) ? item.adminAccessScope : 'none';
+      emp.canRequestAdmin = Boolean(item.canRequestAdmin);
+      emp.adminAccessScope = scope;
+      emp.managedDepartment =
+        scope === 'dept_manager'
+          ? String(item.managedDepartment || emp.department || 'Administración').trim()
+          : scope === 'global_manager'
+          ? 'Dirección General'
+          : '';
+      await emp.save();
+      updatedCount += 1;
+    }
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'ADMIN_ACCESS_CONFIG_UPDATED',
+      module: 'Administracion',
+      user: 'admin@consultores-nyt.com',
+      details: `Permisos de Solicitudes Internas actualizados para ${updatedCount} empleados (solicitantes autorizados, jefaturas por departamento y gerentes con acceso total).`,
+      severity: 'INFO'
+    });
+
+    res.json({
+      success: true,
+      message: `Permisos actualizados correctamente para ${updatedCount} colaboradores.`
+    });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.put('/api/administracion/access-config/:employeeCode', async (req, res) => {
+  try {
+    const emp = await Employee.findOne({ where: { employeeCode: req.params.employeeCode } });
+    if (!emp) return res.status(404).json({ error: 'Empleado no encontrado' });
+    const validScopes = ['none', 'dept_manager', 'global_manager'];
+    const scope = validScopes.includes(req.body.adminAccessScope) ? req.body.adminAccessScope : emp.adminAccessScope || 'none';
+    if (req.body.canRequestAdmin !== undefined) {
+      emp.canRequestAdmin = Boolean(req.body.canRequestAdmin);
+    }
+    emp.adminAccessScope = scope;
+    emp.managedDepartment =
+      scope === 'dept_manager'
+        ? String(req.body.managedDepartment || emp.department || 'Administración').trim()
+        : scope === 'global_manager'
+        ? 'Dirección General'
+        : '';
+    await emp.save();
+    res.json({
+      success: true,
+      message: `Permisos de ${emp.fullName} actualizados.`,
+      employee: normalizeEmployeeAdminAccess(emp.toJSON())
     });
   } catch (error) {
     res.status(400).json({ error: formatSequelizeError(error) });
@@ -10130,6 +10642,23 @@ async function startServer() {
       if (!pmLogCols.includes('role')) await sequelize.query("ALTER TABLE ProcessEventLogs ADD COLUMN role VARCHAR(255) DEFAULT 'Coordinador Logístico'");
       if (!pmLogCols.includes('amount')) await sequelize.query("ALTER TABLE ProcessEventLogs ADD COLUMN amount FLOAT DEFAULT 0");
       if (!pmLogCols.includes('lostReason')) await sequelize.query("ALTER TABLE ProcessEventLogs ADD COLUMN lostReason VARCHAR(255) DEFAULT ''");
+
+      const empCols = (await sequelize.query("PRAGMA table_info(Employees)"))[0].map(c => c.name);
+      if (!empCols.includes('canRequestAdmin')) await sequelize.query("ALTER TABLE Employees ADD COLUMN canRequestAdmin TINYINT(1) DEFAULT 0");
+      if (!empCols.includes('adminAccessScope')) await sequelize.query("ALTER TABLE Employees ADD COLUMN adminAccessScope VARCHAR(255) DEFAULT 'none'");
+      if (!empCols.includes('managedDepartment')) await sequelize.query("ALTER TABLE Employees ADD COLUMN managedDepartment VARCHAR(255) DEFAULT ''");
+
+      const adminReqCols = (await sequelize.query("PRAGMA table_info(AdminRequests)"))[0].map(c => c.name);
+      if (!adminReqCols.includes('targetDepartment')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN targetDepartment VARCHAR(255) DEFAULT ''");
+      if (!adminReqCols.includes('requesterEmployeeCode')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN requesterEmployeeCode VARCHAR(255) DEFAULT ''");
+      if (!adminReqCols.includes('requesterDepartment')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN requesterDepartment VARCHAR(255) DEFAULT ''");
+      if (!adminReqCols.includes('dueDate')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN dueDate VARCHAR(255) DEFAULT ''");
+      if (!adminReqCols.includes('completedAt')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN completedAt VARCHAR(255) DEFAULT ''");
+      if (!adminReqCols.includes('responseMessage')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN responseMessage TEXT DEFAULT ''");
+      if (!adminReqCols.includes('respondedBy')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN respondedBy VARCHAR(255) DEFAULT ''");
+      if (!adminReqCols.includes('respondedAt')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN respondedAt VARCHAR(255) DEFAULT ''");
+      if (!adminReqCols.includes('responsesLog')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN responsesLog TEXT DEFAULT '[]'");
+      await sequelize.query("UPDATE AdminRequests SET targetDepartment = department WHERE targetDepartment IS NULL OR targetDepartment = ''");
     } catch (e) {
       console.log('Error en migración inicial de columnas SQLite:', e.message);
     }
@@ -11030,24 +11559,84 @@ async function startServer() {
       console.log('Seed: Contratos de Administración insertados.');
     }
 
+    // Inicializar permisos por defecto de Solicitudes Internas si ningún empleado tiene aún permisos configurados
+    try {
+      const allEmpsForPerm = await Employee.findAll();
+      const anyConfigured = allEmpsForPerm.some((e) => {
+        const norm = normalizeEmployeeAdminAccess(e.toJSON());
+        return norm.canRequestAdmin || norm.adminAccessScope !== 'none';
+      });
+      if (!anyConfigured && allEmpsForPerm.length > 0) {
+        for (const emp of allEmpsForPerm) {
+          const code = emp.employeeCode;
+          const title = String(emp.jobTitle || '').toLowerCase();
+          if (code === 'EMP-005' || title.includes('gerente general') || title.includes('director')) {
+            emp.canRequestAdmin = true;
+            emp.adminAccessScope = 'global_manager';
+            emp.managedDepartment = 'Dirección General';
+          } else if (code === 'EMP-001' || code === 'EMP-002' || code === 'EMP-004' || title.includes('supervisor') || title.includes('jefe') || title.includes('encargado') || title.includes('gerente')) {
+            emp.canRequestAdmin = true;
+            emp.adminAccessScope = 'dept_manager';
+            emp.managedDepartment = emp.department || 'Administración';
+          } else if (code === 'EMP-003' || code === 'EMP-006') {
+            emp.canRequestAdmin = false;
+            emp.adminAccessScope = 'none';
+            emp.managedDepartment = '';
+          } else {
+            emp.canRequestAdmin = true;
+            emp.adminAccessScope = 'none';
+            emp.managedDepartment = '';
+          }
+          await emp.save();
+        }
+        console.log('Seed: Permisos iniciales de Solicitantes y Gerencias configurados en Empleados.');
+      }
+    } catch (permErr) {
+      console.log('Aviso configurando permisos iniciales de Empleados:', permErr.message);
+    }
+
     if ((await AdminRequest.count()) === 0) {
       const todayIso = new Date().toISOString().split('T')[0];
+      const addDaysIso = (d) => {
+        const dt = new Date();
+        dt.setDate(dt.getDate() + d);
+        return dt.toISOString().split('T')[0];
+      };
       await AdminRequest.bulkCreate([
         {
           requestCode: 'SOL-ADM-2026-0001',
           title: 'Mantenimiento preventivo aires acondicionados sala de juntas',
           category: 'Mantenimiento Edificio',
           department: 'Administración',
-          requesterName: 'Carlos Méndez',
+          targetDepartment: 'Administración',
+          requesterEmployeeCode: 'EMP-001',
+          requesterName: 'Ing. Roberto Morales Garza',
+          requesterDepartment: 'Producción & Manufactura',
           priority: 'Alta',
+          dueDate: addDaysIso(3),
           estimatedAmount: 380.00,
           vendorCode: 'PRV-001',
           vendorName: 'ClimaTech Servicios Industriales',
           accountingCode: '6102-06',
           status: 'Aprobada',
           requestDate: todayIso,
-          approvedBy: 'Gerencia Administrativa',
+          approvedBy: 'C.P. Mariana Garza Elizondo',
           approvedAt: todayIso,
+          responseMessage: 'Aprobado el mantenimiento preventivo. Proveedor confirmado para el jueves.',
+          respondedBy: 'C.P. Mariana Garza Elizondo',
+          respondedAt: todayIso,
+          responsesLog: [
+            {
+              id: 'RESP-SEED-1',
+              date: new Date().toISOString(),
+              authorCode: 'EMP-005',
+              authorName: 'C.P. Mariana Garza Elizondo',
+              authorScope: 'global_manager',
+              authorDepartment: 'Dirección General',
+              message: 'Aprobado el mantenimiento preventivo. Proveedor confirmado para el jueves.',
+              statusChange: 'Aprobada'
+            }
+          ],
           notes: 'Limpieza de 4 unidades inverter y recarga de gas.'
         },
         {
@@ -11055,14 +11644,19 @@ async function startServer() {
           title: 'Abastecimiento trimestral de papelería, tóner y suministros de oficina',
           category: 'Insumos de Oficina',
           department: 'Ventas & Comercial',
-          requesterName: 'Andrea López',
+          targetDepartment: 'Ventas & Comercial',
+          requesterEmployeeCode: 'EMP-004',
+          requesterName: 'Lic. Alejandro Castillo Ríos',
+          requesterDepartment: 'Ventas & Comercial',
           priority: 'Media',
+          dueDate: addDaysIso(5),
           estimatedAmount: 245.50,
           vendorCode: 'PRV-002',
           vendorName: 'Office Depot Corporativo',
           accountingCode: '6102-05',
           status: 'Pendiente',
           requestDate: todayIso,
+          responsesLog: [],
           notes: 'Resmas carta/oficio, carpetas y 3 cartuchos láser.'
         },
         {
@@ -11070,14 +11664,33 @@ async function startServer() {
           title: 'Reparación de cerradura biométrica acceso principal',
           category: 'Servicios Generales',
           department: 'RRHH',
-          requesterName: 'Sofía Ramírez',
+          targetDepartment: 'RRHH',
+          requesterEmployeeCode: 'EMP-002',
+          requesterName: 'Carlos Ramírez Almacenista',
+          requesterDepartment: 'Logística & WMS',
           priority: 'Urgente',
+          dueDate: addDaysIso(-2),
           estimatedAmount: 195.00,
           vendorCode: 'PRV-001',
           vendorName: 'Seguridad Electrónica Integral',
           accountingCode: '6102-06',
           status: 'En Proceso',
-          requestDate: todayIso,
+          requestDate: addDaysIso(-3),
+          responseMessage: 'Técnico en sitio revisando tarjeta controladora biométrica.',
+          respondedBy: 'Jefatura de RRHH',
+          respondedAt: addDaysIso(-1),
+          responsesLog: [
+            {
+              id: 'RESP-SEED-3',
+              date: new Date().toISOString(),
+              authorCode: '',
+              authorName: 'Jefatura de RRHH',
+              authorScope: 'dept_manager',
+              authorDepartment: 'RRHH',
+              message: 'Técnico en sitio revisando tarjeta controladora biométrica.',
+              statusChange: 'En Proceso'
+            }
+          ],
           notes: 'Técnico programado para hoy 3:00 PM.'
         }
       ]);
