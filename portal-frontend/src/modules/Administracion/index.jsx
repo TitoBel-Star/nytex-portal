@@ -71,7 +71,15 @@ export default function Administracion() {
   const [requestFilter, setRequestFilter] = useState('Todas');
   const [requestDeptFilter, setRequestDeptFilter] = useState('Todos');
   const [requestSearch, setRequestSearch] = useState('');
+  const [expandedHistoryCodes, setExpandedHistoryCodes] = useState({});
   const [docSearch, setDocSearch] = useState('');
+
+  const toggleRequestHistory = (requestCode) => {
+    setExpandedHistoryCodes((prev) => ({
+      ...prev,
+      [requestCode]: !prev[requestCode]
+    }));
+  };
 
   // Modales
   const [contractModalOpen, setContractModalOpen] = useState(false);
@@ -263,6 +271,7 @@ export default function Administracion() {
     setViewerProfile(nextProfile);
     viewerRef.current = nextProfile;
     setRequestDeptFilter('Todos');
+    setExpandedHistoryCodes({});
     try {
       sessionStorage.setItem('nytex_admin_req_viewer', JSON.stringify(nextProfile));
     } catch (_) {}
@@ -1490,20 +1499,95 @@ export default function Administracion() {
                             )}
 
                             {/* RESPUESTA DE LA GERENCIA / JEFATURA DEL DEPARTAMENTO DESTINO */}
-                            {r.responseMessage ? (
-                              <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
-                                  <span className="font-bold text-slate-700">
-                                    💬 Respuesta de Jefatura ({r.respondedBy || `Jefatura de ${targetDept}`})
-                                  </span>
-                                  <span>
-                                    {r.respondedAt}
-                                    {replies.length > 1 ? ` · ${replies.length} respuestas en historial` : ''}
-                                  </span>
+                            {(r.responseMessage || replies.length > 0) ? (() => {
+                              const isHistoryOpen = Boolean(expandedHistoryCodes[r.requestCode]);
+                              const latestReply = replies.length > 0 ? replies[replies.length - 1] : null;
+                              const latestMessage = r.responseMessage || latestReply?.message || '';
+                              const latestAuthor = r.respondedBy || latestReply?.authorName || `Jefatura de ${targetDept}`;
+                              const latestDate = r.respondedAt || (latestReply?.date ? String(latestReply.date).split('T')[0] : '');
+
+                              return (
+                                <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
+                                    <span className="font-bold text-slate-700">
+                                      💬 Respuesta de Jefatura ({latestAuthor})
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {latestDate && <span>{latestDate}</span>}
+                                      {replies.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleRequestHistory(r.requestCode)}
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[11px] border transition-colors cursor-pointer ${
+                                            isHistoryOpen
+                                              ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
+                                              : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                                          }`}
+                                        >
+                                          {isHistoryOpen
+                                            ? `▲ Ocultar historial (${replies.length})`
+                                            : `📜 Ver historial (${replies.length} ${replies.length === 1 ? 'respuesta' : 'respuestas'}) ▾`}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {!isHistoryOpen ? (
+                                    <div className="text-slate-800 whitespace-pre-wrap">{latestMessage}</div>
+                                  ) : (
+                                    <div className="mt-2 pt-2 border-t border-slate-200">
+                                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 mb-2">
+                                        Historial completo de respuestas ({replies.length})
+                                      </div>
+                                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                        {replies.map((entry, idx) => {
+                                          const rawDate = String(entry.date || '');
+                                          const formattedDate = rawDate.includes('T')
+                                            ? `${rawDate.split('T')[0]} ${rawDate.split('T')[1].slice(0, 5)}`
+                                            : rawDate;
+                                          const isLatest = idx === replies.length - 1;
+                                          return (
+                                            <div
+                                              key={entry.id || idx}
+                                              className={`p-2.5 rounded-lg border text-xs ${
+                                                isLatest
+                                                  ? 'bg-white border-indigo-200 shadow-2xs'
+                                                  : 'bg-white/80 border-slate-200'
+                                              }`}
+                                            >
+                                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-bold">
+                                                    #{idx + 1}
+                                                  </span>
+                                                  <span className="font-bold text-slate-800">
+                                                    {entry.authorName || `Jefatura de ${targetDept}`}
+                                                  </span>
+                                                  {isLatest && (
+                                                    <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                                      Última
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                <div className="flex items-center gap-1.5">
+                                                  {formattedDate && <span>{formattedDate}</span>}
+                                                  {entry.statusChange && (
+                                                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                                      {entry.statusChange === 'Completada' ? 'Finalizada' : entry.statusChange}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                              </div>
+                                              <div className="text-slate-700 whitespace-pre-wrap">{entry.message}</div>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
-                                <div className="text-slate-800">{r.responseMessage}</div>
-                              </div>
-                            ) : (
+                              );
+                            })() : (
                               !['Completada', 'Finalizada', 'Rechazada'].includes(r.status) && (
                                 <div className="mt-2 text-[11px] text-amber-700 font-medium">
                                   ⏳ Pendiente de respuesta por la gerencia/jefatura de <strong>{targetDept}</strong>
@@ -1557,9 +1641,22 @@ export default function Administracion() {
                                 )}
                               </div>
                             ) : (
-                              <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
-                                🔒 Solo contesta {targetDept}
-                              </span>
+                              <div className="flex flex-wrap justify-end items-center gap-1.5">
+                                {replies.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRequestHistory(r.requestCode)}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer"
+                                  >
+                                    {expandedHistoryCodes[r.requestCode]
+                                      ? `▲ Ocultar historial (${replies.length})`
+                                      : `📜 Ver historial (${replies.length})`}
+                                  </button>
+                                )}
+                                <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                                  🔒 Solo contesta {targetDept}
+                                </span>
+                              </div>
                             )}
                           </div>
                         </div>
