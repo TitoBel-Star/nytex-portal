@@ -9557,16 +9557,20 @@ function computeAdminRequestDueDate(requestDate, priority) {
 }
 
 function parseResponsesLog(raw) {
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string' && raw.trim()) {
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (_) {
-      return [];
+  let cur = raw;
+  for (let i = 0; i < 3; i++) {
+    if (Array.isArray(cur)) return cur;
+    if (typeof cur === 'string' && cur.trim()) {
+      try {
+        cur = JSON.parse(cur);
+      } catch (_) {
+        return [];
+      }
+    } else {
+      break;
     }
   }
-  return [];
+  return Array.isArray(cur) ? cur : [];
 }
 
 function normalizeEmployeeAdminAccess(emp) {
@@ -9780,13 +9784,21 @@ app.get('/api/administracion/overview', async (req, res) => {
         }
         return false;
       })
-      .map((r) => ({
-        ...r,
-        canRespond:
-          viewerContext.scope === 'global_manager' ||
-          (viewerContext.scope === 'dept_manager' &&
-            normalizeDeptKey(r.targetDepartment) === normalizeDeptKey(viewerContext.department))
-      }));
+      .map((r) => {
+        const isGlobal = viewerContext.scope === 'global_manager';
+        const isTargetDeptMgr =
+          viewerContext.scope === 'dept_manager' &&
+          normalizeDeptKey(r.targetDepartment) === normalizeDeptKey(viewerContext.department);
+        const isOwnerRequester =
+          (viewerContext.employeeCode && r.requesterEmployeeCode && viewerContext.employeeCode === r.requesterEmployeeCode) ||
+          (viewerContext.employeeName && r.requesterName && normalizeDeptKey(viewerContext.employeeName) === normalizeDeptKey(r.requesterName));
+        const canRespond = isGlobal || isTargetDeptMgr;
+        return {
+          ...r,
+          canRespond,
+          canComment: canRespond || Boolean(isOwnerRequester)
+        };
+      });
 
     const byDepartment = {};
     for (const r of visibleRequests) {
@@ -10133,10 +10145,13 @@ app.post('/api/administracion/requests/:requestCode/respond', async (req, res) =
 
     const actor = await resolveAdminRequestActor({ actorEmployeeCode, actorScope, actorDepartment, actorName });
     const reqTargetDept = request.targetDepartment || request.department || 'Administración';
+    const isOwnerRequester =
+      (actor.employeeCode && request.requesterEmployeeCode && actor.employeeCode === request.requesterEmployeeCode) ||
+      (actor.employeeName && request.requesterName && normalizeDeptKey(actor.employeeName) === normalizeDeptKey(request.requesterName));
 
-    if (actor.scope === 'requester') {
+    if (actor.scope === 'requester' && !isOwnerRequester) {
       return res.status(403).json({
-        error: `Acceso denegado: solo la Gerencia/Jefatura de "${reqTargetDept}" puede contestar esta solicitud.`
+        error: `Acceso denegado: solo el solicitante original o la Gerencia/Jefatura de "${reqTargetDept}" puede participar en esta conversación.`
       });
     }
     if (actor.scope === 'dept_manager' && normalizeDeptKey(actor.department) !== normalizeDeptKey(reqTargetDept)) {
@@ -10146,6 +10161,44 @@ app.post('/api/administracion/requests/:requestCode/respond', async (req, res) =
     }
 
     const cleanMsg = String(responseMessage || '').trim();
+    if (actor.scope === 'requester') {
+      if (!cleanMsg) {
+        return res.status(400).json({ error: 'Escriba su mensaje de seguimiento para agregarlo a la conversación.' });
+      }
+      const nowIso = new Date().toISOString();
+      const prevLog = parseResponsesLog(request.responsesLog);
+      const entry = {
+        id: `RESP-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        kind: 'requester_reply',
+        date: nowIso,
+        authorCode: actor.employeeCode || '',
+        authorName: actor.employeeName,
+        authorScope: 'requester',
+        authorDepartment: actor.department || request.requesterDepartment || '',
+        message: cleanMsg,
+        statusChange: 'Seguimiento'
+      };
+      const nextLog = [...prevLog, entry];
+      request.setDataValue('responsesLog', nextLog);
+      request.changed('responsesLog', true);
+      await request.save();
+
+      await AuditLog.create({
+        timestamp: nowIso,
+        action: 'ADMIN_REQUEST_COMMENTED',
+        module: 'Administracion',
+        user: actor.employeeName,
+        details: `${actor.employeeName} (Solicitante) agregó seguimiento en ${request.requestCode}: ${entry.message}`,
+        severity: 'INFO'
+      });
+
+      return res.json({
+        success: true,
+        message: `Seguimiento agregado a ${request.requestCode} por ${actor.employeeName}.`,
+        request: { ...request.toJSON(), responsesLog: nextLog }
+      });
+    }
+
     if (!cleanMsg && !newStatus) {
       return res.status(400).json({ error: 'Escriba una respuesta o seleccione un cambio de estado.' });
     }
@@ -10156,7 +10209,8 @@ app.post('/api/administracion/requests/:requestCode/respond', async (req, res) =
     const updatedStatus = newStatus || (request.status === 'Pendiente' ? 'En Proceso' : request.status);
 
     const entry = {
-      id: `RESP-${Date.now()}`,
+      id: `RESP-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      kind: 'manager_reply',
       date: nowIso,
       authorCode: actor.employeeCode || '',
       authorName: actor.employeeName,
@@ -10166,7 +10220,9 @@ app.post('/api/administracion/requests/:requestCode/respond', async (req, res) =
       statusChange: updatedStatus
     };
 
-    request.responsesLog = [...prevLog, entry];
+    const nextLog = [...prevLog, entry];
+    request.setDataValue('responsesLog', nextLog);
+    request.changed('responsesLog', true);
     if (cleanMsg) request.responseMessage = cleanMsg;
     request.respondedBy = actor.employeeName;
     request.respondedAt = todayIso;
@@ -10204,7 +10260,7 @@ app.post('/api/administracion/requests/:requestCode/respond', async (req, res) =
     res.json({
       success: true,
       message: `Respuesta registrada en ${request.requestCode} por ${actor.employeeName} (${request.status}).`,
-      request
+      request: { ...request.toJSON(), responsesLog: nextLog }
     });
   } catch (error) {
     res.status(400).json({ error: formatSequelizeError(error) });
@@ -10242,7 +10298,10 @@ app.put('/api/administracion/requests/:requestCode/status', async (req, res) => 
     }
 
     const todayIso = new Date().toISOString().split('T')[0];
+    const nowIso = new Date().toISOString();
+    const prevLog = parseResponsesLog(request.responsesLog);
     let cxpResult = null;
+    let actionLogMessage = '';
     if (sendToCxp) {
       const sub = parseFloat(amount) || request.estimatedAmount;
       if (!sub || sub <= 0) {
@@ -10261,15 +10320,39 @@ app.put('/api/administracion/requests/:requestCode/status', async (req, res) => 
       request.status = 'Enviada a CxP';
       request.approvedBy = actor.employeeName;
       request.approvedAt = todayIso;
+      actionLogMessage = `Enviada a CxP [9] (${cxpResult.bill.billCode}) por $${sub.toFixed(2)} y provisionada en Contabilidad [12] (${cxpResult.journalEntry.entryCode}).`;
     } else if (status) {
       request.status = status === 'Finalizada' ? 'Completada' : status;
       if (request.status === 'Aprobada') {
         request.approvedBy = actor.employeeName;
         request.approvedAt = todayIso;
-      }
-      if (request.status === 'Completada') {
+        actionLogMessage = 'Solicitud aprobada por gerencia/jefatura.';
+      } else if (request.status === 'Completada') {
         request.completedAt = todayIso;
+        actionLogMessage = 'Solicitud marcada como Finalizada.';
+      } else {
+        actionLogMessage = `Estado actualizado a "${request.status}".`;
       }
+    }
+    if (actionLogMessage) {
+      const nextLog = [
+        ...prevLog,
+        {
+          id: `RESP-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          kind: 'status_action',
+          date: nowIso,
+          authorCode: actor.employeeCode || '',
+          authorName: actor.employeeName,
+          authorScope: actor.scope,
+          authorDepartment: actor.department,
+          message: actionLogMessage,
+          statusChange: request.status
+        }
+      ];
+      request.setDataValue('responsesLog', nextLog);
+      request.changed('responsesLog', true);
+      if (!request.respondedBy) request.respondedBy = actor.employeeName;
+      if (!request.respondedAt) request.respondedAt = todayIso;
     }
     await request.save();
     res.json({

@@ -31,6 +31,118 @@ const loadSavedViewerProfile = () => {
   return DEFAULT_VIEWER_PROFILE;
 };
 
+const formatConversationDate = (raw) => {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const dt = new Date(str);
+  if (Number.isNaN(dt.getTime())) return str;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+};
+
+const getConversationRoleMeta = (entry) => {
+  if (entry.kind === 'initial') {
+    return {
+      label: '👤 Solicitante · Solicitud inicial',
+      badgeCls: 'bg-sky-50 text-sky-700 border-sky-200',
+      dotCls: 'bg-sky-500 border-sky-200',
+      cardCls: 'bg-sky-50/40 border-sky-200/80'
+    };
+  }
+  if (entry.authorScope === 'requester' || entry.kind === 'requester_reply') {
+    return {
+      label: '👤 Solicitante',
+      badgeCls: 'bg-sky-50 text-sky-700 border-sky-200',
+      dotCls: 'bg-sky-500 border-sky-200',
+      cardCls: 'bg-sky-50/30 border-sky-200/80'
+    };
+  }
+  if (entry.kind === 'status_action') {
+    return {
+      label: '⚙️ Acción de Gestión',
+      badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      dotCls: 'bg-emerald-500 border-emerald-200',
+      cardCls: 'bg-emerald-50/30 border-emerald-200/80'
+    };
+  }
+  if (entry.authorScope === 'global_manager') {
+    return {
+      label: '👑 Gerencia General',
+      badgeCls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      dotCls: 'bg-indigo-600 border-indigo-200',
+      cardCls: 'bg-white border-indigo-200/80'
+    };
+  }
+  return {
+    label: entry.authorDepartment ? `🏢 Jefatura · ${entry.authorDepartment}` : '🏢 Jefatura',
+    badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
+    dotCls: 'bg-amber-500 border-amber-200',
+    cardCls: 'bg-white border-amber-200/80'
+  };
+};
+
+const buildRequestConversation = (r) => {
+  const targetDept = r.targetDepartment || r.department || 'Administración';
+  const initialDate = r.createdAt || r.requestDate || '';
+  const initialParsed = initialDate ? new Date(initialDate).getTime() : NaN;
+  const initialEntry = {
+    id: `INIT-${r.requestCode}`,
+    kind: 'initial',
+    authorName: r.requesterName || 'Solicitante',
+    authorScope: 'requester',
+    authorDepartment: r.requesterDepartment || '',
+    date: initialDate,
+    sortTime: Number.isNaN(initialParsed) ? 0 : initialParsed,
+    seqOrder: 0,
+    statusChange: 'Requerida',
+    titleLine: r.title || '',
+    message: r.notes && String(r.notes).trim() ? String(r.notes).trim() : (r.title || 'Solicitud registrada.')
+  };
+
+  const rawReplies = Array.isArray(r.responsesLog) ? r.responsesLog : [];
+  const normalizedReplies = rawReplies.map((entry, idx) => {
+    const rawDate = entry.date || '';
+    const parsedTime = rawDate ? new Date(rawDate).getTime() : NaN;
+    return {
+      id: entry.id || `REPLY-${r.requestCode}-${idx}`,
+      kind: entry.kind || (entry.authorScope === 'requester' ? 'requester_reply' : 'manager_reply'),
+      authorName: entry.authorName || `Jefatura de ${targetDept}`,
+      authorScope: entry.authorScope || 'dept_manager',
+      authorDepartment: entry.authorDepartment || '',
+      date: rawDate,
+      sortTime: Number.isNaN(parsedTime) ? (initialEntry.sortTime + idx + 1) : parsedTime,
+      seqOrder: idx + 1,
+      statusChange: entry.statusChange || '',
+      message: entry.message || ''
+    };
+  });
+
+  normalizedReplies.sort((a, b) => {
+    if (a.sortTime !== b.sortTime) return a.sortTime - b.sortTime;
+    return a.seqOrder - b.seqOrder;
+  });
+
+  if (normalizedReplies.length === 0 && r.responseMessage) {
+    const legacyDate = r.respondedAt || '';
+    const legacyParsed = legacyDate ? new Date(legacyDate).getTime() : NaN;
+    normalizedReplies.push({
+      id: `LEGACY-${r.requestCode}`,
+      kind: 'manager_reply',
+      authorName: r.respondedBy || `Jefatura de ${targetDept}`,
+      authorScope: 'dept_manager',
+      authorDepartment: targetDept,
+      date: legacyDate,
+      sortTime: Number.isNaN(legacyParsed) ? (initialEntry.sortTime + 1) : legacyParsed,
+      seqOrder: 1,
+      statusChange: r.status || '',
+      message: r.responseMessage
+    });
+  }
+
+  return [initialEntry, ...normalizedReplies];
+};
+
 export default function Administracion() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('contratos'); // 'contratos' | 'solicitudes' | 'resguardos_flota' | 'boveda_presupuesto'
@@ -71,11 +183,12 @@ export default function Administracion() {
   const [requestFilter, setRequestFilter] = useState('Todas');
   const [requestDeptFilter, setRequestDeptFilter] = useState('Todos');
   const [requestSearch, setRequestSearch] = useState('');
-  const [expandedHistoryCodes, setExpandedHistoryCodes] = useState({});
+  const [collapsedHistoryCodes, setCollapsedHistoryCodes] = useState({});
+  const [requestViewMode, setRequestViewMode] = useState('cards'); // 'cards' | 'timeline'
   const [docSearch, setDocSearch] = useState('');
 
   const toggleRequestHistory = (requestCode) => {
-    setExpandedHistoryCodes((prev) => ({
+    setCollapsedHistoryCodes((prev) => ({
       ...prev,
       [requestCode]: !prev[requestCode]
     }));
@@ -271,7 +384,7 @@ export default function Administracion() {
     setViewerProfile(nextProfile);
     viewerRef.current = nextProfile;
     setRequestDeptFilter('Todos');
-    setExpandedHistoryCodes({});
+    setCollapsedHistoryCodes({});
     try {
       sessionStorage.setItem('nytex_admin_req_viewer', JSON.stringify(nextProfile));
     } catch (_) {}
@@ -456,7 +569,9 @@ export default function Administracion() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Error enviando respuesta');
+      const answeredCode = respondModalReq.requestCode;
       setRespondModalReq(null);
+      setCollapsedHistoryCodes((prev) => ({ ...prev, [answeredCode]: false }));
       notify(`💬 ${json.message}`);
       await fetchOverview();
     } catch (err) {
@@ -1387,64 +1502,230 @@ export default function Administracion() {
                   </div>
                 )}
 
-                {/* LISTA DE SOLICITUDES CON FILTROS */}
+                {/* LISTA DE SOLICITUDES CON FILTROS Y CONVERSACIONES SECUENCIALES */}
+                {(() => {
+                  const conversationsByCode = {};
+                  const globalSequentialMessages = [];
+
+                  filteredRequests.forEach((r) => {
+                    const targetDept = r.targetDepartment || r.department || 'Administración';
+                    const conv = buildRequestConversation(r);
+                    conversationsByCode[r.requestCode] = conv;
+                    conv.forEach((entry, idx) => {
+                      globalSequentialMessages.push({
+                        key: `${r.requestCode}-${entry.id || idx}`,
+                        request: r,
+                        requestCode: r.requestCode,
+                        requestTitle: r.title,
+                        targetDept,
+                        entry,
+                        reqMessageIndex: idx + 1,
+                        reqTotalMessages: conv.length
+                      });
+                    });
+                  });
+
+                  globalSequentialMessages.sort((a, b) => {
+                    if (a.entry.sortTime !== b.entry.sortTime) return a.entry.sortTime - b.entry.sortTime;
+                    if (a.requestCode !== b.requestCode) return a.requestCode.localeCompare(b.requestCode);
+                    return a.reqMessageIndex - b.reqMessageIndex;
+                  });
+
+                  const allCollapsed =
+                    filteredRequests.length > 0 &&
+                    filteredRequests.every((r) => Boolean(collapsedHistoryCodes[r.requestCode]));
+
+                  const toggleAllHistories = () => {
+                    if (allCollapsed) {
+                      setCollapsedHistoryCodes({});
+                    } else {
+                      const next = {};
+                      filteredRequests.forEach((r) => {
+                        next[r.requestCode] = true;
+                      });
+                      setCollapsedHistoryCodes(next);
+                    }
+                  };
+
+                  return (
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                  <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {['Todas', 'Requeridas', 'En Proceso', 'En Tiempo', 'Atrasadas', 'Finalizadas', 'Aprobada', 'Enviada a CxP'].map((st) => (
-                        <button
-                          key={st}
-                          onClick={() => setRequestFilter(st)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                            requestFilter === st
-                              ? st === 'Atrasadas'
-                                ? 'bg-rose-600 text-white'
-                                : st === 'En Tiempo'
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-blue-600 text-white'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      ))}
+                  <div className="p-4 border-b border-slate-100 space-y-3">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {['Todas', 'Requeridas', 'En Proceso', 'En Tiempo', 'Atrasadas', 'Finalizadas', 'Aprobada', 'Enviada a CxP'].map((st) => (
+                          <button
+                            key={st}
+                            onClick={() => setRequestFilter(st)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                              requestFilter === st
+                                ? st === 'Atrasadas'
+                                  ? 'bg-rose-600 text-white'
+                                  : st === 'En Tiempo'
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-blue-600 text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isGlobalViewer ? (
+                          <select
+                            value={requestDeptFilter}
+                            onChange={(e) => setRequestDeptFilter(e.target.value)}
+                            className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="Todos">🏢 Todos los Departamentos</option>
+                            {allDepts.map((d) => (
+                              <option key={d} value={d}>{d}</option>
+                            ))}
+                          </select>
+                        ) : isDeptViewer ? (
+                          <span className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-100 text-amber-900 border border-amber-200">
+                            🔒 Depto: {activeCtx.department}
+                          </span>
+                        ) : null}
+
+                        <input
+                          type="text"
+                          value={requestSearch}
+                          onChange={(e) => setRequestSearch(e.target.value)}
+                          placeholder="🔍 Buscar código, título o solicitante..."
+                          className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg w-full sm:w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {isGlobalViewer ? (
-                        <select
-                          value={requestDeptFilter}
-                          onChange={(e) => setRequestDeptFilter(e.target.value)}
-                          className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    {/* SELECTOR DE VISTA: TARJETAS CON CONVERSACIÓN COMPLETA VS BITÁCORA SECUENCIAL GLOBAL */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setRequestViewMode('cards')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            requestViewMode === 'cards'
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
                         >
-                          <option value="Todos">🏢 Todos los Departamentos</option>
-                          {allDepts.map((d) => (
-                            <option key={d} value={d}>{d}</option>
-                          ))}
-                        </select>
-                      ) : isDeptViewer ? (
-                        <span className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-100 text-amber-900 border border-amber-200">
-                          🔒 Depto: {activeCtx.department}
-                        </span>
-                      ) : null}
+                          📋 Por Solicitud ({filteredRequests.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRequestViewMode('timeline')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                            requestViewMode === 'timeline'
+                              ? 'bg-indigo-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          📜 Todas las Conversaciones en Orden Secuencial ({globalSequentialMessages.length})
+                        </button>
+                      </div>
 
-                      <input
-                        type="text"
-                        value={requestSearch}
-                        onChange={(e) => setRequestSearch(e.target.value)}
-                        placeholder="🔍 Buscar código, título o solicitante..."
-                        className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg w-full sm:w-56 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      />
+                      {requestViewMode === 'cards' && filteredRequests.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={toggleAllHistories}
+                          className="text-xs font-bold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer"
+                        >
+                          {allCollapsed ? '▼ Expandir todas las conversaciones' : '▲ Contraer todas las conversaciones'}
+                        </button>
+                      )}
                     </div>
                   </div>
 
+                  {requestViewMode === 'timeline' ? (
+                    <div className="p-4">
+                      {globalSequentialMessages.length > 0 ? (
+                        <div className="relative pl-5 border-l-2 border-indigo-200 space-y-3">
+                          {globalSequentialMessages.map((item, globalIdx) => {
+                            const roleMeta = getConversationRoleMeta(item.entry);
+                            const formattedDate = formatConversationDate(item.entry.date);
+                            const isInitial = item.entry.kind === 'initial';
+                            const showTitleLine = isInitial && item.entry.titleLine && item.entry.titleLine !== item.entry.message;
+                            return (
+                              <div key={item.key} className="relative">
+                                <span
+                                  className={`absolute -left-[25px] top-3.5 w-3 h-3 rounded-full border-2 ${roleMeta.dotCls}`}
+                                />
+                                <div className={`p-3 rounded-xl border text-xs ${roleMeta.cardCls}`}>
+                                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-black">
+                                        #{globalIdx + 1}
+                                      </span>
+                                      <span className="font-mono text-[11px] font-bold text-blue-700">
+                                        {item.requestCode}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                                        🎯 {item.targetDept}
+                                      </span>
+                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${roleMeta.badgeCls}`}>
+                                        {roleMeta.label}
+                                      </span>
+                                      <span className="font-bold text-slate-900">
+                                        {item.entry.authorName}
+                                      </span>
+                                      {item.entry.authorDepartment && (
+                                        <span className="text-[11px] text-slate-500">({item.entry.authorDepartment})</span>
+                                      )}
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                                      <span className="font-mono text-[10px] text-slate-400">
+                                        Msg {item.reqMessageIndex}/{item.reqTotalMessages}
+                                      </span>
+                                      {formattedDate && <span className="font-mono">{formattedDate}</span>}
+                                      {item.entry.statusChange && (
+                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                          {item.entry.statusChange === 'Completada' ? 'Finalizada' : item.entry.statusChange}
+                                        </span>
+                                      )}
+                                      {(item.request.canRespond || item.request.canComment) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => openRespondModal(item.request)}
+                                          className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                                        >
+                                          💬 {item.request.canRespond ? 'Contestar' : 'Responder'}
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="text-[11px] font-bold text-slate-600 mb-1">
+                                    Asunto: {item.requestTitle}
+                                  </div>
+                                  {showTitleLine && (
+                                    <div className="font-semibold text-slate-900 mb-0.5">{item.entry.titleLine}</div>
+                                  )}
+                                  <div className="text-slate-800 whitespace-pre-wrap">{item.entry.message}</div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="py-10 text-center text-slate-400 text-sm">
+                          No hay conversaciones que coincidan con los filtros seleccionados.
+                        </div>
+                      )}
+                    </div>
+                  ) : (
                   <div className="divide-y divide-slate-100">
                     {filteredRequests.map((r) => {
                       const targetDept = r.targetDepartment || r.department || 'Administración';
-                      const replies = Array.isArray(r.responsesLog) ? r.responsesLog : [];
+                      const conversation = conversationsByCode[r.requestCode] || buildRequestConversation(r);
+                      const repliesCount = Math.max(0, conversation.length - 1);
+                      const isHistoryOpen = !collapsedHistoryCodes[r.requestCode];
+                      const latestEntry = conversation[conversation.length - 1];
+                      const latestDate = formatConversationDate(latestEntry?.date || r.respondedAt || r.requestDate);
+
                       return (
                         <div key={r.requestCode} className="p-4 hover:bg-slate-50/70 flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                          <div className="flex-1">
+                          <div className="flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2 mb-1.5">
                               <span className="font-mono text-xs font-bold text-blue-700">{r.requestCode}</span>
                               <span
@@ -1494,106 +1775,104 @@ export default function Administracion() {
                               )}
                             </div>
 
-                            {r.notes && (
-                              <div className="text-xs text-slate-500 italic mt-1">📝 {r.notes}</div>
-                            )}
+                            {/* HISTORIAL COMPLETO DE LA CONVERSACIÓN EN ORDEN SECUENCIAL (VISIBLE PARA TODOS LOS PERFILES) */}
+                            <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                                <span className="font-bold text-slate-700">
+                                  💬 Historial de Conversación Secuencial ({conversation.length}{' '}
+                                  {conversation.length === 1 ? 'mensaje' : 'mensajes'})
+                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {latestDate && <span className="font-mono text-[11px]">{latestDate}</span>}
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRequestHistory(r.requestCode)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md font-bold text-[11px] border transition-colors cursor-pointer ${
+                                      isHistoryOpen
+                                        ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
+                                        : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                                    }`}
+                                  >
+                                    {isHistoryOpen
+                                      ? `▲ Ocultar historial (${conversation.length})`
+                                      : `📜 Ver historial completo (${conversation.length}) ▾`}
+                                  </button>
+                                </div>
+                              </div>
 
-                            {/* RESPUESTA DE LA GERENCIA / JEFATURA DEL DEPARTAMENTO DESTINO */}
-                            {(r.responseMessage || replies.length > 0) ? (() => {
-                              const isHistoryOpen = Boolean(expandedHistoryCodes[r.requestCode]);
-                              const latestReply = replies.length > 0 ? replies[replies.length - 1] : null;
-                              const latestMessage = r.responseMessage || latestReply?.message || '';
-                              const latestAuthor = r.respondedBy || latestReply?.authorName || `Jefatura de ${targetDept}`;
-                              const latestDate = r.respondedAt || (latestReply?.date ? String(latestReply.date).split('T')[0] : '');
+                              {!isHistoryOpen ? (
+                                <div className="mt-2 text-slate-700 whitespace-pre-wrap">
+                                  <span className="font-bold text-slate-800">
+                                    #{conversation.length} {latestEntry?.authorName}:
+                                  </span>{' '}
+                                  {latestEntry?.message}
+                                </div>
+                              ) : (
+                                <div className="mt-2.5 pt-2.5 border-t border-slate-200">
+                                  <div className="relative pl-4 border-l-2 border-indigo-200 space-y-2.5">
+                                    {conversation.map((entry, idx) => {
+                                      const roleMeta = getConversationRoleMeta(entry);
+                                      const formattedDate = formatConversationDate(entry.date);
+                                      const isLatest = idx === conversation.length - 1 && conversation.length > 1;
+                                      const showTitleLine = entry.kind === 'initial' && entry.titleLine && entry.titleLine !== entry.message;
 
-                              return (
-                                <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
-                                    <span className="font-bold text-slate-700">
-                                      💬 Respuesta de Jefatura ({latestAuthor})
-                                    </span>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      {latestDate && <span>{latestDate}</span>}
-                                      {replies.length > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => toggleRequestHistory(r.requestCode)}
-                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[11px] border transition-colors cursor-pointer ${
-                                            isHistoryOpen
-                                              ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700'
-                                              : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                                          }`}
-                                        >
-                                          {isHistoryOpen
-                                            ? `▲ Ocultar historial (${replies.length})`
-                                            : `📜 Ver historial (${replies.length} ${replies.length === 1 ? 'respuesta' : 'respuestas'}) ▾`}
-                                        </button>
-                                      )}
-                                    </div>
+                                      return (
+                                        <div key={entry.id || idx} className="relative">
+                                          <span
+                                            className={`absolute -left-[21px] top-3 w-2.5 h-2.5 rounded-full border-2 ${roleMeta.dotCls}`}
+                                          />
+                                          <div
+                                            className={`p-2.5 rounded-lg border text-xs ${
+                                              isLatest ? 'bg-white border-indigo-300 shadow-2xs' : roleMeta.cardCls
+                                            }`}
+                                          >
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
+                                              <div className="flex flex-wrap items-center gap-1.5">
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">
+                                                  #{idx + 1}
+                                                </span>
+                                                <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${roleMeta.badgeCls}`}>
+                                                  {roleMeta.label}
+                                                </span>
+                                                <span className="font-bold text-slate-800">
+                                                  {entry.authorName}
+                                                </span>
+                                                {entry.authorDepartment && (
+                                                  <span className="text-[10px] text-slate-400">({entry.authorDepartment})</span>
+                                                )}
+                                                {isLatest && (
+                                                  <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                                    Último mensaje
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <div className="flex items-center gap-1.5">
+                                                {formattedDate && <span className="font-mono text-[11px]">{formattedDate}</span>}
+                                                {entry.statusChange && (
+                                                  <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
+                                                    {entry.statusChange === 'Completada' ? 'Finalizada' : entry.statusChange}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                            {showTitleLine && (
+                                              <div className="font-semibold text-slate-900 mb-0.5">{entry.titleLine}</div>
+                                            )}
+                                            <div className="text-slate-700 whitespace-pre-wrap">{entry.message}</div>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
 
-                                  {!isHistoryOpen ? (
-                                    <div className="text-slate-800 whitespace-pre-wrap">{latestMessage}</div>
-                                  ) : (
-                                    <div className="mt-2 pt-2 border-t border-slate-200">
-                                      <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 mb-2">
-                                        Historial completo de respuestas ({replies.length})
-                                      </div>
-                                      <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                                        {replies.map((entry, idx) => {
-                                          const rawDate = String(entry.date || '');
-                                          const formattedDate = rawDate.includes('T')
-                                            ? `${rawDate.split('T')[0]} ${rawDate.split('T')[1].slice(0, 5)}`
-                                            : rawDate;
-                                          const isLatest = idx === replies.length - 1;
-                                          return (
-                                            <div
-                                              key={entry.id || idx}
-                                              className={`p-2.5 rounded-lg border text-xs ${
-                                                isLatest
-                                                  ? 'bg-white border-indigo-200 shadow-2xs'
-                                                  : 'bg-white/80 border-slate-200'
-                                              }`}
-                                            >
-                                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-1">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px] font-bold">
-                                                    #{idx + 1}
-                                                  </span>
-                                                  <span className="font-bold text-slate-800">
-                                                    {entry.authorName || `Jefatura de ${targetDept}`}
-                                                  </span>
-                                                  {isLatest && (
-                                                    <span className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
-                                                      Última
-                                                    </span>
-                                                  )}
-                                                </div>
-                                                <div className="flex items-center gap-1.5">
-                                                  {formattedDate && <span>{formattedDate}</span>}
-                                                  {entry.statusChange && (
-                                                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
-                                                      {entry.statusChange === 'Completada' ? 'Finalizada' : entry.statusChange}
-                                                    </span>
-                                                  )}
-                                                </div>
-                                              </div>
-                                              <div className="text-slate-700 whitespace-pre-wrap">{entry.message}</div>
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
+                                  {repliesCount === 0 && !['Completada', 'Finalizada', 'Rechazada'].includes(r.status) && (
+                                    <div className="mt-2.5 text-[11px] text-amber-700 font-medium">
+                                      ⏳ Pendiente de respuesta por la gerencia/jefatura de <strong>{targetDept}</strong>
                                     </div>
                                   )}
                                 </div>
-                              );
-                            })() : (
-                              !['Completada', 'Finalizada', 'Rechazada'].includes(r.status) && (
-                                <div className="mt-2 text-[11px] text-amber-700 font-medium">
-                                  ⏳ Pendiente de respuesta por la gerencia/jefatura de <strong>{targetDept}</strong>
-                                </div>
-                              )
-                            )}
+                              )}
+                            </div>
                           </div>
 
                           <div className="flex flex-col sm:flex-row lg:flex-col items-end gap-3 shrink-0">
@@ -1608,15 +1887,15 @@ export default function Administracion() {
                                 <button
                                   disabled={submitting}
                                   onClick={() => openRespondModal(r)}
-                                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
+                                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs cursor-pointer"
                                 >
-                                  💬 Contestar{replies.length > 0 ? ` (${replies.length})` : ''}
+                                  💬 Contestar{repliesCount > 0 ? ` (${repliesCount})` : ''}
                                 </button>
                                 {r.status === 'Pendiente' && (
                                   <button
                                     disabled={submitting}
                                     onClick={() => handleRequestAction(r, { status: 'Aprobada' })}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer"
                                   >
                                     ✓ Aprobar
                                   </button>
@@ -1625,7 +1904,7 @@ export default function Administracion() {
                                   <button
                                     disabled={submitting}
                                     onClick={() => handleRequestAction(r, { sendToCxp: true, amount: r.estimatedAmount })}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 cursor-pointer"
                                   >
                                     📤 Enviar a CxP [9]
                                   </button>
@@ -1634,7 +1913,7 @@ export default function Administracion() {
                                   <button
                                     disabled={submitting}
                                     onClick={() => handleRequestAction(r, { status: 'Completada' })}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white cursor-pointer"
                                   >
                                     ✓ Finalizar
                                   </button>
@@ -1642,19 +1921,18 @@ export default function Administracion() {
                               </div>
                             ) : (
                               <div className="flex flex-wrap justify-end items-center gap-1.5">
-                                {replies.length > 0 && (
+                                {r.canComment && (
                                   <button
                                     type="button"
-                                    onClick={() => toggleRequestHistory(r.requestCode)}
-                                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition-colors cursor-pointer"
+                                    disabled={submitting}
+                                    onClick={() => openRespondModal(r)}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white shadow-xs cursor-pointer"
                                   >
-                                    {expandedHistoryCodes[r.requestCode]
-                                      ? `▲ Ocultar historial (${replies.length})`
-                                      : `📜 Ver historial (${replies.length})`}
+                                    💬 Responder / Seguimiento{repliesCount > 0 ? ` (${repliesCount})` : ''}
                                   </button>
                                 )}
                                 <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
-                                  🔒 Solo contesta {targetDept}
+                                  🔒 Gestión: {targetDept}
                                 </span>
                               </div>
                             )}
@@ -1671,7 +1949,10 @@ export default function Administracion() {
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
+                  );
+                })()}
               </div>
             );
           })()}
@@ -2412,10 +2693,13 @@ export default function Administracion() {
         </div>
       )}
 
-      {/* ==================== MODAL: CONTESTAR / GESTIONAR SOLICITUD ==================== */}
-      {respondModalReq && (
+      {/* ==================== MODAL: CONTESTAR / SEGUIMIENTO DE SOLICITUD ==================== */}
+      {respondModalReq && (() => {
+        const modalConversation = buildRequestConversation(respondModalReq);
+        const isManagerResponder = Boolean(respondModalReq.canRespond);
+        return (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6">
             <div className="flex justify-between items-start pb-3 border-b border-slate-200 mb-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-1">
@@ -2427,95 +2711,137 @@ export default function Administracion() {
                 </div>
                 <h3 className="text-base font-black text-slate-900">{respondModalReq.title}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Solicitante: <strong>{respondModalReq.requesterName}</strong> · Contestando como:{' '}
+                  Solicitante: <strong>{respondModalReq.requesterName}</strong> ·{' '}
+                  {isManagerResponder ? 'Contestando como:' : 'Agregando seguimiento como:'}{' '}
                   <strong>{data.viewerContext?.employeeName || viewerProfile.name}</strong>
                 </p>
               </div>
               <button onClick={() => setRespondModalReq(null)} className="text-slate-400 hover:text-slate-600 font-bold ml-2">✕</button>
             </div>
 
-            {/* HISTORIAL DE RESPUESTAS */}
-            {Array.isArray(respondModalReq.responsesLog) && respondModalReq.responsesLog.length > 0 && (
-              <div className="mb-4">
-                <div className="text-xs font-bold text-slate-600 mb-1.5">Historial de Respuestas ({respondModalReq.responsesLog.length})</div>
-                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
-                  {respondModalReq.responsesLog.map((entry, idx) => (
-                    <div key={entry.id || idx} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 mb-0.5">
-                        <span className="font-bold text-slate-800">{entry.authorName}</span>
-                        <span>
-                          {String(entry.date || '').split('T')[0]} · <strong>{entry.statusChange}</strong>
-                        </span>
-                      </div>
-                      <div className="text-slate-700">{entry.message}</div>
-                    </div>
-                  ))}
-                </div>
+            {/* HISTORIAL COMPLETO DE LA CONVERSACIÓN EN ORDEN SECUENCIAL */}
+            <div className="mb-4">
+              <div className="text-xs font-bold text-indigo-700 uppercase tracking-wider mb-2">
+                Historial Completo en Orden Secuencial ({modalConversation.length}{' '}
+                {modalConversation.length === 1 ? 'mensaje' : 'mensajes'})
               </div>
-            )}
+              <div className="relative pl-4 border-l-2 border-indigo-200 space-y-2 max-h-64 overflow-y-auto pr-1">
+                {modalConversation.map((entry, idx) => {
+                  const roleMeta = getConversationRoleMeta(entry);
+                  const formattedDate = formatConversationDate(entry.date);
+                  const showTitleLine = entry.kind === 'initial' && entry.titleLine && entry.titleLine !== entry.message;
+                  return (
+                    <div key={entry.id || idx} className="relative">
+                      <span className={`absolute -left-[21px] top-3 w-2.5 h-2.5 rounded-full border-2 ${roleMeta.dotCls}`} />
+                      <div className={`p-2.5 rounded-xl border text-xs ${roleMeta.cardCls}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 mb-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[10px] font-bold">
+                              #{idx + 1}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-bold ${roleMeta.badgeCls}`}>
+                              {roleMeta.label}
+                            </span>
+                            <span className="font-bold text-slate-800">{entry.authorName}</span>
+                          </div>
+                          <span>
+                            {formattedDate}
+                            {entry.statusChange ? (
+                              <>
+                                {' · '}
+                                <strong>{entry.statusChange === 'Completada' ? 'Finalizada' : entry.statusChange}</strong>
+                              </>
+                            ) : null}
+                          </span>
+                        </div>
+                        {showTitleLine && (
+                          <div className="font-semibold text-slate-900 mb-0.5">{entry.titleLine}</div>
+                        )}
+                        <div className="text-slate-700 whitespace-pre-wrap">{entry.message}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
             <form onSubmit={handleRespondRequest} className="space-y-3 text-sm">
               <div>
                 <label className="block text-xs font-bold text-slate-600 mb-1">
-                  Respuesta / Dictamen de Gerencia o Jefatura *
+                  {isManagerResponder
+                    ? 'Respuesta / Dictamen de Gerencia o Jefatura *'
+                    : 'Mensaje de Seguimiento / Respuesta del Solicitante *'}
                 </label>
                 <textarea
                   required
                   rows={3}
                   value={respondForm.responseMessage}
                   onChange={(e) => setRespondForm({ ...respondForm, responseMessage: e.target.value })}
-                  placeholder="Escriba la respuesta oficial, acciones asignadas, fecha de atención o motivo..."
+                  placeholder={
+                    isManagerResponder
+                      ? 'Escriba la respuesta oficial, acciones asignadas, fecha de atención o motivo...'
+                      : 'Escriba su respuesta o comentario de seguimiento para continuar la conversación...'
+                  }
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Actualizar Estado</label>
-                  <select
-                    value={respondForm.newStatus}
-                    onChange={(e) => setRespondForm({ ...respondForm, newStatus: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
-                  >
-                    <option value="Pendiente">Pendiente (Requerida)</option>
-                    <option value="En Proceso">En Proceso</option>
-                    <option value="Aprobada">Aprobada</option>
-                    <option value="Completada">Finalizada (Completada)</option>
-                    <option value="Rechazada">Rechazada</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Fecha Límite / Compromiso (SLA)</label>
-                  <input
-                    type="date"
-                    value={respondForm.dueDate}
-                    onChange={(e) => setRespondForm({ ...respondForm, dueDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
+              {isManagerResponder ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Actualizar Estado</label>
+                      <select
+                        value={respondForm.newStatus}
+                        onChange={(e) => setRespondForm({ ...respondForm, newStatus: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"
+                      >
+                        <option value="Pendiente">Pendiente (Requerida)</option>
+                        <option value="En Proceso">En Proceso</option>
+                        <option value="Aprobada">Aprobada</option>
+                        <option value="Completada">Finalizada (Completada)</option>
+                        <option value="Rechazada">Rechazada</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Fecha Límite / Compromiso (SLA)</label>
+                      <input
+                        type="date"
+                        value={respondForm.dueDate}
+                        onChange={(e) => setRespondForm({ ...respondForm, dueDate: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Monto Estimado ($ USD)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={respondForm.estimatedAmount}
-                    onChange={(e) => setRespondForm({ ...respondForm, estimatedAmount: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Monto Estimado ($ USD)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={respondForm.estimatedAmount}
+                        onChange={(e) => setRespondForm({ ...respondForm, estimatedAmount: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-600 mb-1">Proveedor Asignado</label>
+                      <input
+                        list="admin-vendors-list"
+                        value={respondForm.vendorName}
+                        onChange={(e) => setRespondForm({ ...respondForm, vendorName: e.target.value })}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-200 text-xs text-sky-800">
+                  Su mensaje se agregará en orden secuencial al historial de esta solicitud. El cambio de estado y aprobaciones permanecen reservados para la jefatura de{' '}
+                  <strong>{respondModalReq.targetDepartment || respondModalReq.department}</strong>.
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Proveedor Asignado</label>
-                  <input
-                    list="admin-vendors-list"
-                    value={respondForm.vendorName}
-                    onChange={(e) => setRespondForm({ ...respondForm, vendorName: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
@@ -2528,15 +2854,22 @@ export default function Administracion() {
                 <button
                   disabled={submitting}
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs disabled:opacity-50"
+                  className={`px-5 py-2 rounded-lg text-white font-bold text-xs disabled:opacity-50 ${
+                    isManagerResponder ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-sky-600 hover:bg-sky-700'
+                  }`}
                 >
-                  {submitting ? 'Guardando...' : '💬 Enviar Respuesta'}
+                  {submitting
+                    ? 'Guardando...'
+                    : isManagerResponder
+                    ? '💬 Enviar Respuesta'
+                    : '💬 Enviar Seguimiento'}
                 </button>
               </div>
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ==================== MODAL: CONFIGURAR SOLICITANTES AUTORIZADOS Y PERMISOS DE GERENCIAS ==================== */}
       {accessModalOpen && (
