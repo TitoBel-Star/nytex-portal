@@ -957,6 +957,8 @@ const AdminDocument = sequelize.define('AdminDocument', {
 const AdminBudgetLine = sequelize.define('AdminBudgetLine', {
   budgetCode: { type: DataTypes.STRING, unique: true, allowNull: false },
   period: { type: DataTypes.STRING, defaultValue: '2026' },
+  periodMonth: { type: DataTypes.STRING, defaultValue: '' }, // 'YYYY-MM' si aplica a un mes específico, '' si es anual con desglose Ene-Dic
+  monthlyPlan: { type: DataTypes.JSON, defaultValue: {} }, // { '01': monto, ..., '12': monto } para flujo de efectivo mensual
   department: { type: DataTypes.STRING, defaultValue: 'Administración' },
   category: { type: DataTypes.STRING, allowNull: false },
   accountingCode: { type: DataTypes.STRING, defaultValue: '6102-01' },
@@ -9574,6 +9576,59 @@ function parseResponsesLog(raw) {
   return Array.isArray(cur) ? cur : [];
 }
 
+const BUDGET_MONTH_KEYS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
+
+function parseMonthlyPlan(raw) {
+  let cur = raw;
+  for (let i = 0; i < 3; i++) {
+    if (cur && typeof cur === 'object' && !Array.isArray(cur)) {
+      const cleaned = {};
+      for (const mk of BUDGET_MONTH_KEYS) {
+        const val = parseFloat(cur[mk]);
+        if (!Number.isNaN(val) && val > 0) {
+          cleaned[mk] = Math.round(val * 100) / 100;
+        }
+      }
+      return cleaned;
+    }
+    if (typeof cur === 'string' && cur.trim()) {
+      try {
+        cur = JSON.parse(cur);
+      } catch (_) {
+        return {};
+      }
+    } else {
+      break;
+    }
+  }
+  return {};
+}
+
+function buildEffectiveMonthlyPlan(budgetedAmount, periodMonth, rawMonthlyPlan) {
+  const parsed = parseMonthlyPlan(rawMonthlyPlan);
+  if (Object.keys(parsed).length > 0) return parsed;
+  const total = Math.round((parseFloat(budgetedAmount) || 0) * 100) / 100;
+  if (total <= 0) return {};
+  const pm = String(periodMonth || '').trim();
+  const mMatch = pm.match(/^\d{4}-(0[1-9]|1[0-2])$/);
+  if (mMatch) {
+    return { [mMatch[1]]: total };
+  }
+  const perMonth = Math.floor((total / 12) * 100) / 100;
+  const distributed = {};
+  let acc = 0;
+  for (let i = 0; i < 12; i++) {
+    const mk = BUDGET_MONTH_KEYS[i];
+    if (i === 11) {
+      distributed[mk] = Math.round((total - acc) * 100) / 100;
+    } else {
+      distributed[mk] = perMonth;
+      acc = Math.round((acc + perMonth) * 100) / 100;
+    }
+  }
+  return distributed;
+}
+
 function normalizeEmployeeAdminAccess(emp) {
   const rawCanReq = emp.canRequestAdmin;
   const canRequestAdmin = rawCanReq === true || rawCanReq === 1 || rawCanReq === '1' || rawCanReq === 'true';
@@ -9882,8 +9937,16 @@ app.get('/api/administracion/overview', async (req, res) => {
 
     const plainBudgetLines = budgetLines.map(b => {
       const plain = b.toJSON();
+      const rawPeriodMonth = String(plain.periodMonth || '').trim();
+      const rawPeriod = String(plain.period || '2026').trim();
+      const yearFromMonth = /^\d{4}-\d{2}$/.test(rawPeriodMonth) ? rawPeriodMonth.slice(0, 4) : '';
+      const resolvedYear = yearFromMonth || (/^\d{4}/.test(rawPeriod) ? rawPeriod.slice(0, 4) : '2026');
+      const monthlyPlan = buildEffectiveMonthlyPlan(plain.budgetedAmount, rawPeriodMonth, plain.monthlyPlan);
       return {
         ...plain,
+        period: resolvedYear,
+        periodMonth: /^\d{4}-(0[1-9]|1[0-2])$/.test(rawPeriodMonth) ? rawPeriodMonth : '',
+        monthlyPlan,
         department: String(plain.department || 'Administración').trim() || 'Administración'
       };
     });
@@ -10685,25 +10748,91 @@ app.post('/api/administracion/documents', async (req, res) => {
   }
 });
 
-// 7. Presupuesto Administrativo por Departamento
+// 7. Presupuesto Administrativo por Departamento (con calendario mensual y proyección de flujo de efectivo a X años)
 app.post('/api/administracion/budget', async (req, res) => {
   try {
-    const { department, category, accountingCode, budgetedAmount, baseExecutedAmount, period, responsible, notes } = req.body;
+    const {
+      department,
+      category,
+      accountingCode,
+      budgetedAmount,
+      baseExecutedAmount,
+      period,
+      periodMonth,
+      monthlyPlan,
+      projectionYears,
+      annualGrowthPct,
+      responsible,
+      notes
+    } = req.body;
     if (!category || !String(category).trim()) return res.status(400).json({ error: 'La categoría presupuestaria es obligatoria' });
+
     const resolvedDept = String(department || 'Administración').trim() || 'Administración';
-    const budgetCode = await generateNextAdminCode(AdminBudgetLine, 'budgetCode', 'PRES-ADM-', 2);
-    const created = await AdminBudgetLine.create({
-      budgetCode,
-      period: String(period || '2026').trim(),
-      department: resolvedDept,
-      category: String(category).trim(),
-      accountingCode: accountingCode || mapAdminCategoryToBudgetAccount(category),
-      budgetedAmount: parseFloat(budgetedAmount) || 0,
-      baseExecutedAmount: parseFloat(baseExecutedAmount) || 0,
-      responsible: String(responsible || '').trim() || `Jefatura de ${resolvedDept}`,
-      notes: notes || ''
+    const cleanPeriodMonth = String(periodMonth || '').trim();
+    const isSpecificMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(cleanPeriodMonth);
+    const startYearNum = isSpecificMonth
+      ? parseInt(cleanPeriodMonth.slice(0, 4), 10)
+      : (parseInt(String(period || '2026').slice(0, 4), 10) || 2026);
+    const specificMonthPart = isSpecificMonth ? cleanPeriodMonth.slice(5, 7) : '';
+
+    const parsedInputPlan = parseMonthlyPlan(monthlyPlan);
+    const hasCustomPlan = !isSpecificMonth && Object.keys(parsedInputPlan).length > 0;
+    const baseBudgetAmount = hasCustomPlan
+      ? Math.round(Object.values(parsedInputPlan).reduce((s, v) => s + v, 0) * 100) / 100
+      : Math.round((parseFloat(budgetedAmount) || 0) * 100) / 100;
+    const baseExec = Math.round((parseFloat(baseExecutedAmount) || 0) * 100) / 100;
+
+    const yearsCount = Math.min(10, Math.max(1, parseInt(projectionYears, 10) || 1));
+    const growthPct = parseFloat(annualGrowthPct) || 0;
+    const createdLines = [];
+
+    for (let offset = 0; offset < yearsCount; offset++) {
+      const targetYear = String(startYearNum + offset);
+      const factor = Math.pow(1 + growthPct / 100, offset);
+      const targetPeriodMonth = isSpecificMonth ? `${targetYear}-${specificMonthPart}` : '';
+
+      let targetPlan = {};
+      let targetAmount = Math.round(baseBudgetAmount * factor * 100) / 100;
+
+      if (hasCustomPlan) {
+        for (const mk of BUDGET_MONTH_KEYS) {
+          if (parsedInputPlan[mk]) {
+            targetPlan[mk] = Math.round(parsedInputPlan[mk] * factor * 100) / 100;
+          }
+        }
+        targetAmount = Math.round(Object.values(targetPlan).reduce((s, v) => s + v, 0) * 100) / 100;
+      } else {
+        targetPlan = buildEffectiveMonthlyPlan(targetAmount, targetPeriodMonth, {});
+      }
+
+      const budgetCode = await generateNextAdminCode(AdminBudgetLine, 'budgetCode', 'PRES-ADM-', 2);
+      const created = await AdminBudgetLine.create({
+        budgetCode,
+        period: targetYear,
+        periodMonth: targetPeriodMonth,
+        monthlyPlan: targetPlan,
+        department: resolvedDept,
+        category: String(category).trim(),
+        accountingCode: accountingCode || mapAdminCategoryToBudgetAccount(category),
+        budgetedAmount: targetAmount,
+        baseExecutedAmount: offset === 0 ? baseExec : 0,
+        responsible: String(responsible || '').trim() || `Jefatura de ${resolvedDept}`,
+        notes: notes || ''
+      });
+      createdLines.push(created);
+    }
+
+    const endYear = String(startYearNum + yearsCount - 1);
+    const msg = yearsCount > 1
+      ? `Se crearon ${yearsCount} partidas proyectadas (${startYearNum}–${endYear}) para ${resolvedDept}.`
+      : `Partida presupuestaria ${createdLines[0].budgetCode} creada para ${resolvedDept} (${createdLines[0].periodMonth || createdLines[0].period}).`;
+
+    res.json({
+      success: true,
+      message: msg,
+      budgetLine: createdLines[0],
+      budgetLines: createdLines
     });
-    res.json({ success: true, message: `Partida presupuestaria ${budgetCode} creada para ${resolvedDept}.`, budgetLine: created });
   } catch (error) {
     res.status(400).json({ error: formatSequelizeError(error) });
   }
@@ -10722,15 +10851,39 @@ app.put('/api/administracion/budget/:budgetCode', async (req, res) => {
     if (req.body.accountingCode !== undefined && String(req.body.accountingCode).trim()) {
       line.accountingCode = String(req.body.accountingCode).trim();
     }
-    if (req.body.period !== undefined && String(req.body.period).trim()) {
-      line.period = String(req.body.period).trim();
+    const cleanPeriodMonth = req.body.periodMonth !== undefined ? String(req.body.periodMonth || '').trim() : String(line.periodMonth || '').trim();
+    const isSpecificMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(cleanPeriodMonth);
+    if (req.body.periodMonth !== undefined) {
+      line.periodMonth = isSpecificMonth ? cleanPeriodMonth : '';
     }
-    if (req.body.budgetedAmount !== undefined) line.budgetedAmount = parseFloat(req.body.budgetedAmount) || 0;
+    if (isSpecificMonth) {
+      line.period = cleanPeriodMonth.slice(0, 4);
+    } else if (req.body.period !== undefined && String(req.body.period).trim()) {
+      line.period = String(req.body.period).trim().slice(0, 4);
+    }
+
+    if (req.body.budgetedAmount !== undefined) {
+      line.budgetedAmount = Math.round((parseFloat(req.body.budgetedAmount) || 0) * 100) / 100;
+    }
+
+    if (req.body.monthlyPlan !== undefined || req.body.periodMonth !== undefined || req.body.budgetedAmount !== undefined) {
+      const parsedInputPlan = req.body.monthlyPlan !== undefined ? parseMonthlyPlan(req.body.monthlyPlan) : {};
+      let nextPlan;
+      if (!isSpecificMonth && Object.keys(parsedInputPlan).length > 0) {
+        nextPlan = parsedInputPlan;
+        line.budgetedAmount = Math.round(Object.values(nextPlan).reduce((s, v) => s + v, 0) * 100) / 100;
+      } else {
+        nextPlan = buildEffectiveMonthlyPlan(line.budgetedAmount, line.periodMonth, {});
+      }
+      line.setDataValue('monthlyPlan', nextPlan);
+      line.changed('monthlyPlan', true);
+    }
+
     if (req.body.baseExecutedAmount !== undefined) line.baseExecutedAmount = parseFloat(req.body.baseExecutedAmount) || 0;
     if (req.body.responsible !== undefined) line.responsible = String(req.body.responsible).trim();
     if (req.body.notes !== undefined) line.notes = req.body.notes;
     await line.save();
-    res.json({ success: true, message: `Presupuesto ${line.budgetCode} (${line.department}) actualizado.`, budgetLine: line });
+    res.json({ success: true, message: `Presupuesto ${line.budgetCode} (${line.department} · ${line.periodMonth || line.period}) actualizado.`, budgetLine: line });
   } catch (error) {
     res.status(400).json({ error: formatSequelizeError(error) });
   }
@@ -10826,6 +10979,12 @@ async function startServer() {
       const adminBudgetCols = (await sequelize.query("PRAGMA table_info(AdminBudgetLines)"))[0].map(c => c.name);
       if (!adminBudgetCols.includes('department')) {
         await sequelize.query("ALTER TABLE AdminBudgetLines ADD COLUMN department VARCHAR(255) DEFAULT 'Administración'");
+      }
+      if (!adminBudgetCols.includes('periodMonth')) {
+        await sequelize.query("ALTER TABLE AdminBudgetLines ADD COLUMN periodMonth VARCHAR(255) DEFAULT ''");
+      }
+      if (!adminBudgetCols.includes('monthlyPlan')) {
+        await sequelize.query("ALTER TABLE AdminBudgetLines ADD COLUMN monthlyPlan TEXT DEFAULT '{}'");
       }
       await sequelize.query("UPDATE AdminBudgetLines SET department = 'Administración' WHERE department IS NULL OR department = ''");
     } catch (e) {

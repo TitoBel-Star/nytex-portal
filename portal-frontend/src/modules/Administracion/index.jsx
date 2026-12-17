@@ -4,6 +4,65 @@ import { useNavigate } from 'react-router-dom';
 const fmtMoney = (n) =>
   '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const MONTHS_ES = [
+  { key: '01', short: 'Ene', label: 'Enero' },
+  { key: '02', short: 'Feb', label: 'Febrero' },
+  { key: '03', short: 'Mar', label: 'Marzo' },
+  { key: '04', short: 'Abr', label: 'Abril' },
+  { key: '05', short: 'May', label: 'Mayo' },
+  { key: '06', short: 'Jun', label: 'Junio' },
+  { key: '07', short: 'Jul', label: 'Julio' },
+  { key: '08', short: 'Ago', label: 'Agosto' },
+  { key: '09', short: 'Sep', label: 'Septiembre' },
+  { key: '10', short: 'Oct', label: 'Octubre' },
+  { key: '11', short: 'Nov', label: 'Noviembre' },
+  { key: '12', short: 'Dic', label: 'Diciembre' }
+];
+
+const getCurrentYearMonth = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+};
+
+const formatBudgetPeriodLabel = (period, periodMonth) => {
+  const pm = String(periodMonth || '').trim();
+  const mMatch = pm.match(/^(\d{4})-(0[1-9]|1[0-2])$/);
+  if (mMatch) {
+    const mInfo = MONTHS_ES.find((x) => x.key === mMatch[2]);
+    return `${mInfo ? mInfo.label : mMatch[2]} ${mMatch[1]}`;
+  }
+  return `${period || '2026'} (Ene–Dic)`;
+};
+
+const distributeAmountAcrossMonths = (totalAmount) => {
+  const total = Math.round((parseFloat(totalAmount) || 0) * 100) / 100;
+  const plan = {};
+  if (total <= 0) {
+    MONTHS_ES.forEach((m) => { plan[m.key] = ''; });
+    return plan;
+  }
+  const perMonth = Math.floor((total / 12) * 100) / 100;
+  let acc = 0;
+  MONTHS_ES.forEach((m, idx) => {
+    if (idx === 11) {
+      plan[m.key] = String(Math.round((total - acc) * 100) / 100);
+    } else {
+      plan[m.key] = String(perMonth);
+      acc = Math.round((acc + perMonth) * 100) / 100;
+    }
+  });
+  return plan;
+};
+
+const normalizeMonthlyPlanForForm = (monthlyPlan = {}) => {
+  const out = {};
+  MONTHS_ES.forEach((m) => {
+    const v = monthlyPlan && monthlyPlan[m.key];
+    out[m.key] = v !== undefined && v !== null && Number(v) > 0 ? String(v) : '';
+  });
+  return out;
+};
+
 const computeDefaultDueDate = (priority = 'Media') => {
   const dt = new Date();
   const p = String(priority || 'Media').toLowerCase();
@@ -187,6 +246,9 @@ export default function Administracion() {
   const [collapsedHistoryCodes, setCollapsedHistoryCodes] = useState({});
   const [requestViewMode, setRequestViewMode] = useState('cards'); // 'cards' | 'timeline'
   const [budgetDeptFilter, setBudgetDeptFilter] = useState('Todos');
+  const [budgetYearFilter, setBudgetYearFilter] = useState('Todos');
+  const [budgetMonthFilter, setBudgetMonthFilter] = useState('Todos');
+  const [budgetViewMode, setBudgetViewMode] = useState('lines'); // 'lines' | 'cashflow'
   const [docSearch, setDocSearch] = useState('');
 
   const toggleRequestHistory = (requestCode) => {
@@ -302,7 +364,12 @@ export default function Administracion() {
     accountingCode: '6102-01',
     budgetedAmount: '',
     baseExecutedAmount: '0',
-    period: '2026',
+    periodMode: 'month', // 'month' | 'annual'
+    period: String(new Date().getFullYear()),
+    periodMonth: getCurrentYearMonth(),
+    monthlyPlan: normalizeMonthlyPlanForForm({}),
+    projectionYears: '1',
+    annualGrowthPct: '0',
     responsible: 'Gerencia Administrativa',
     notes: ''
   });
@@ -788,10 +855,42 @@ export default function Administracion() {
         ? `/api/administracion/budget/${editingBudget.budgetCode}`
         : '/api/administracion/budget';
       const method = editingBudget ? 'PUT' : 'POST';
+
+      const isMonthMode = budgetForm.periodMode === 'month';
+      const cleanPeriodMonth = isMonthMode ? String(budgetForm.periodMonth || getCurrentYearMonth()).trim() : '';
+      const resolvedYear = isMonthMode
+        ? (cleanPeriodMonth.slice(0, 4) || String(new Date().getFullYear()))
+        : (String(budgetForm.period || new Date().getFullYear()).trim().slice(0, 4));
+
+      const numericMonthlyPlan = {};
+      if (!isMonthMode && budgetForm.monthlyPlan) {
+        MONTHS_ES.forEach((m) => {
+          const v = parseFloat(budgetForm.monthlyPlan[m.key]);
+          if (!Number.isNaN(v) && v > 0) {
+            numericMonthlyPlan[m.key] = Math.round(v * 100) / 100;
+          }
+        });
+      }
+
+      const payload = {
+        department: budgetForm.department,
+        category: budgetForm.category,
+        accountingCode: budgetForm.accountingCode,
+        budgetedAmount: budgetForm.budgetedAmount,
+        baseExecutedAmount: budgetForm.baseExecutedAmount,
+        period: resolvedYear,
+        periodMonth: cleanPeriodMonth,
+        monthlyPlan: numericMonthlyPlan,
+        projectionYears: editingBudget ? 1 : (parseInt(budgetForm.projectionYears, 10) || 1),
+        annualGrowthPct: editingBudget ? 0 : (parseFloat(budgetForm.annualGrowthPct) || 0),
+        responsible: budgetForm.responsible,
+        notes: budgetForm.notes
+      };
+
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(budgetForm)
+        body: JSON.stringify(payload)
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Error guardando presupuesto');
@@ -2187,21 +2286,95 @@ export default function Administracion() {
           {/* ==================== TAB 4: BÓVEDA DOCUMENTAL & PRESUPUESTO ==================== */}
           {activeTab === 'boveda_presupuesto' && (
             <div className="space-y-6">
-              {/* PRESUPUESTO ADMINISTRATIVO POR DEPARTAMENTO VS REAL */}
+              {/* PRESUPUESTO ADMINISTRATIVO POR DEPARTAMENTO Y FLUJO DE EFECTIVO MULTI-AÑO */}
               {(() => {
                 const allBudgetDepts = data.catalogs?.departments || ['Administración'];
-                const deptSummaries = Array.isArray(data.budgetByDepartment) ? data.budgetByDepartment : [];
-                const filteredBudgetLines = data.budgetLines.filter((b) => {
-                  const bDept = b.department || 'Administración';
-                  return budgetDeptFilter === 'Todos' || bDept === budgetDeptFilter;
+                const availableYears = Array.from(
+                  new Set(data.budgetLines.map((b) => String(b.period || '2026').slice(0, 4)))
+                ).sort();
+
+                const yearFilteredLines = data.budgetLines.filter((b) => {
+                  const bYear = String(b.period || '2026').slice(0, 4);
+                  return budgetYearFilter === 'Todos' || bYear === budgetYearFilter;
                 });
-                const filteredTotalBudget = Math.round(filteredBudgetLines.reduce((s, b) => s + (b.budgetedAmount || 0), 0) * 100) / 100;
+
+                const deptSummaryMap = {};
+                yearFilteredLines.forEach((b) => {
+                  const dept = b.department || 'Administración';
+                  if (!deptSummaryMap[dept]) {
+                    deptSummaryMap[dept] = {
+                      department: dept,
+                      linesCount: 0,
+                      budgetedAmount: 0,
+                      executedAmount: 0,
+                      variance: 0,
+                      executionPct: 0
+                    };
+                  }
+                  const agg = deptSummaryMap[dept];
+                  agg.linesCount += 1;
+                  agg.budgetedAmount = Math.round((agg.budgetedAmount + (b.budgetedAmount || 0)) * 100) / 100;
+                  agg.executedAmount = Math.round((agg.executedAmount + (b.executedAmount || 0)) * 100) / 100;
+                  agg.variance = Math.round((agg.budgetedAmount - agg.executedAmount) * 100) / 100;
+                  agg.executionPct = agg.budgetedAmount > 0 ? Math.round((agg.executedAmount / agg.budgetedAmount) * 1000) / 10 : 0;
+                });
+                const deptSummaries = Object.values(deptSummaryMap).sort((a, b) =>
+                  a.department.localeCompare(b.department, 'es')
+                );
+
+                const filteredBudgetLines = yearFilteredLines.filter((b) => {
+                  const bDept = b.department || 'Administración';
+                  if (budgetDeptFilter !== 'Todos' && bDept !== budgetDeptFilter) return false;
+                  if (budgetMonthFilter !== 'Todos') {
+                    const plan = b.monthlyPlan || {};
+                    const monthAmt = Number(plan[budgetMonthFilter] || 0);
+                    const isExactMonth = String(b.periodMonth || '').endsWith(`-${budgetMonthFilter}`);
+                    if (monthAmt <= 0 && !isExactMonth) return false;
+                  }
+                  return true;
+                });
+
+                const getLineMonthAmount = (b, monthKey) => {
+                  const plan = b.monthlyPlan || {};
+                  return Math.round((Number(plan[monthKey] || 0)) * 100) / 100;
+                };
+
+                const filteredTotalBudget = Math.round(
+                  filteredBudgetLines.reduce(
+                    (s, b) => s + (budgetMonthFilter !== 'Todos' ? getLineMonthAmount(b, budgetMonthFilter) : (b.budgetedAmount || 0)),
+                    0
+                  ) * 100
+                ) / 100;
                 const filteredTotalExecuted = Math.round(filteredBudgetLines.reduce((s, b) => s + (b.executedAmount || 0), 0) * 100) / 100;
                 const filteredVariance = Math.round((filteredTotalBudget - filteredTotalExecuted) * 100) / 100;
                 const filteredPct = filteredTotalBudget > 0 ? Math.round((filteredTotalExecuted / filteredTotalBudget) * 1000) / 10 : 0;
 
+                const yearsInView = Array.from(
+                  new Set(filteredBudgetLines.map((b) => String(b.period || '2026').slice(0, 4)))
+                ).sort();
+
+                const cashflowByYear = yearsInView.map((yr) => {
+                  const lines = filteredBudgetLines.filter((b) => String(b.period || '2026').slice(0, 4) === yr);
+                  const monthTotals = {};
+                  MONTHS_ES.forEach((m) => {
+                    monthTotals[m.key] = Math.round(
+                      lines.reduce((s, b) => s + getLineMonthAmount(b, m.key), 0) * 100
+                    ) / 100;
+                  });
+                  const yearTotal = Math.round(
+                    MONTHS_ES.reduce((s, m) => s + (monthTotals[m.key] || 0), 0) * 100
+                  ) / 100;
+                  return { year: yr, lines, monthTotals, yearTotal };
+                });
+
+                const multiYearGrandTotal = Math.round(
+                  cashflowByYear.reduce((s, y) => s + y.yearTotal, 0) * 100
+                ) / 100;
+
                 const openNewBudgetForDept = (preselectedDept = '') => {
                   const targetDept = preselectedDept || (budgetDeptFilter !== 'Todos' ? budgetDeptFilter : (allBudgetDepts[0] || 'Administración'));
+                  const defaultYr = budgetYearFilter !== 'Todos' ? budgetYearFilter : String(new Date().getFullYear());
+                  const defaultMo = budgetMonthFilter !== 'Todos' ? budgetMonthFilter : String(new Date().getMonth() + 1).padStart(2, '0');
                   setEditingBudget(null);
                   setBudgetForm({
                     department: targetDept,
@@ -2209,20 +2382,48 @@ export default function Administracion() {
                     accountingCode: '6102-01',
                     budgetedAmount: '',
                     baseExecutedAmount: '0',
-                    period: '2026',
+                    periodMode: 'month',
+                    period: defaultYr,
+                    periodMonth: `${defaultYr}-${defaultMo}`,
+                    monthlyPlan: normalizeMonthlyPlanForForm({}),
+                    projectionYears: '1',
+                    annualGrowthPct: '0',
                     responsible: `Jefatura de ${targetDept}`,
                     notes: ''
                   });
                   setBudgetModalOpen(true);
                 };
 
+                const openEditBudget = (b) => {
+                  const deptName = b.department || 'Administración';
+                  const hasSpecificMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(b.periodMonth || ''));
+                  const yr = String(b.period || '2026').slice(0, 4);
+                  setEditingBudget(b);
+                  setBudgetForm({
+                    department: deptName,
+                    category: b.category,
+                    accountingCode: b.accountingCode,
+                    budgetedAmount: String(b.budgetedAmount),
+                    baseExecutedAmount: String(b.baseExecutedAmount || 0),
+                    periodMode: hasSpecificMonth ? 'month' : 'annual',
+                    period: yr,
+                    periodMonth: hasSpecificMonth ? b.periodMonth : `${yr}-01`,
+                    monthlyPlan: normalizeMonthlyPlanForForm(b.monthlyPlan || {}),
+                    projectionYears: '1',
+                    annualGrowthPct: '0',
+                    responsible: b.responsible || '',
+                    notes: b.notes || ''
+                  });
+                  setBudgetModalOpen(true);
+                };
+
                 return (
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-black text-slate-900">📊 Presupuesto por Departamento vs. Ejecutado (En Vivo)</h2>
+                    <h2 className="text-base font-black text-slate-900">📊 Presupuesto por Departamento &amp; Flujo de Efectivo Multi-Año</h2>
                     <p className="text-xs text-slate-500">
-                      Asigne partidas presupuestarias a cada departamento de la empresa. Cada gasto enviado a <strong>CxP [9]</strong> se descuenta automáticamente del departamento y cuenta contable <code>6102-xx</code>.
+                      Asigne partidas por <strong>departamento, mes y año</strong> para proyectar su flujo de efectivo a varios años. Cada gasto enviado a <strong>CxP [9]</strong> se descuenta automáticamente.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -2231,7 +2432,7 @@ export default function Administracion() {
                       onChange={(e) => setBudgetDeptFilter(e.target.value)}
                       className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
-                      <option value="Todos">🏢 Todos los Departamentos ({data.budgetLines.length})</option>
+                      <option value="Todos">🏢 Todos los Deptos ({yearFilteredLines.length})</option>
                       {allBudgetDepts.map((dept) => {
                         const match = deptSummaries.find((x) => x.department === dept);
                         return (
@@ -2241,6 +2442,29 @@ export default function Administracion() {
                         );
                       })}
                     </select>
+
+                    <select
+                      value={budgetYearFilter}
+                      onChange={(e) => setBudgetYearFilter(e.target.value)}
+                      className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="Todos">📅 Todos los Años ({availableYears.length})</option>
+                      {availableYears.map((yr) => (
+                        <option key={yr} value={yr}>Año {yr}</option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={budgetMonthFilter}
+                      onChange={(e) => setBudgetMonthFilter(e.target.value)}
+                      className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="Todos">🗓️ Todos los Meses</option>
+                      {MONTHS_ES.map((m) => (
+                        <option key={m.key} value={m.key}>{m.label}</option>
+                      ))}
+                    </select>
+
                     <button
                       type="button"
                       onClick={() => openNewBudgetForDept()}
@@ -2256,15 +2480,19 @@ export default function Administracion() {
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                       <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
-                        🏢 Presupuesto Consolidado por Departamento (clic para filtrar)
+                        🏢 Presupuesto Consolidado por Departamento {budgetYearFilter !== 'Todos' ? `(${budgetYearFilter})` : '(Multi-Año)'} — clic para filtrar
                       </span>
-                      {budgetDeptFilter !== 'Todos' && (
+                      {(budgetDeptFilter !== 'Todos' || budgetYearFilter !== 'Todos' || budgetMonthFilter !== 'Todos') && (
                         <button
                           type="button"
-                          onClick={() => setBudgetDeptFilter('Todos')}
+                          onClick={() => {
+                            setBudgetDeptFilter('Todos');
+                            setBudgetYearFilter('Todos');
+                            setBudgetMonthFilter('Todos');
+                          }}
                           className="text-xs font-bold text-indigo-600 hover:underline cursor-pointer"
                         >
-                          Mostrar todos los departamentos
+                          Limpiar filtros
                         </button>
                       )}
                     </div>
@@ -2324,26 +2552,197 @@ export default function Administracion() {
                   </div>
                 )}
 
-                {/* SUBTOTAL DEL FILTRO ACTIVO */}
-                <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs">
-                  <div className="font-bold text-indigo-900">
-                    {budgetDeptFilter === 'Todos'
-                      ? `Total Global (${filteredBudgetLines.length} partidas)`
-                      : `🏢 Departamento: ${budgetDeptFilter} (${filteredBudgetLines.length} ${filteredBudgetLines.length === 1 ? 'partida' : 'partidas'})`}
+                {/* SELECTOR DE VISTA: PARTIDAS VS FLUJO DE EFECTIVO MENSUAL / MULTI-AÑO */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setBudgetViewMode('lines')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        budgetViewMode === 'lines'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      📋 Vista por Partidas ({filteredBudgetLines.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBudgetViewMode('cashflow')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        budgetViewMode === 'cashflow'
+                          ? 'bg-indigo-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      💵 Flujo de Efectivo Mensual / Multi-Año ({yearsInView.length} {yearsInView.length === 1 ? 'año' : 'años'})
+                    </button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-4">
-                    <span>Presupuestado: <strong className="text-slate-900">{fmtMoney(filteredTotalBudget)}</strong></span>
-                    <span>Ejecutado: <strong className="text-slate-900">{fmtMoney(filteredTotalExecuted)}</strong> ({filteredPct}%)</span>
-                    <span className={`font-black ${filteredVariance < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                      {filteredVariance < 0 ? `Excedido: ${fmtMoney(Math.abs(filteredVariance))}` : `Disponible: ${fmtMoney(filteredVariance)}`}
+
+                  {/* SUBTOTAL DEL FILTRO ACTIVO */}
+                  <div className="flex flex-wrap items-center gap-3 px-3.5 py-2 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs">
+                    <span className="font-bold text-indigo-900">
+                      {budgetDeptFilter === 'Todos' ? 'Total Global' : `🏢 ${budgetDeptFilter}`}
+                      {budgetYearFilter !== 'Todos' ? ` · ${budgetYearFilter}` : ''}
+                      {budgetMonthFilter !== 'Todos' ? ` · ${MONTHS_ES.find((m) => m.key === budgetMonthFilter)?.label}` : ''}
                     </span>
+                    <span>
+                      {budgetMonthFilter !== 'Todos' ? 'Presup. Mes:' : 'Presupuestado:'}{' '}
+                      <strong className="text-slate-900">{fmtMoney(filteredTotalBudget)}</strong>
+                    </span>
+                    {budgetMonthFilter === 'Todos' && (
+                      <>
+                        <span>Ejecutado: <strong className="text-slate-900">{fmtMoney(filteredTotalExecuted)}</strong> ({filteredPct}%)</span>
+                        <span className={`font-black ${filteredVariance < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          {filteredVariance < 0 ? `Excedido: ${fmtMoney(Math.abs(filteredVariance))}` : `Disponible: ${fmtMoney(filteredVariance)}`}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                {/* LISTADO DE PARTIDAS */}
+                {budgetViewMode === 'cashflow' ? (
+                  <div className="space-y-4">
+                    {/* RESUMEN MULTI-AÑO */}
+                    {cashflowByYear.length > 0 ? (
+                      <>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                          {cashflowByYear.map((yrBlock) => (
+                            <div key={yrBlock.year} className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                              <div className="text-[11px] font-bold uppercase text-slate-500">📅 Flujo Año {yrBlock.year}</div>
+                              <div className="text-lg font-black text-slate-900 mt-0.5">{fmtMoney(yrBlock.yearTotal)}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {yrBlock.lines.length} {yrBlock.lines.length === 1 ? 'partida' : 'partidas'} · Prom. {fmtMoney(yrBlock.yearTotal / 12)}/mes
+                              </div>
+                            </div>
+                          ))}
+                          {cashflowByYear.length > 1 && (
+                            <div className="p-3 rounded-xl bg-indigo-600 text-white shadow-xs">
+                              <div className="text-[11px] font-bold uppercase text-indigo-100">
+                                📈 Total Flujo ({cashflowByYear.length} Años)
+                              </div>
+                              <div className="text-lg font-black mt-0.5">{fmtMoney(multiYearGrandTotal)}</div>
+                              <div className="text-[10px] text-indigo-100">
+                                {cashflowByYear[0].year} – {cashflowByYear[cashflowByYear.length - 1].year}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* MATRIZ MENSUAL POR CADA AÑO */}
+                        {cashflowByYear.map((yrBlock) => (
+                          <div key={yrBlock.year} className="rounded-xl border border-slate-200 overflow-hidden">
+                            <div className="px-4 py-2.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-black tracking-wide">
+                                📅 FLUJO DE EFECTIVO PRESUPUESTADO — AÑO {yrBlock.year}
+                              </span>
+                              <span className="text-xs font-bold text-emerald-300">
+                                Total Anual: {fmtMoney(yrBlock.yearTotal)}
+                              </span>
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500 font-bold">
+                                    <th className="py-2.5 px-3 min-w-[210px] sticky left-0 bg-slate-50 z-10">Departamento / Partida</th>
+                                    {MONTHS_ES.map((m) => (
+                                      <th
+                                        key={m.key}
+                                        className={`py-2.5 px-2 text-right whitespace-nowrap ${
+                                          budgetMonthFilter === m.key ? 'bg-indigo-100 text-indigo-800' : ''
+                                        }`}
+                                      >
+                                        {m.short}
+                                      </th>
+                                    ))}
+                                    <th className="py-2.5 px-3 text-right bg-indigo-50 text-indigo-800 whitespace-nowrap">Total {yrBlock.year}</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {yrBlock.lines.map((b) => {
+                                    const rowTotal = Math.round(
+                                      MONTHS_ES.reduce((s, m) => s + getLineMonthAmount(b, m.key), 0) * 100
+                                    ) / 100;
+                                    return (
+                                      <tr key={b.budgetCode} className="hover:bg-slate-50/80">
+                                        <td className="py-2 px-3 sticky left-0 bg-white z-10 border-r border-slate-100">
+                                          <div className="flex items-center gap-1.5">
+                                            <span className="font-mono text-[10px] font-bold text-indigo-600">{b.budgetCode}</span>
+                                            <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 text-[10px] font-bold">
+                                              {b.department || 'Administración'}
+                                            </span>
+                                          </div>
+                                          <div className="font-bold text-slate-800 text-[11px] truncate max-w-[220px]" title={b.category}>
+                                            {b.category}
+                                          </div>
+                                        </td>
+                                        {MONTHS_ES.map((m) => {
+                                          const val = getLineMonthAmount(b, m.key);
+                                          return (
+                                            <td
+                                              key={m.key}
+                                              className={`py-2 px-2 text-right font-mono text-[11px] whitespace-nowrap ${
+                                                budgetMonthFilter === m.key ? 'bg-indigo-50/70 font-bold text-indigo-900' : val > 0 ? 'text-slate-700' : 'text-slate-300'
+                                              }`}
+                                            >
+                                              {val > 0 ? fmtMoney(val) : '—'}
+                                            </td>
+                                          );
+                                        })}
+                                        <td className="py-2 px-3 text-right font-mono font-black text-slate-900 bg-indigo-50/40 whitespace-nowrap">
+                                          {fmtMoney(rowTotal)}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                                <tfoot>
+                                  <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
+                                    <td className="py-2.5 px-3 sticky left-0 bg-slate-100 z-10 text-[11px] uppercase">
+                                      Total Mensual {yrBlock.year}
+                                    </td>
+                                    {MONTHS_ES.map((m) => (
+                                      <td
+                                        key={m.key}
+                                        className={`py-2.5 px-2 text-right font-mono text-[11px] whitespace-nowrap ${
+                                          budgetMonthFilter === m.key ? 'bg-indigo-200/70 text-indigo-900' : ''
+                                        }`}
+                                      >
+                                        {fmtMoney(yrBlock.monthTotals[m.key] || 0)}
+                                      </td>
+                                    ))}
+                                    <td className="py-2.5 px-3 text-right font-mono text-xs bg-indigo-600 text-white whitespace-nowrap">
+                                      {fmtMoney(yrBlock.yearTotal)}
+                                    </td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            </div>
+                          </div>
+                        ))}
+                      </>
+                    ) : (
+                      <div className="py-8 px-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 text-center space-y-2">
+                        <div className="text-sm font-bold text-slate-600">
+                          No hay partidas presupuestarias para construir el flujo de efectivo con los filtros actuales.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openNewBudgetForDept()}
+                          className="px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                        >
+                          + Crear Partida / Proyección Multi-Año
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                /* LISTADO DE PARTIDAS */
                 <div className="space-y-3">
                   {filteredBudgetLines.map((b) => {
                     const deptName = b.department || 'Administración';
+                    const periodBadge = formatBudgetPeriodLabel(b.period, b.periodMonth);
+                    const monthSpecificAmt = budgetMonthFilter !== 'Todos' ? getLineMonthAmount(b, budgetMonthFilter) : null;
                     return (
                     <div key={b.budgetCode} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2">
@@ -2361,11 +2760,16 @@ export default function Administracion() {
                           <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
                             📖 {b.accountingCode}
                           </span>
-                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
-                            📅 {b.period || '2026'}
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700">
+                            📅 {periodBadge}
                           </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-3 text-xs">
+                          {monthSpecificAmt !== null && (
+                            <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-bold">
+                              {MONTHS_ES.find((m) => m.key === budgetMonthFilter)?.short}: {fmtMoney(monthSpecificAmt)}
+                            </span>
+                          )}
                           <span>
                             Ejecutado: <strong className="text-slate-900">{fmtMoney(b.executedAmount)}</strong>
                             {(b.liveCxpExecuted || 0) > 0 && (
@@ -2378,20 +2782,7 @@ export default function Administracion() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingBudget(b);
-                              setBudgetForm({
-                                department: deptName,
-                                category: b.category,
-                                accountingCode: b.accountingCode,
-                                budgetedAmount: String(b.budgetedAmount),
-                                baseExecutedAmount: String(b.baseExecutedAmount || 0),
-                                period: b.period || '2026',
-                                responsible: b.responsible || '',
-                                notes: b.notes || ''
-                              });
-                              setBudgetModalOpen(true);
-                            }}
+                            onClick={() => openEditBudget(b)}
                             className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
                           >
                             ✏️ Ajustar
@@ -2424,21 +2815,22 @@ export default function Administracion() {
                   {filteredBudgetLines.length === 0 && (
                     <div className="py-8 px-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 text-center space-y-2">
                       <div className="text-sm font-bold text-slate-600">
-                        No hay partidas presupuestarias asignadas a "{budgetDeptFilter}".
+                        No hay partidas presupuestarias con los filtros seleccionados.
                       </div>
                       <p className="text-xs text-slate-500">
-                        Puede digitar el monto anual y asignar la primera partida directamente a este departamento.
+                        Puede digitar el monto mensual o anual y proyectarlo a varios años para este departamento.
                       </p>
                       <button
                         type="button"
-                        onClick={() => openNewBudgetForDept(budgetDeptFilter)}
+                        onClick={() => openNewBudgetForDept(budgetDeptFilter !== 'Todos' ? budgetDeptFilter : '')}
                         className="px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
                       >
-                        + Asignar Presupuesto a {budgetDeptFilter}
+                        + Asignar Presupuesto{budgetDeptFilter !== 'Todos' ? ` a ${budgetDeptFilter}` : ''}
                       </button>
                     </div>
                   )}
                 </div>
+                )}
               </div>
                 );
               })()}
@@ -3450,17 +3842,45 @@ export default function Administracion() {
         </div>
       )}
 
-      {/* ==================== MODAL: PRESUPUESTO POR DEPARTAMENTO ==================== */}
-      {budgetModalOpen && (
+      {/* ==================== MODAL: PRESUPUESTO POR DEPARTAMENTO CON CALENDARIO Y FLUJO MULTI-AÑO ==================== */}
+      {budgetModalOpen && (() => {
+        const isMonthMode = budgetForm.periodMode === 'month';
+        const projYears = Math.min(10, Math.max(1, parseInt(budgetForm.projectionYears, 10) || 1));
+        const growthPct = parseFloat(budgetForm.annualGrowthPct) || 0;
+        const startYr = isMonthMode
+          ? (parseInt(String(budgetForm.periodMonth || '2026-01').slice(0, 4), 10) || 2026)
+          : (parseInt(String(budgetForm.period || '2026').slice(0, 4), 10) || 2026);
+        const baseAmt = parseFloat(budgetForm.budgetedAmount) || 0;
+        let projectedCumulative = 0;
+        for (let i = 0; i < projYears; i++) {
+          projectedCumulative += Math.round(baseAmt * Math.pow(1 + growthPct / 100, i) * 100) / 100;
+        }
+        projectedCumulative = Math.round(projectedCumulative * 100) / 100;
+
+        const handleMonthCellChange = (monthKey, rawVal) => {
+          const nextPlan = { ...(budgetForm.monthlyPlan || {}), [monthKey]: rawVal };
+          let sum = 0;
+          MONTHS_ES.forEach((m) => {
+            const v = parseFloat(nextPlan[m.key]);
+            if (!Number.isNaN(v) && v > 0) sum += v;
+          });
+          setBudgetForm({
+            ...budgetForm,
+            monthlyPlan: nextPlan,
+            budgetedAmount: sum > 0 ? String(Math.round(sum * 100) / 100) : ''
+          });
+        };
+
+        return (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-6">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6">
             <div className="flex justify-between items-start pb-3 border-b border-slate-200 mb-4">
               <div>
                 <h3 className="text-lg font-black text-slate-900">
                   {editingBudget ? `Ajustar Partida ${editingBudget.budgetCode}` : 'Nueva Partida Presupuestaria por Departamento'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Seleccione el departamento de la empresa y digite el monto presupuestado asignado.
+                  Seleccione departamento, mes/año en el calendario y proyecte su flujo de efectivo a uno o varios años.
                 </p>
               </div>
               <button type="button" onClick={() => setBudgetModalOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
@@ -3480,15 +3900,79 @@ export default function Administracion() {
                     ))}
                   </select>
                 </div>
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Periodo (Año) *</label>
-                  <input
-                    required
-                    value={budgetForm.period}
-                    onChange={(e) => setBudgetForm({ ...budgetForm, period: e.target.value })}
-                    placeholder="2026"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-600">Periodo (Calendario: Mes / Año) *</label>
+                    <div className="inline-flex rounded-md border border-slate-200 overflow-hidden text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setBudgetForm({ ...budgetForm, periodMode: 'month' })}
+                        className={`px-2 py-0.5 cursor-pointer ${
+                          isMonthMode ? 'bg-indigo-600 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        📅 Mes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBudgetForm({
+                          ...budgetForm,
+                          periodMode: 'annual',
+                          period: String(budgetForm.periodMonth || budgetForm.period || '2026').slice(0, 4),
+                          monthlyPlan:
+                            Object.values(budgetForm.monthlyPlan || {}).some((x) => Number(x) > 0)
+                              ? budgetForm.monthlyPlan
+                              : distributeAmountAcrossMonths(budgetForm.budgetedAmount)
+                        })}
+                        className={`px-2 py-0.5 cursor-pointer ${
+                          !isMonthMode ? 'bg-indigo-600 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        📆 Año (12m)
+                      </button>
+                    </div>
+                  </div>
+
+                  {isMonthMode ? (
+                    <>
+                      <input
+                        type="month"
+                        required
+                        min="2020-01"
+                        max="2045-12"
+                        value={budgetForm.periodMonth}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setBudgetForm({
+                            ...budgetForm,
+                            periodMonth: val,
+                            period: val ? val.slice(0, 4) : budgetForm.period
+                          });
+                        }}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <p className="text-[10px] text-indigo-700 font-semibold mt-0.5">
+                        📅 {formatBudgetPeriodLabel(budgetForm.period, budgetForm.periodMonth)}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <input
+                        type="number"
+                        required
+                        min="2020"
+                        max="2045"
+                        value={budgetForm.period}
+                        onChange={(e) => setBudgetForm({ ...budgetForm, period: e.target.value })}
+                        placeholder="2026"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <p className="text-[10px] text-indigo-700 font-semibold mt-0.5">
+                        📆 Flujo mensual completo Ene–Dic {budgetForm.period || '2026'}
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -3505,7 +3989,9 @@ export default function Administracion() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Presupuesto Asignado ($ USD) *</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    {isMonthMode ? 'Presupuesto del Mes ($ USD) *' : 'Presupuesto Anual ($ USD) *'}
+                  </label>
                   <input
                     type="number"
                     step="0.01"
@@ -3531,6 +4017,91 @@ export default function Administracion() {
                   <p className="text-[10px] text-slate-400 mt-0.5">Se suma automáticamente con facturas enviadas a CxP [9].</p>
                 </div>
               </div>
+
+              {/* DESGLOSE MENSUAL ENE-DIC PARA FLUJO DE EFECTIVO */}
+              {!isMonthMode && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+                      🗓️ Desglose Mensual de Flujo de Efectivo ({budgetForm.period || '2026'})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBudgetForm({
+                          ...budgetForm,
+                          monthlyPlan: distributeAmountAcrossMonths(budgetForm.budgetedAmount)
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 cursor-pointer"
+                    >
+                      ⚖️ Distribuir monto ÷ 12 meses
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                    {MONTHS_ES.map((m) => (
+                      <div key={m.key}>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">{m.label}</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={(budgetForm.monthlyPlan && budgetForm.monthlyPlan[m.key]) || ''}
+                          onChange={(e) => handleMonthCellChange(m.key, e.target.value)}
+                          placeholder="0.00"
+                          className="w-full px-2 py-1 text-xs font-mono border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* PROYECCIÓN DE FLUJO DE EFECTIVO A X AÑOS (SOLO AL CREAR) */}
+              {!editingBudget && (
+                <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-2">
+                  <div className="text-[11px] font-black uppercase tracking-wider text-indigo-800">
+                    📈 Proyección de Flujo de Efectivo a Varios Años
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Horizonte de Proyección</label>
+                      <select
+                        value={budgetForm.projectionYears}
+                        onChange={(e) => setBudgetForm({ ...budgetForm, projectionYears: e.target.value })}
+                        className="w-full px-3 py-1.5 text-xs font-semibold border border-indigo-200 rounded-lg bg-white"
+                      >
+                        <option value="1">1 año (solo {startYr})</option>
+                        <option value="2">2 años ({startYr} – {startYr + 1})</option>
+                        <option value="3">3 años ({startYr} – {startYr + 2})</option>
+                        <option value="4">4 años ({startYr} – {startYr + 3})</option>
+                        <option value="5">5 años ({startYr} – {startYr + 4})</option>
+                        <option value="7">7 años ({startYr} – {startYr + 6})</option>
+                        <option value="10">10 años ({startYr} – {startYr + 9})</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Ajuste / Inflación Anual (%)</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="-50"
+                        max="200"
+                        value={budgetForm.annualGrowthPct}
+                        onChange={(e) => setBudgetForm({ ...budgetForm, annualGrowthPct: e.target.value })}
+                        placeholder="0"
+                        className="w-full px-3 py-1.5 text-xs border border-indigo-200 rounded-lg bg-white"
+                      />
+                    </div>
+                  </div>
+                  {projYears > 1 && baseAmt > 0 && (
+                    <div className="text-[11px] text-indigo-900 font-semibold">
+                      ✓ Se generarán <strong>{projYears} partidas</strong> ({startYr}–{startYr + projYears - 1}) con un flujo acumulado proyectado de{' '}
+                      <strong>{fmtMoney(projectedCumulative)}</strong>.
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -3576,13 +4147,18 @@ export default function Administracion() {
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button type="button" onClick={() => setBudgetModalOpen(false)} className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">Cancelar</button>
                 <button disabled={submitting} type="submit" className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs disabled:opacity-50">
-                  {submitting ? 'Guardando...' : 'Guardar Presupuesto'}
+                  {submitting
+                    ? 'Guardando...'
+                    : !editingBudget && projYears > 1
+                    ? `Guardar Proyección (${projYears} años)`
+                    : 'Guardar Presupuesto'}
                 </button>
               </div>
             </form>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
