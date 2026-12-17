@@ -957,6 +957,7 @@ const AdminDocument = sequelize.define('AdminDocument', {
 const AdminBudgetLine = sequelize.define('AdminBudgetLine', {
   budgetCode: { type: DataTypes.STRING, unique: true, allowNull: false },
   period: { type: DataTypes.STRING, defaultValue: '2026' },
+  department: { type: DataTypes.STRING, defaultValue: 'Administración' },
   category: { type: DataTypes.STRING, allowNull: false },
   accountingCode: { type: DataTypes.STRING, defaultValue: '6102-01' },
   budgetedAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
@@ -9587,7 +9588,7 @@ function normalizeEmployeeAdminAccess(emp) {
   };
 }
 
-function buildCompanyDepartmentsCatalog(employees = [], requests = []) {
+function buildCompanyDepartmentsCatalog(employees = [], requests = [], budgetLines = []) {
   const seen = new Map();
   const addDept = (d) => {
     const clean = String(d || '').trim();
@@ -9603,6 +9604,9 @@ function buildCompanyDepartmentsCatalog(employees = [], requests = []) {
   requests.forEach((r) => {
     addDept(r.targetDepartment || r.department);
     addDept(r.requesterDepartment);
+  });
+  budgetLines.forEach((b) => {
+    addDept(b.department);
   });
   return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'es'));
 }
@@ -9837,38 +9841,73 @@ app.get('/api/administracion/overview', async (req, res) => {
       return { ...plain, daysToExpiry, computedStatus };
     });
 
-    // Sumar facturas de CxP generadas desde Administración por cuenta contable / categoría para Presupuesto vs Real en vivo
+    // Sumar facturas de CxP generadas desde Administración por departamento + cuenta contable sin doble conteo
     const adminBills = cxpBills.filter(b =>
       String(b.poCode || '').startsWith('CTR-') ||
       String(b.poCode || '').startsWith('SOL-ADM-') ||
       String(b.poCode || '').startsWith('FLT-')
     );
 
-    const extraExecutedByAcc = {};
+    const liveCxpItems = [];
     for (const c of enrichedContracts) {
       if (c.lastCxpBillCode && billByCode[c.lastCxpBillCode]) {
-        const acc = c.accountingCode || mapAdminCategoryToBudgetAccount(c.category);
-        extraExecutedByAcc[acc] = (extraExecutedByAcc[acc] || 0) + (billByCode[c.lastCxpBillCode].subtotal || 0);
+        liveCxpItems.push({
+          dept: 'Administración',
+          acc: c.accountingCode || mapAdminCategoryToBudgetAccount(c.category),
+          amount: billByCode[c.lastCxpBillCode].subtotal || 0
+        });
       }
     }
     for (const r of allEnrichedRequests) {
       if (r.linkedBillCode && billByCode[r.linkedBillCode]) {
-        const acc = r.accountingCode || mapAdminCategoryToBudgetAccount(r.category);
-        extraExecutedByAcc[acc] = (extraExecutedByAcc[acc] || 0) + (billByCode[r.linkedBillCode].subtotal || 0);
+        liveCxpItems.push({
+          dept: r.targetDepartment || r.department || 'Administración',
+          acc: r.accountingCode || mapAdminCategoryToBudgetAccount(r.category),
+          amount: billByCode[r.linkedBillCode].subtotal || 0
+        });
       }
     }
     for (const v of fleet) {
       const logs = Array.isArray(v.maintenanceLog) ? v.maintenanceLog : [];
       for (const l of logs) {
         if (l.billCode && billByCode[l.billCode]) {
-          extraExecutedByAcc['6102-06'] = (extraExecutedByAcc['6102-06'] || 0) + (billByCode[l.billCode].subtotal || 0);
+          liveCxpItems.push({
+            dept: 'Logística & Despachos',
+            acc: '6102-06',
+            amount: billByCode[l.billCode].subtotal || 0
+          });
         }
       }
     }
 
-    const enrichedBudget = budgetLines.map(b => {
+    const plainBudgetLines = budgetLines.map(b => {
       const plain = b.toJSON();
-      const liveExtra = Math.round((extraExecutedByAcc[plain.accountingCode] || 0) * 100) / 100;
+      return {
+        ...plain,
+        department: String(plain.department || 'Administración').trim() || 'Administración'
+      };
+    });
+
+    const extraExecutedByBudgetCode = {};
+    for (const item of liveCxpItems) {
+      const itemDeptKey = normalizeDeptKey(item.dept);
+      const exactMatch = plainBudgetLines.find(
+        (b) => normalizeDeptKey(b.department) === itemDeptKey && b.accountingCode === item.acc
+      );
+      const deptMatch = exactMatch || plainBudgetLines.find(
+        (b) => normalizeDeptKey(b.department) === itemDeptKey
+      );
+      const accMatch = deptMatch || plainBudgetLines.find(
+        (b) => b.accountingCode === item.acc
+      );
+      if (accMatch) {
+        extraExecutedByBudgetCode[accMatch.budgetCode] =
+          (extraExecutedByBudgetCode[accMatch.budgetCode] || 0) + (item.amount || 0);
+      }
+    }
+
+    const enrichedBudget = plainBudgetLines.map(plain => {
+      const liveExtra = Math.round((extraExecutedByBudgetCode[plain.budgetCode] || 0) * 100) / 100;
       const executedAmount = Math.round(((plain.baseExecutedAmount || 0) + liveExtra) * 100) / 100;
       const variance = Math.round(((plain.budgetedAmount || 0) - executedAmount) * 100) / 100;
       const executionPct = plain.budgetedAmount > 0 ? Math.round((executedAmount / plain.budgetedAmount) * 1000) / 10 : 0;
@@ -9880,6 +9919,32 @@ app.get('/api/administracion/overview', async (req, res) => {
         executionPct
       };
     });
+
+    const budgetByDepartmentMap = {};
+    for (const b of enrichedBudget) {
+      const dept = b.department || 'Administración';
+      if (!budgetByDepartmentMap[dept]) {
+        budgetByDepartmentMap[dept] = {
+          department: dept,
+          linesCount: 0,
+          budgetedAmount: 0,
+          executedAmount: 0,
+          liveCxpExecuted: 0,
+          variance: 0,
+          executionPct: 0
+        };
+      }
+      const agg = budgetByDepartmentMap[dept];
+      agg.linesCount += 1;
+      agg.budgetedAmount = Math.round((agg.budgetedAmount + (b.budgetedAmount || 0)) * 100) / 100;
+      agg.executedAmount = Math.round((agg.executedAmount + (b.executedAmount || 0)) * 100) / 100;
+      agg.liveCxpExecuted = Math.round((agg.liveCxpExecuted + (b.liveCxpExecuted || 0)) * 100) / 100;
+      agg.variance = Math.round((agg.budgetedAmount - agg.executedAmount) * 100) / 100;
+      agg.executionPct = agg.budgetedAmount > 0 ? Math.round((agg.executedAmount / agg.budgetedAmount) * 1000) / 10 : 0;
+    }
+    const budgetByDepartment = Object.values(budgetByDepartmentMap).sort((a, b) =>
+      a.department.localeCompare(b.department, 'es')
+    );
 
     const totalBudget = Math.round(enrichedBudget.reduce((s, b) => s + (b.budgetedAmount || 0), 0) * 100) / 100;
     const totalExecuted = Math.round(enrichedBudget.reduce((s, b) => s + (b.executedAmount || 0), 0) * 100) / 100;
@@ -9909,7 +9974,7 @@ app.get('/api/administracion/overview', async (req, res) => {
 
     const supplierCatalog = vendors.filter(v => v.type === 'Proveedor' || v.type === 'Ambos');
     const expenseAccounts = accounts.filter(a => String(a.code || '').startsWith('6') || String(a.code || '').startsWith('5'));
-    const departmentsCatalog = buildCompanyDepartmentsCatalog(employees, allEnrichedRequests);
+    const departmentsCatalog = buildCompanyDepartmentsCatalog(employees, allEnrichedRequests, enrichedBudget);
     const authorizedRequesters = employees.filter(e => e.canRequestAdmin && e.status !== 'Baja');
     const globalManagers = employees.filter(e => e.adminAccessScope === 'global_manager' && e.status !== 'Baja');
     const departmentManagers = employees.filter(e => e.adminAccessScope === 'dept_manager' && e.status !== 'Baja');
@@ -9924,6 +9989,7 @@ app.get('/api/administracion/overview', async (req, res) => {
       fleet,
       documents: enrichedDocs,
       budgetLines: enrichedBudget,
+      budgetByDepartment,
       catalogs: {
         vendors: supplierCatalog.length > 0 ? supplierCatalog : vendors,
         assets,
@@ -10619,23 +10685,25 @@ app.post('/api/administracion/documents', async (req, res) => {
   }
 });
 
-// 7. Presupuesto Administrativo
+// 7. Presupuesto Administrativo por Departamento
 app.post('/api/administracion/budget', async (req, res) => {
   try {
-    const { category, accountingCode, budgetedAmount, baseExecutedAmount, period, responsible, notes } = req.body;
-    if (!category) return res.status(400).json({ error: 'La categoría presupuestaria es obligatoria' });
+    const { department, category, accountingCode, budgetedAmount, baseExecutedAmount, period, responsible, notes } = req.body;
+    if (!category || !String(category).trim()) return res.status(400).json({ error: 'La categoría presupuestaria es obligatoria' });
+    const resolvedDept = String(department || 'Administración').trim() || 'Administración';
     const budgetCode = await generateNextAdminCode(AdminBudgetLine, 'budgetCode', 'PRES-ADM-', 2);
     const created = await AdminBudgetLine.create({
       budgetCode,
-      period: period || '2026',
-      category: category.trim(),
+      period: String(period || '2026').trim(),
+      department: resolvedDept,
+      category: String(category).trim(),
       accountingCode: accountingCode || mapAdminCategoryToBudgetAccount(category),
       budgetedAmount: parseFloat(budgetedAmount) || 0,
       baseExecutedAmount: parseFloat(baseExecutedAmount) || 0,
-      responsible: responsible || 'Gerencia Administrativa',
+      responsible: String(responsible || '').trim() || `Jefatura de ${resolvedDept}`,
       notes: notes || ''
     });
-    res.json({ success: true, message: `Partida presupuestaria ${budgetCode} creada.`, budgetLine: created });
+    res.json({ success: true, message: `Partida presupuestaria ${budgetCode} creada para ${resolvedDept}.`, budgetLine: created });
   } catch (error) {
     res.status(400).json({ error: formatSequelizeError(error) });
   }
@@ -10645,12 +10713,24 @@ app.put('/api/administracion/budget/:budgetCode', async (req, res) => {
   try {
     const line = await AdminBudgetLine.findOne({ where: { budgetCode: req.params.budgetCode } });
     if (!line) return res.status(404).json({ error: 'Partida no encontrada' });
+    if (req.body.department !== undefined && String(req.body.department).trim()) {
+      line.department = String(req.body.department).trim();
+    }
+    if (req.body.category !== undefined && String(req.body.category).trim()) {
+      line.category = String(req.body.category).trim();
+    }
+    if (req.body.accountingCode !== undefined && String(req.body.accountingCode).trim()) {
+      line.accountingCode = String(req.body.accountingCode).trim();
+    }
+    if (req.body.period !== undefined && String(req.body.period).trim()) {
+      line.period = String(req.body.period).trim();
+    }
     if (req.body.budgetedAmount !== undefined) line.budgetedAmount = parseFloat(req.body.budgetedAmount) || 0;
     if (req.body.baseExecutedAmount !== undefined) line.baseExecutedAmount = parseFloat(req.body.baseExecutedAmount) || 0;
-    if (req.body.responsible !== undefined) line.responsible = req.body.responsible;
+    if (req.body.responsible !== undefined) line.responsible = String(req.body.responsible).trim();
     if (req.body.notes !== undefined) line.notes = req.body.notes;
     await line.save();
-    res.json({ success: true, message: `Presupuesto ${line.budgetCode} actualizado.`, budgetLine: line });
+    res.json({ success: true, message: `Presupuesto ${line.budgetCode} (${line.department}) actualizado.`, budgetLine: line });
   } catch (error) {
     res.status(400).json({ error: formatSequelizeError(error) });
   }
@@ -10742,6 +10822,12 @@ async function startServer() {
       if (!adminReqCols.includes('respondedAt')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN respondedAt VARCHAR(255) DEFAULT ''");
       if (!adminReqCols.includes('responsesLog')) await sequelize.query("ALTER TABLE AdminRequests ADD COLUMN responsesLog TEXT DEFAULT '[]'");
       await sequelize.query("UPDATE AdminRequests SET targetDepartment = department WHERE targetDepartment IS NULL OR targetDepartment = ''");
+
+      const adminBudgetCols = (await sequelize.query("PRAGMA table_info(AdminBudgetLines)"))[0].map(c => c.name);
+      if (!adminBudgetCols.includes('department')) {
+        await sequelize.query("ALTER TABLE AdminBudgetLines ADD COLUMN department VARCHAR(255) DEFAULT 'Administración'");
+      }
+      await sequelize.query("UPDATE AdminBudgetLines SET department = 'Administración' WHERE department IS NULL OR department = ''");
     } catch (e) {
       console.log('Error en migración inicial de columnas SQLite:', e.message);
     }
@@ -11910,11 +11996,11 @@ async function startServer() {
 
     if ((await AdminBudgetLine.count()) === 0) {
       await AdminBudgetLine.bulkCreate([
-        { budgetCode: 'PRES-ADM-01', period: '2026', category: 'Arrendamientos e Inmuebles', accountingCode: '6102-02', budgetedAmount: 33600.00, baseExecutedAmount: 25200.00, responsible: 'Gerencia Administrativa', notes: 'Canon mensual oficinas Torre Futura.' },
-        { budgetCode: 'PRES-ADM-02', period: '2026', category: 'Servicios Básicos y Telecom', accountingCode: '6102-03', budgetedAmount: 10800.00, baseExecutedAmount: 7850.00, responsible: 'Servicios Generales & IT', notes: 'Energía, agua, fibra óptica y telefonía.' },
-        { budgetCode: 'PRES-ADM-03', period: '2026', category: 'Seguros, Licencias y Permisos', accountingCode: '6102-04', budgetedAmount: 7200.00, baseExecutedAmount: 5900.00, responsible: 'Gerencia Administrativa', notes: 'Póliza multirriesgo, matrículas y alcaldía.' },
-        { budgetCode: 'PRES-ADM-04', period: '2026', category: 'Mantenimiento y Flota Vehicular', accountingCode: '6102-06', budgetedAmount: 12000.00, baseExecutedAmount: 8420.00, responsible: 'Coordinación de Flota', notes: 'Combustible, talleres y mantenimiento edificio.' },
-        { budgetCode: 'PRES-ADM-05', period: '2026', category: 'Papelería e Insumos de Oficina', accountingCode: '6102-05', budgetedAmount: 4200.00, baseExecutedAmount: 2680.00, responsible: 'Asistente Administrativo', notes: 'Útiles de oficina, café, limpieza y mensajería.' }
+        { budgetCode: 'PRES-ADM-01', period: '2026', department: 'Administración', category: 'Arrendamientos e Inmuebles', accountingCode: '6102-02', budgetedAmount: 33600.00, baseExecutedAmount: 25200.00, responsible: 'Gerencia Administrativa', notes: 'Canon mensual oficinas Torre Futura.' },
+        { budgetCode: 'PRES-ADM-02', period: '2026', department: 'TI & Sistemas', category: 'Servicios Básicos y Telecom', accountingCode: '6102-03', budgetedAmount: 10800.00, baseExecutedAmount: 7850.00, responsible: 'Servicios Generales & IT', notes: 'Energía, agua, fibra óptica y telefonía.' },
+        { budgetCode: 'PRES-ADM-03', period: '2026', department: 'Administración', category: 'Seguros, Licencias y Permisos', accountingCode: '6102-04', budgetedAmount: 7200.00, baseExecutedAmount: 5900.00, responsible: 'Gerencia Administrativa', notes: 'Póliza multirriesgo, matrículas y alcaldía.' },
+        { budgetCode: 'PRES-ADM-04', period: '2026', department: 'Logística & Despachos', category: 'Mantenimiento y Flota Vehicular', accountingCode: '6102-06', budgetedAmount: 12000.00, baseExecutedAmount: 8420.00, responsible: 'Coordinación de Flota', notes: 'Combustible, talleres y mantenimiento edificio.' },
+        { budgetCode: 'PRES-ADM-05', period: '2026', department: 'Administración', category: 'Papelería e Insumos de Oficina', accountingCode: '6102-05', budgetedAmount: 4200.00, baseExecutedAmount: 2680.00, responsible: 'Asistente Administrativo', notes: 'Útiles de oficina, café, limpieza y mensajería.' }
       ]);
       console.log('Seed: Presupuesto y registros iniciales de Módulo [27] Administración insertados.');
     }

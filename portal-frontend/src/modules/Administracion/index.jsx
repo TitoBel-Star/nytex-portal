@@ -165,6 +165,7 @@ export default function Administracion() {
     fleet: [],
     documents: [],
     budgetLines: [],
+    budgetByDepartment: [],
     catalogs: {
       vendors: [],
       assets: [],
@@ -185,6 +186,7 @@ export default function Administracion() {
   const [requestSearch, setRequestSearch] = useState('');
   const [collapsedHistoryCodes, setCollapsedHistoryCodes] = useState({});
   const [requestViewMode, setRequestViewMode] = useState('cards'); // 'cards' | 'timeline'
+  const [budgetDeptFilter, setBudgetDeptFilter] = useState('Todos');
   const [docSearch, setDocSearch] = useState('');
 
   const toggleRequestHistory = (requestCode) => {
@@ -295,6 +297,7 @@ export default function Administracion() {
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState(null);
   const [budgetForm, setBudgetForm] = useState({
+    department: 'Administración',
     category: '',
     accountingCode: '6102-01',
     budgetedAmount: '',
@@ -2184,47 +2187,185 @@ export default function Administracion() {
           {/* ==================== TAB 4: BÓVEDA DOCUMENTAL & PRESUPUESTO ==================== */}
           {activeTab === 'boveda_presupuesto' && (
             <div className="space-y-6">
-              {/* PRESUPUESTO ADMINISTRATIVO VS REAL */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-                <div className="flex items-center justify-between mb-4">
+              {/* PRESUPUESTO ADMINISTRATIVO POR DEPARTAMENTO VS REAL */}
+              {(() => {
+                const allBudgetDepts = data.catalogs?.departments || ['Administración'];
+                const deptSummaries = Array.isArray(data.budgetByDepartment) ? data.budgetByDepartment : [];
+                const filteredBudgetLines = data.budgetLines.filter((b) => {
+                  const bDept = b.department || 'Administración';
+                  return budgetDeptFilter === 'Todos' || bDept === budgetDeptFilter;
+                });
+                const filteredTotalBudget = Math.round(filteredBudgetLines.reduce((s, b) => s + (b.budgetedAmount || 0), 0) * 100) / 100;
+                const filteredTotalExecuted = Math.round(filteredBudgetLines.reduce((s, b) => s + (b.executedAmount || 0), 0) * 100) / 100;
+                const filteredVariance = Math.round((filteredTotalBudget - filteredTotalExecuted) * 100) / 100;
+                const filteredPct = filteredTotalBudget > 0 ? Math.round((filteredTotalExecuted / filteredTotalBudget) * 1000) / 10 : 0;
+
+                const openNewBudgetForDept = (preselectedDept = '') => {
+                  const targetDept = preselectedDept || (budgetDeptFilter !== 'Todos' ? budgetDeptFilter : (allBudgetDepts[0] || 'Administración'));
+                  setEditingBudget(null);
+                  setBudgetForm({
+                    department: targetDept,
+                    category: '',
+                    accountingCode: '6102-01',
+                    budgetedAmount: '',
+                    baseExecutedAmount: '0',
+                    period: '2026',
+                    responsible: `Jefatura de ${targetDept}`,
+                    notes: ''
+                  });
+                  setBudgetModalOpen(true);
+                };
+
+                return (
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-black text-slate-900">📊 Presupuesto Administrativo vs. Ejecutado (En Vivo)</h2>
+                    <h2 className="text-base font-black text-slate-900">📊 Presupuesto por Departamento vs. Ejecutado (En Vivo)</h2>
                     <p className="text-xs text-slate-500">
-                      Cada obligación enviada por Administración a <strong>CxP [9]</strong> se refleja automáticamente en su partida contable <code>6102-xx</code>.
+                      Asigne partidas presupuestarias a cada departamento de la empresa. Cada gasto enviado a <strong>CxP [9]</strong> se descuenta automáticamente del departamento y cuenta contable <code>6102-xx</code>.
                     </p>
                   </div>
-                  <button
-                    onClick={() => {
-                      setEditingBudget(null);
-                      setBudgetForm({
-                        category: '',
-                        accountingCode: '6102-01',
-                        budgetedAmount: '',
-                        baseExecutedAmount: '0',
-                        period: '2026',
-                        responsible: 'Gerencia Administrativa',
-                        notes: ''
-                      });
-                      setBudgetModalOpen(true);
-                    }}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white"
-                  >
-                    + Nueva Partida
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={budgetDeptFilter}
+                      onChange={(e) => setBudgetDeptFilter(e.target.value)}
+                      className="px-3 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="Todos">🏢 Todos los Departamentos ({data.budgetLines.length})</option>
+                      {allBudgetDepts.map((dept) => {
+                        const match = deptSummaries.find((x) => x.department === dept);
+                        return (
+                          <option key={dept} value={dept}>
+                            {dept}{match ? ` (${fmtMoney(match.budgetedAmount)})` : ' (Sin partidas)'}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => openNewBudgetForDept()}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shadow-xs"
+                    >
+                      + Nueva Partida
+                    </button>
+                  </div>
                 </div>
 
+                {/* RESUMEN POR DEPARTAMENTO (CLIC PARA FILTRAR) */}
+                {deptSummaries.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+                        🏢 Presupuesto Consolidado por Departamento (clic para filtrar)
+                      </span>
+                      {budgetDeptFilter !== 'Todos' && (
+                        <button
+                          type="button"
+                          onClick={() => setBudgetDeptFilter('Todos')}
+                          className="text-xs font-bold text-indigo-600 hover:underline cursor-pointer"
+                        >
+                          Mostrar todos los departamentos
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                      {deptSummaries.map((d) => {
+                        const isActive = budgetDeptFilter === d.department;
+                        return (
+                          <button
+                            key={d.department}
+                            type="button"
+                            onClick={() => setBudgetDeptFilter(isActive ? 'Todos' : d.department)}
+                            className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                              isActive
+                                ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                                : 'bg-white hover:bg-indigo-50/40 text-slate-800 border-slate-200 hover:border-indigo-300'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-bold text-xs truncate">🏢 {d.department}</span>
+                              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black shrink-0 ${isActive ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'}`}>
+                                {d.linesCount} {d.linesCount === 1 ? 'part.' : 'parts.'}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex items-baseline justify-between text-[11px]">
+                              <span className={isActive ? 'text-slate-300' : 'text-slate-500'}>Presupuestado:</span>
+                              <span className="font-black">{fmtMoney(d.budgetedAmount)}</span>
+                            </div>
+                            <div className="flex items-baseline justify-between text-[11px]">
+                              <span className={isActive ? 'text-slate-300' : 'text-slate-500'}>Ejecutado:</span>
+                              <span className="font-bold">{fmtMoney(d.executedAmount)} ({d.executionPct}%)</span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full overflow-hidden mt-1.5 bg-slate-200/80">
+                              <div
+                                className={`h-full rounded-full ${
+                                  d.executionPct >= 100
+                                    ? 'bg-rose-500'
+                                    : d.executionPct >= 80
+                                    ? 'bg-amber-500'
+                                    : 'bg-emerald-500'
+                                }`}
+                                style={{ width: `${Math.min(100, d.executionPct)}%` }}
+                              />
+                            </div>
+                            <div className={`text-[10px] font-bold mt-1.5 ${
+                              d.variance < 0
+                                ? (isActive ? 'text-rose-300' : 'text-rose-600')
+                                : (isActive ? 'text-emerald-300' : 'text-emerald-700')
+                            }`}>
+                              {d.variance < 0
+                                ? `Excedido: ${fmtMoney(Math.abs(d.variance))}`
+                                : `Disponible: ${fmtMoney(d.variance)}`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* SUBTOTAL DEL FILTRO ACTIVO */}
+                <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs">
+                  <div className="font-bold text-indigo-900">
+                    {budgetDeptFilter === 'Todos'
+                      ? `Total Global (${filteredBudgetLines.length} partidas)`
+                      : `🏢 Departamento: ${budgetDeptFilter} (${filteredBudgetLines.length} ${filteredBudgetLines.length === 1 ? 'partida' : 'partidas'})`}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span>Presupuestado: <strong className="text-slate-900">{fmtMoney(filteredTotalBudget)}</strong></span>
+                    <span>Ejecutado: <strong className="text-slate-900">{fmtMoney(filteredTotalExecuted)}</strong> ({filteredPct}%)</span>
+                    <span className={`font-black ${filteredVariance < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                      {filteredVariance < 0 ? `Excedido: ${fmtMoney(Math.abs(filteredVariance))}` : `Disponible: ${fmtMoney(filteredVariance)}`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* LISTADO DE PARTIDAS */}
                 <div className="space-y-3">
-                  {data.budgetLines.map((b) => (
+                  {filteredBudgetLines.map((b) => {
+                    const deptName = b.department || 'Administración';
+                    return (
                     <div key={b.budgetCode} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60">
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-2">
-                        <div>
-                          <span className="font-mono text-xs font-bold text-indigo-600 mr-2">{b.budgetCode}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-xs font-bold text-indigo-600">{b.budgetCode}</span>
                           <span className="font-bold text-slate-900">{b.category}</span>
-                          <span className="ml-2 font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                          <button
+                            type="button"
+                            onClick={() => setBudgetDeptFilter(budgetDeptFilter === deptName ? 'Todos' : deptName)}
+                            title="Filtrar por este departamento"
+                            className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 cursor-pointer"
+                          >
+                            🏢 {deptName}
+                          </button>
+                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
                             📖 {b.accountingCode}
                           </span>
+                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-500">
+                            📅 {b.period || '2026'}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
                           <span>
                             Ejecutado: <strong className="text-slate-900">{fmtMoney(b.executedAmount)}</strong>
                             {(b.liveCxpExecuted || 0) > 0 && (
@@ -2236,20 +2377,22 @@ export default function Administracion() {
                             {b.variance < 0 ? `Excedido ${fmtMoney(Math.abs(b.variance))}` : `Disponible ${fmtMoney(b.variance)}`}
                           </span>
                           <button
+                            type="button"
                             onClick={() => {
                               setEditingBudget(b);
                               setBudgetForm({
+                                department: deptName,
                                 category: b.category,
                                 accountingCode: b.accountingCode,
                                 budgetedAmount: String(b.budgetedAmount),
-                                baseExecutedAmount: String(b.baseExecutedAmount),
-                                period: b.period,
-                                responsible: b.responsible,
+                                baseExecutedAmount: String(b.baseExecutedAmount || 0),
+                                period: b.period || '2026',
+                                responsible: b.responsible || '',
                                 notes: b.notes || ''
                               });
                               setBudgetModalOpen(true);
                             }}
-                            className="px-2 py-1 rounded bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold"
+                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold cursor-pointer"
                           >
                             ✏️ Ajustar
                           </button>
@@ -2267,14 +2410,38 @@ export default function Administracion() {
                           style={{ width: `${Math.min(100, b.executionPct)}%` }}
                         />
                       </div>
-                      <div className="flex justify-between text-[11px] text-slate-500 mt-1">
-                        <span>Responsable: {b.responsible}</span>
+                      <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 mt-1">
+                        <span>
+                          Responsable: <strong>{b.responsible || `Jefatura de ${deptName}`}</strong>
+                          {b.notes ? ` · 📝 ${b.notes}` : ''}
+                        </span>
                         <span className="font-bold">{b.executionPct}% ejecutado</span>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
+
+                  {filteredBudgetLines.length === 0 && (
+                    <div className="py-8 px-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 text-center space-y-2">
+                      <div className="text-sm font-bold text-slate-600">
+                        No hay partidas presupuestarias asignadas a "{budgetDeptFilter}".
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Puede digitar el monto anual y asignar la primera partida directamente a este departamento.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openNewBudgetForDept(budgetDeptFilter)}
+                        className="px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                      >
+                        + Asignar Presupuesto a {budgetDeptFilter}
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
+                );
+              })()}
 
               {/* BÓVEDA DOCUMENTAL CORPORATIVA */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
@@ -3283,38 +3450,134 @@ export default function Administracion() {
         </div>
       )}
 
-      {/* ==================== MODAL: PRESUPUESTO ==================== */}
+      {/* ==================== MODAL: PRESUPUESTO POR DEPARTAMENTO ==================== */}
       {budgetModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
-            <div className="flex justify-between items-center pb-3 border-b border-slate-200 mb-4">
-              <h3 className="text-lg font-black text-slate-900">
-                {editingBudget ? `Ajustar ${editingBudget.budgetCode}` : 'Nueva Partida Presupuestaria'}
-              </h3>
-              <button onClick={() => setBudgetModalOpen(false)} className="text-slate-400 font-bold">✕</button>
-            </div>
-            <form onSubmit={handleSaveBudget} className="space-y-3 text-sm">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-6">
+            <div className="flex justify-between items-start pb-3 border-b border-slate-200 mb-4">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">Categoría *</label>
-                <input required disabled={!!editingBudget} value={budgetForm.category} onChange={(e) => setBudgetForm({ ...budgetForm, category: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg disabled:bg-slate-100" />
+                <h3 className="text-lg font-black text-slate-900">
+                  {editingBudget ? `Ajustar Partida ${editingBudget.budgetCode}` : 'Nueva Partida Presupuestaria por Departamento'}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Seleccione el departamento de la empresa y digite el monto presupuestado asignado.
+                </p>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <button type="button" onClick={() => setBudgetModalOpen(false)} className="text-slate-400 hover:text-slate-600 font-bold">✕</button>
+            </div>
+            <form onSubmit={handleSaveBudget} className="space-y-3.5 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Presupuesto Anual ($ USD)</label>
-                  <input type="number" step="0.01" required value={budgetForm.budgetedAmount} onChange={(e) => setBudgetForm({ ...budgetForm, budgetedAmount: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Departamento de la Empresa *</label>
+                  <select
+                    required
+                    value={budgetForm.department}
+                    onChange={(e) => setBudgetForm({ ...budgetForm, department: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {(data.catalogs?.departments || ['Administración']).map((dept) => (
+                      <option key={dept} value={dept}>{dept}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Periodo (Año) *</label>
+                  <input
+                    required
+                    value={budgetForm.period}
+                    onChange={(e) => setBudgetForm({ ...budgetForm, period: e.target.value })}
+                    placeholder="2026"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Categoría / Concepto de Partida *</label>
+                <input
+                  required
+                  value={budgetForm.category}
+                  onChange={(e) => setBudgetForm({ ...budgetForm, category: e.target.value })}
+                  placeholder="Ej. Mantenimiento Planta, Capacitación RRHH, Publicidad..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Presupuesto Asignado ($ USD) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    required
+                    value={budgetForm.budgetedAmount}
+                    onChange={(e) => setBudgetForm({ ...budgetForm, budgetedAmount: e.target.value })}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Ejecutado Base ($ USD)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={budgetForm.baseExecutedAmount}
+                    onChange={(e) => setBudgetForm({ ...budgetForm, baseExecutedAmount: e.target.value })}
+                    placeholder="0.00"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-0.5">Se suma automáticamente con facturas enviadas a CxP [9].</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
                   <label className="block text-xs font-bold text-slate-600 mb-1">Cuenta Contable [12]</label>
-                  <select disabled={!!editingBudget} value={budgetForm.accountingCode} onChange={(e) => setBudgetForm({ ...budgetForm, accountingCode: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-lg disabled:bg-slate-100">
+                  <select
+                    value={budgetForm.accountingCode}
+                    onChange={(e) => setBudgetForm({ ...budgetForm, accountingCode: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                  >
                     {data.catalogs.expenseAccounts.map((a) => (
                       <option key={a.code} value={a.code}>{a.code} - {a.name}</option>
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Responsable del Presupuesto</label>
+                  <input
+                    list="budget-responsibles-list"
+                    value={budgetForm.responsible}
+                    onChange={(e) => setBudgetForm({ ...budgetForm, responsible: e.target.value })}
+                    placeholder="Ej. Jefatura de Logística"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                  />
+                  <datalist id="budget-responsibles-list">
+                    {(data.catalogs?.employees || []).map((emp) => (
+                      <option key={emp.employeeCode} value={`${emp.fullName} (${emp.department})`} />
+                    ))}
+                  </datalist>
+                </div>
               </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Notas / Alcance de la Partida</label>
+                <textarea
+                  rows={2}
+                  value={budgetForm.notes}
+                  onChange={(e) => setBudgetForm({ ...budgetForm, notes: e.target.value })}
+                  placeholder="Detalle qué rubros o gastos cubre esta asignación..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button type="button" onClick={() => setBudgetModalOpen(false)} className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">Cancelar</button>
-                <button disabled={submitting} type="submit" className="px-5 py-2 rounded-lg bg-indigo-600 text-white font-bold text-xs">Guardar Presupuesto</button>
+                <button type="button" onClick={() => setBudgetModalOpen(false)} className="px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">Cancelar</button>
+                <button disabled={submitting} type="submit" className="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs disabled:opacity-50">
+                  {submitting ? 'Guardando...' : 'Guardar Presupuesto'}
+                </button>
               </div>
             </form>
           </div>
