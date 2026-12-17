@@ -2472,6 +2472,14 @@ export default function Administracion() {
                     >
                       + Nueva Partida
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/app/tesoreria?tab=flujo')}
+                      className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-xs"
+                      title="Ver Flujo de Efectivo Corporativo con Bancos, CxC, CxP, Nómina, Pasivos y Simulador de Inversiones"
+                    >
+                      📈 Flujo Corporativo &amp; Bancos [10] ➔
+                    </button>
                   </div>
                 </div>
 
@@ -2644,11 +2652,11 @@ export default function Administracion() {
                               <table className="w-full text-left border-collapse text-xs">
                                 <thead>
                                   <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase text-slate-500 font-bold">
-                                    <th className="py-2.5 px-3 min-w-[210px] sticky left-0 bg-slate-50 z-10">Departamento / Partida</th>
+                                    <th className="py-2.5 px-3 w-[235px] min-w-[235px] max-w-[235px] sticky left-0 bg-slate-50 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">Departamento / Partida</th>
                                     {MONTHS_ES.map((m) => (
                                       <th
                                         key={m.key}
-                                        className={`py-2.5 px-2 text-right whitespace-nowrap ${
+                                        className={`py-2.5 px-2.5 text-right whitespace-nowrap ${
                                           budgetMonthFilter === m.key ? 'bg-indigo-100 text-indigo-800' : ''
                                         }`}
                                       >
@@ -2665,14 +2673,14 @@ export default function Administracion() {
                                     ) / 100;
                                     return (
                                       <tr key={b.budgetCode} className="hover:bg-slate-50/80">
-                                        <td className="py-2 px-3 sticky left-0 bg-white z-10 border-r border-slate-100">
+                                        <td className="py-2 px-3 w-[235px] min-w-[235px] max-w-[235px] sticky left-0 bg-white z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">
                                           <div className="flex items-center gap-1.5">
                                             <span className="font-mono text-[10px] font-bold text-indigo-600">{b.budgetCode}</span>
-                                            <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 text-[10px] font-bold">
+                                            <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 text-[10px] font-bold truncate">
                                               {b.department || 'Administración'}
                                             </span>
                                           </div>
-                                          <div className="font-bold text-slate-800 text-[11px] truncate max-w-[220px]" title={b.category}>
+                                          <div className="font-bold text-slate-800 text-[11px] truncate" title={b.category}>
                                             {b.category}
                                           </div>
                                         </td>
@@ -2681,7 +2689,7 @@ export default function Administracion() {
                                           return (
                                             <td
                                               key={m.key}
-                                              className={`py-2 px-2 text-right font-mono text-[11px] whitespace-nowrap ${
+                                              className={`py-2 px-2.5 text-right font-mono text-[11px] whitespace-nowrap ${
                                                 budgetMonthFilter === m.key ? 'bg-indigo-50/70 font-bold text-indigo-900' : val > 0 ? 'text-slate-700' : 'text-slate-300'
                                               }`}
                                             >
@@ -2698,13 +2706,13 @@ export default function Administracion() {
                                 </tbody>
                                 <tfoot>
                                   <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-slate-900">
-                                    <td className="py-2.5 px-3 sticky left-0 bg-slate-100 z-10 text-[11px] uppercase">
+                                    <td className="py-2.5 px-3 w-[235px] min-w-[235px] max-w-[235px] sticky left-0 bg-slate-100 z-10 text-[11px] uppercase shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)]">
                                       Total Mensual {yrBlock.year}
                                     </td>
                                     {MONTHS_ES.map((m) => (
                                       <td
                                         key={m.key}
-                                        className={`py-2.5 px-2 text-right font-mono text-[11px] whitespace-nowrap ${
+                                        className={`py-2.5 px-2.5 text-right font-mono text-[11px] whitespace-nowrap ${
                                           budgetMonthFilter === m.key ? 'bg-indigo-200/70 text-indigo-900' : ''
                                         }`}
                                       >

@@ -1,9 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import CashFlowProyectado from './CashFlowProyectado';
 
 export default function Tesoreria() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('bancos'); // 'bancos', 'cajas', 'conciliacion', 'cierres'
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(
+    ['bancos', 'cajas', 'conciliacion', 'cierres', 'flujo'].includes(initialTabParam) ? initialTabParam : 'bancos'
+  ); // 'bancos', 'cajas', 'conciliacion', 'cierres', 'flujo'
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t && ['bancos', 'cajas', 'conciliacion', 'cierres', 'flujo'].includes(t) && t !== activeTab) {
+      setActiveTab(t);
+    }
+  }, [searchParams]);
   const [accounts, setAccounts] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [accountCatalog, setAccountCatalog] = useState([]);
@@ -899,14 +911,24 @@ export default function Tesoreria() {
             <span>📑</span> Conciliación Bancaria Mensual
           </button>
           <button
-            onClick={() => setActiveTab('cierres')}
-            className={`px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all flex items-center gap-2 ${
+            onClick={() => { setActiveTab('cierres'); setSearchParams({}); }}
+            className={`px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all flex items-center gap-2 shrink-0 ${
               activeTab === 'cierres'
                 ? 'bg-slate-900 text-white shadow-sm'
                 : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
             }`}
           >
             <span>🔒</span> Cierres Diarios & Controles Internos
+          </button>
+          <button
+            onClick={() => { setActiveTab('flujo'); setSearchParams({ tab: 'flujo' }); }}
+            className={`px-4 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all flex items-center gap-2 shrink-0 ${
+              activeTab === 'flujo'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100'
+            }`}
+          >
+            <span>📈</span> Flujo de Efectivo Proyectado (CFO)
           </button>
         </div>
       </div>
@@ -924,6 +946,19 @@ export default function Tesoreria() {
             </div>
             <button onClick={() => setActionMessage('')} className="text-emerald-700 hover:text-emerald-900 text-xs font-bold">✕ Cerrar</button>
           </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* PESTAÑA 5: FLUJO DE EFECTIVO PROYECTADO CORPORATIVO (CFO & SIMULADOR CAPEX) */}
+        {/* ========================================================================= */}
+        {activeTab === 'flujo' && (
+          <CashFlowProyectado
+            accounts={accounts}
+            onNotify={(msg) => {
+              setActionMessage(msg);
+              setTimeout(() => setActionMessage(''), 8000);
+            }}
+          />
         )}
 
         {/* ========================================================================= */}

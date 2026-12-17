@@ -362,6 +362,24 @@ const InternalClosure = sequelize.define('InternalClosure', {
   cryptographicHash: { type: DataTypes.STRING, allowNull: true }
 });
 
+// [10.4] Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año + Simulador de Inversiones CAPEX)
+const TreasuryCashFlowItem = sequelize.define('TreasuryCashFlowItem', {
+  itemCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  section: { type: DataTypes.STRING, allowNull: false }, // 'INGRESOS' | 'COSTOS' | 'GASTOS' | 'PASIVOS' | 'INVERSIONES' | 'FINANCIAMIENTO'
+  category: { type: DataTypes.STRING, allowNull: false },
+  concept: { type: DataTypes.STRING, allowNull: false },
+  department: { type: DataTypes.STRING, defaultValue: 'Dirección General' },
+  bankCode: { type: DataTypes.STRING, defaultValue: '' },
+  amount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  frequency: { type: DataTypes.STRING, defaultValue: 'Único' }, // 'Único' | 'Mensual' | 'Trimestral' | 'Semestral' | 'Anual'
+  startMonth: { type: DataTypes.STRING, allowNull: false }, // 'YYYY-MM'
+  endMonth: { type: DataTypes.STRING, defaultValue: '' }, // 'YYYY-MM' opcional
+  annualGrowthPct: { type: DataTypes.FLOAT, defaultValue: 0 },
+  isSimulation: { type: DataTypes.BOOLEAN, defaultValue: false },
+  active: { type: DataTypes.BOOLEAN, defaultValue: true },
+  notes: { type: DataTypes.TEXT, defaultValue: '' }
+});
+
 // [11] NyTEX Activos Fijos: Padrón de Bienes y Depreciación Fiscal/Contable
 const FixedAsset = sequelize.define('FixedAsset', {
   assetCode: { type: DataTypes.STRING, unique: true, allowNull: false },
@@ -10889,6 +10907,460 @@ app.put('/api/administracion/budget/:budgetCode', async (req, res) => {
   }
 });
 
+// =========================================================================
+// --- [10.3] FLUJO DE EFECTIVO PROYECTADO CORPORATIVO (CFO MULTI-AÑO) ---
+// =========================================================================
+
+function expandCashFlowItemOverMonths(item, monthKeys) {
+  const byMonth = {};
+  const startMonth = String(item.startMonth || '').trim();
+  const endMonth = String(item.endMonth || '').trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(startMonth)) return byMonth;
+  const sy = parseInt(startMonth.slice(0, 4), 10);
+  const sm = parseInt(startMonth.slice(5, 7), 10);
+  const baseAmt = Math.round((parseFloat(item.amount) || 0) * 100) / 100;
+  const growth = parseFloat(item.annualGrowthPct) || 0;
+  const freq = String(item.frequency || 'Único');
+
+  for (const ym of monthKeys) {
+    if (ym < startMonth) continue;
+    if (endMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(endMonth) && ym > endMonth) continue;
+    const y = parseInt(ym.slice(0, 4), 10);
+    const m = parseInt(ym.slice(5, 7), 10);
+    const diff = (y - sy) * 12 + (m - sm);
+    if (diff < 0) continue;
+
+    let applies = false;
+    if (freq === 'Único') applies = diff === 0;
+    else if (freq === 'Mensual') applies = true;
+    else if (freq === 'Trimestral') applies = diff % 3 === 0;
+    else if (freq === 'Semestral') applies = diff % 6 === 0;
+    else if (freq === 'Anual') applies = diff % 12 === 0;
+    else applies = diff === 0;
+
+    if (applies && baseAmt > 0) {
+      const yearsElapsed = Math.floor(diff / 12);
+      const val = Math.round(baseAmt * Math.pow(1 + growth / 100, yearsElapsed) * 100) / 100;
+      byMonth[ym] = val;
+    }
+  }
+  return byMonth;
+}
+
+app.get('/api/tesoreria/cashflow-projection', async (req, res) => {
+  try {
+    const now = new Date();
+    const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const startYear = Math.min(2045, Math.max(2020, parseInt(req.query.startYear, 10) || now.getFullYear()));
+    const years = Math.min(5, Math.max(1, parseInt(req.query.years, 10) || 3));
+    const minCashBuffer = Math.max(0, parseFloat(req.query.minCashBuffer) || 15000);
+    const includeErpPayroll = req.query.includeErpPayroll !== 'false';
+    const includeErpBudgets = req.query.includeErpBudgets !== 'false';
+    const includeErpCxcCxp = req.query.includeErpCxcCxp !== 'false';
+    const carryForwardBudgets = req.query.carryForwardBudgets !== 'false';
+
+    const monthKeys = [];
+    for (let y = startYear; y < startYear + years; y++) {
+      for (const mk of BUDGET_MONTH_KEYS) {
+        monthKeys.push(`${y}-${mk}`);
+      }
+    }
+    const firstYm = monthKeys[0];
+    const lastYm = monthKeys[monthKeys.length - 1];
+    const clampPastDueYm = currentYm >= firstYm && currentYm <= lastYm ? currentYm : firstYm;
+
+    const [bankAccounts, cashDesks, cxcInvoices, cxpBills, employees, budgetLines, cfItems] = await Promise.all([
+      BankAccount.findAll({ order: [['bankCode', 'ASC']], raw: true }),
+      CashDesk.findAll({ order: [['code', 'ASC']], raw: true }),
+      AccountReceivable.findAll({ raw: true }),
+      AccountPayable.findAll({ raw: true }),
+      Employee.findAll({ raw: true }),
+      AdminBudgetLine.findAll({ order: [['budgetCode', 'ASC']], raw: true }),
+      TreasuryCashFlowItem.findAll({ order: [['section', 'ASC'], ['startMonth', 'ASC'], ['id', 'ASC']], raw: true })
+    ]);
+
+    const liquidBanks = bankAccounts.filter(b => (b.accountCategory || 'Corriente') !== 'Plazo Fijo');
+    const plazoFijoBanks = bankAccounts.filter(b => (b.accountCategory || 'Corriente') === 'Plazo Fijo');
+    const liquidBanksBalance = Math.round(liquidBanks.reduce((s, b) => s + (parseFloat(b.balance) || 0), 0) * 100) / 100;
+    const plazoFijoBalance = Math.round(plazoFijoBanks.reduce((s, b) => s + (parseFloat(b.balance) || 0), 0) * 100) / 100;
+    const cajasBalance = Math.round(cashDesks.reduce((s, c) => s + (parseFloat(c.currentBalance) || 0), 0) * 100) / 100;
+    const openingBankBalance = Math.round((liquidBanksBalance + cajasBalance) * 100) / 100;
+
+    const rows = [];
+    const addRow = (row) => {
+      const total = Math.round(monthKeys.reduce((s, ym) => s + (row.byMonth[ym] || 0), 0) * 100) / 100;
+      rows.push({ ...row, total });
+    };
+
+    // 1. ENTRADAS REALES CxC [8]
+    let cxcPendingTotal = 0;
+    if (includeErpCxcCxp) {
+      const cxcByMonth = {};
+      for (const inv of cxcInvoices) {
+        const bal = Math.round((parseFloat(inv.balance) || 0) * 100) / 100;
+        if (bal <= 0.01) continue;
+        cxcPendingTotal = Math.round((cxcPendingTotal + bal) * 100) / 100;
+        const due = String(inv.dueDate || inv.issueDate || '').slice(0, 7);
+        let targetYm = /^\d{4}-(0[1-9]|1[0-2])$/.test(due) ? due : clampPastDueYm;
+        if (targetYm < firstYm) targetYm = clampPastDueYm;
+        if (targetYm <= lastYm) {
+          cxcByMonth[targetYm] = Math.round(((cxcByMonth[targetYm] || 0) + bal) * 100) / 100;
+        }
+      }
+      if (Object.keys(cxcByMonth).length > 0) {
+        addRow({
+          id: 'ERP-CXC',
+          section: 'INGRESOS',
+          source: 'ERP_REAL',
+          badge: 'CxC [8]',
+          label: 'Cobranza Cartera Real CxC [8] (Facturas Pendientes)',
+          department: 'Ventas & Comercial',
+          byMonth: cxcByMonth
+        });
+      }
+    }
+
+    // 2. NÓMINA REAL [14] (Empleados Activos + 15.25% Cargas Patronales)
+    const activeEmployees = employees.filter(e => e.status !== 'Baja');
+    const monthlyPayrollBase = Math.round(activeEmployees.reduce((s, e) => s + (parseFloat(e.monthlySalary) || 0), 0) * 100) / 100;
+    const monthlyPayrollFullCost = Math.round(monthlyPayrollBase * 1.1525 * 100) / 100;
+    if (includeErpPayroll && monthlyPayrollFullCost > 0) {
+      const payrollByMonth = {};
+      for (const ym of monthKeys) {
+        payrollByMonth[ym] = monthlyPayrollFullCost;
+      }
+      addRow({
+        id: 'ERP-NOMINA',
+        section: 'GASTOS',
+        source: 'ERP_REAL',
+        badge: 'Nómina [14]',
+        label: `Planilla y Cargas Patronales (${activeEmployees.length} colaboradores activos)`,
+        department: 'RRHH & Nómina',
+        byMonth: payrollByMonth
+      });
+    }
+
+    // 3. PRESUPUESTOS POR DEPARTAMENTO [27]
+    if (includeErpBudgets && budgetLines.length > 0) {
+      const deptYearMonthMap = {};
+      for (const b of budgetLines) {
+        const dept = String(b.department || 'Administración').trim() || 'Administración';
+        const rawPm = String(b.periodMonth || '').trim();
+        const yr = /^\d{4}-\d{2}$/.test(rawPm)
+          ? rawPm.slice(0, 4)
+          : (String(b.period || '2026').slice(0, 4) || '2026');
+        const plan = buildEffectiveMonthlyPlan(b.budgetedAmount, rawPm, b.monthlyPlan);
+        if (!deptYearMonthMap[dept]) deptYearMonthMap[dept] = {};
+        if (!deptYearMonthMap[dept][yr]) deptYearMonthMap[dept][yr] = {};
+        for (const mk of BUDGET_MONTH_KEYS) {
+          if (plan[mk] > 0) {
+            deptYearMonthMap[dept][yr][mk] = Math.round(((deptYearMonthMap[dept][yr][mk] || 0) + plan[mk]) * 100) / 100;
+          }
+        }
+      }
+
+      for (const dept of Object.keys(deptYearMonthMap).sort((a, b) => a.localeCompare(b, 'es'))) {
+        const yearsMap = deptYearMonthMap[dept];
+        const definedYears = Object.keys(yearsMap).sort();
+        const latestDefinedYear = definedYears[definedYears.length - 1];
+        const deptByMonth = {};
+        for (let y = startYear; y < startYear + years; y++) {
+          const yrStr = String(y);
+          const sourceMonths = yearsMap[yrStr] || (carryForwardBudgets && latestDefinedYear ? yearsMap[latestDefinedYear] : null);
+          if (!sourceMonths) continue;
+          for (const mk of BUDGET_MONTH_KEYS) {
+            if (sourceMonths[mk] > 0) {
+              deptByMonth[`${yrStr}-${mk}`] = sourceMonths[mk];
+            }
+          }
+        }
+        if (Object.keys(deptByMonth).length > 0) {
+          addRow({
+            id: `ERP-BUDGET-${normalizeDeptKey(dept)}`,
+            section: 'GASTOS',
+            source: 'ERP_REAL',
+            badge: 'Presup. [27]',
+            label: `Presupuesto Depto: ${dept}`,
+            department: dept,
+            byMonth: deptByMonth
+          });
+        }
+      }
+    }
+
+    // 4. PASIVOS REALES CxP [9]
+    let cxpPendingTotal = 0;
+    if (includeErpCxcCxp) {
+      const cxpByMonth = {};
+      for (const bill of cxpBills) {
+        const bal = Math.round((parseFloat(bill.balance) || 0) * 100) / 100;
+        if (bal <= 0.01) continue;
+        cxpPendingTotal = Math.round((cxpPendingTotal + bal) * 100) / 100;
+        const due = String(bill.dueDate || bill.issueDate || '').slice(0, 7);
+        let targetYm = /^\d{4}-(0[1-9]|1[0-2])$/.test(due) ? due : clampPastDueYm;
+        if (targetYm < firstYm) targetYm = clampPastDueYm;
+        if (targetYm <= lastYm) {
+          cxpByMonth[targetYm] = Math.round(((cxpByMonth[targetYm] || 0) + bal) * 100) / 100;
+        }
+      }
+      if (Object.keys(cxpByMonth).length > 0) {
+        addRow({
+          id: 'ERP-CXP',
+          section: 'PASIVOS',
+          source: 'ERP_REAL',
+          badge: 'CxP [9]',
+          label: 'Cuentas por Pagar CxP [9] (Facturas Proveedores Pendientes)',
+          department: 'Finanzas & Tesorería',
+          byMonth: cxpByMonth
+        });
+      }
+    }
+
+    // 5. PARTIDAS PROYECTADAS E INVERSIONES CAPEX (TreasuryCashFlowItem)
+    for (const item of cfItems) {
+      if (!item.active) continue;
+      const byMonth = expandCashFlowItemOverMonths(item, monthKeys);
+      if (Object.keys(byMonth).length === 0) continue;
+      addRow({
+        id: item.itemCode,
+        itemCode: item.itemCode,
+        section: item.section,
+        source: item.isSimulation ? 'SIMULACION' : 'PROYECTADO',
+        badge: item.isSimulation ? 'Simulación' : item.frequency,
+        label: `${item.concept} (${item.category})`,
+        department: item.department || 'Dirección General',
+        bankCode: item.bankCode || '',
+        byMonth
+      });
+    }
+
+    // 6. CASCADA MENSUAL DE EFECTIVO EN BANCOS
+    const monthlyTimeline = [];
+    let runningBalance = openingBankBalance;
+    let minClosingBalance = Infinity;
+    let minClosingMonth = firstYm;
+    let firstDeficitMonth = null;
+    let deficitMonthsCount = 0;
+    let lowBufferMonthsCount = 0;
+
+    for (const ym of monthKeys) {
+      const sumSection = (sec) =>
+        Math.round(
+          rows.filter(r => r.section === sec).reduce((s, r) => s + (r.byMonth[ym] || 0), 0) * 100
+        ) / 100;
+
+      const inflowsOps = sumSection('INGRESOS');
+      const inflowsFin = sumSection('FINANCIAMIENTO');
+      const totalInflows = Math.round((inflowsOps + inflowsFin) * 100) / 100;
+      const totalCosts = sumSection('COSTOS');
+      const totalOpex = sumSection('GASTOS');
+      const totalLiabilities = sumSection('PASIVOS');
+      const totalInvestments = sumSection('INVERSIONES');
+
+      const operatingCashFlow = Math.round((inflowsOps - totalCosts - totalOpex - totalLiabilities) * 100) / 100;
+      const netCashFlow = Math.round((totalInflows - totalCosts - totalOpex - totalLiabilities - totalInvestments) * 100) / 100;
+      const openingBalance = Math.round(runningBalance * 100) / 100;
+      const closingBalance = Math.round((openingBalance + netCashFlow) * 100) / 100;
+      runningBalance = closingBalance;
+
+      let status = 'OK';
+      if (closingBalance < 0) {
+        status = 'DEFICIT';
+        deficitMonthsCount += 1;
+        if (!firstDeficitMonth) firstDeficitMonth = ym;
+      } else if (closingBalance < minCashBuffer) {
+        status = 'LOW_BUFFER';
+        lowBufferMonthsCount += 1;
+      }
+
+      if (closingBalance < minClosingBalance) {
+        minClosingBalance = closingBalance;
+        minClosingMonth = ym;
+      }
+
+      monthlyTimeline.push({
+        ym,
+        year: ym.slice(0, 4),
+        month: ym.slice(5, 7),
+        openingBalance,
+        inflowsOps,
+        inflowsFin,
+        totalInflows,
+        totalCosts,
+        totalOpex,
+        totalLiabilities,
+        operatingCashFlow,
+        totalInvestments,
+        netCashFlow,
+        closingBalance,
+        status,
+        shortfall: closingBalance < 0 ? Math.round(Math.abs(closingBalance) * 100) / 100 : 0
+      });
+    }
+
+    if (minClosingBalance === Infinity) minClosingBalance = openingBankBalance;
+
+    // 7. RESUMEN ANUAL MULTI-AÑO
+    const annualSummary = [];
+    for (let y = startYear; y < startYear + years; y++) {
+      const yrStr = String(y);
+      const yrMonths = monthlyTimeline.filter(m => m.year === yrStr);
+      const sumF = (field) => Math.round(yrMonths.reduce((s, m) => s + (m[field] || 0), 0) * 100) / 100;
+      const minBal = yrMonths.reduce((mn, m) => Math.min(mn, m.closingBalance), Infinity);
+      annualSummary.push({
+        year: yrStr,
+        openingBalance: yrMonths[0]?.openingBalance ?? openingBankBalance,
+        totalInflows: sumF('totalInflows'),
+        totalCosts: sumF('totalCosts'),
+        totalOpex: sumF('totalOpex'),
+        totalLiabilities: sumF('totalLiabilities'),
+        operatingCashFlow: sumF('operatingCashFlow'),
+        totalInvestments: sumF('totalInvestments'),
+        netCashFlow: sumF('netCashFlow'),
+        closingBalance: yrMonths[yrMonths.length - 1]?.closingBalance ?? openingBankBalance,
+        minClosingBalance: minBal === Infinity ? openingBankBalance : Math.round(minBal * 100) / 100,
+        deficitMonthsCount: yrMonths.filter(m => m.status === 'DEFICIT').length
+      });
+    }
+
+    const endingBankBalance = monthlyTimeline[monthlyTimeline.length - 1]?.closingBalance ?? openingBankBalance;
+    const maxShortfall = minClosingBalance < 0 ? Math.round(Math.abs(minClosingBalance) * 100) / 100 : 0;
+    const recommendedFinancing = minClosingBalance < minCashBuffer
+      ? Math.ceil((minCashBuffer - minClosingBalance) / 100) * 100
+      : 0;
+
+    const departments = buildCompanyDepartmentsCatalog(employees, [], budgetLines);
+
+    res.json({
+      startYear,
+      years,
+      minCashBuffer,
+      monthKeys,
+      bankSummary: {
+        openingBankBalance,
+        liquidBanksBalance,
+        cajasBalance,
+        plazoFijoBalance,
+        totalWithPlazoFijo: Math.round((openingBankBalance + plazoFijoBalance) * 100) / 100,
+        accounts: bankAccounts,
+        cashDesks
+      },
+      erpSources: {
+        activeEmployeesCount: activeEmployees.length,
+        monthlyPayrollFullCost,
+        cxcPendingTotal,
+        cxpPendingTotal,
+        adminBudgetLinesCount: budgetLines.length
+      },
+      rows,
+      monthlyTimeline,
+      annualSummary,
+      viabilityVerdict: {
+        isViable: minClosingBalance >= 0,
+        meetsBuffer: minClosingBalance >= minCashBuffer,
+        openingBankBalance,
+        endingBankBalance,
+        minClosingBalance: Math.round(minClosingBalance * 100) / 100,
+        minClosingMonth,
+        maxShortfall,
+        firstDeficitMonth,
+        deficitMonthsCount,
+        lowBufferMonthsCount,
+        recommendedFinancing
+      },
+      items: cfItems,
+      departments
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/tesoreria/cashflow-items', async (req, res) => {
+  try {
+    const {
+      section,
+      category,
+      concept,
+      department,
+      bankCode,
+      amount,
+      frequency,
+      startMonth,
+      endMonth,
+      annualGrowthPct,
+      isSimulation,
+      active,
+      notes
+    } = req.body;
+    const validSections = ['INGRESOS', 'COSTOS', 'GASTOS', 'PASIVOS', 'INVERSIONES', 'FINANCIAMIENTO'];
+    if (!validSections.includes(section)) {
+      return res.status(400).json({ error: 'Sección financiera inválida.' });
+    }
+    if (!concept || !String(concept).trim()) {
+      return res.status(400).json({ error: 'El concepto es obligatorio.' });
+    }
+    const cleanStart = String(startMonth || '').trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cleanStart)) {
+      return res.status(400).json({ error: 'Seleccione un mes y año válido (YYYY-MM).' });
+    }
+    const parsedAmount = Math.round((parseFloat(amount) || 0) * 100) / 100;
+    if (parsedAmount <= 0) {
+      return res.status(400).json({ error: 'El monto debe ser mayor a $0.00.' });
+    }
+    const itemCode = await generateNextAdminCode(TreasuryCashFlowItem, 'itemCode', 'CF-', 4);
+    const created = await TreasuryCashFlowItem.create({
+      itemCode,
+      section,
+      category: String(category || section).trim(),
+      concept: String(concept).trim(),
+      department: String(department || 'Dirección General').trim(),
+      bankCode: String(bankCode || '').trim(),
+      amount: parsedAmount,
+      frequency: frequency || (section === 'INVERSIONES' ? 'Único' : 'Mensual'),
+      startMonth: cleanStart,
+      endMonth: String(endMonth || '').trim(),
+      annualGrowthPct: parseFloat(annualGrowthPct) || 0,
+      isSimulation: Boolean(isSimulation),
+      active: active !== false,
+      notes: String(notes || '').trim()
+    });
+    res.json({ success: true, message: `Partida ${itemCode} (${created.concept}) incorporada al Flujo de Efectivo Proyectado.`, item: created });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.put('/api/tesoreria/cashflow-items/:itemCode', async (req, res) => {
+  try {
+    const item = await TreasuryCashFlowItem.findOne({ where: { itemCode: req.params.itemCode } });
+    if (!item) return res.status(404).json({ error: 'Partida de flujo no encontrada' });
+    const fields = ['section', 'category', 'concept', 'department', 'bankCode', 'frequency', 'startMonth', 'endMonth', 'notes'];
+    for (const f of fields) {
+      if (req.body[f] !== undefined) item[f] = String(req.body[f] || '').trim();
+    }
+    if (req.body.amount !== undefined) item.amount = Math.round((parseFloat(req.body.amount) || 0) * 100) / 100;
+    if (req.body.annualGrowthPct !== undefined) item.annualGrowthPct = parseFloat(req.body.annualGrowthPct) || 0;
+    if (req.body.isSimulation !== undefined) item.isSimulation = Boolean(req.body.isSimulation);
+    if (req.body.active !== undefined) item.active = Boolean(req.body.active);
+    await item.save();
+    res.json({ success: true, message: `Partida ${item.itemCode} actualizada.`, item });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
+app.delete('/api/tesoreria/cashflow-items/:itemCode', async (req, res) => {
+  try {
+    const item = await TreasuryCashFlowItem.findOne({ where: { itemCode: req.params.itemCode } });
+    if (!item) return res.status(404).json({ error: 'Partida de flujo no encontrada' });
+    await item.destroy();
+    res.json({ success: true, message: `Partida ${req.params.itemCode} eliminada del flujo proyectado.` });
+  } catch (error) {
+    res.status(400).json({ error: formatSequelizeError(error) });
+  }
+});
+
 // ==========================================
 // --- SINCRONIZACIÓN Y SEEDS COMPLETOS ---
 // ==========================================
@@ -12162,6 +12634,108 @@ async function startServer() {
         { budgetCode: 'PRES-ADM-05', period: '2026', department: 'Administración', category: 'Papelería e Insumos de Oficina', accountingCode: '6102-05', budgetedAmount: 4200.00, baseExecutedAmount: 2680.00, responsible: 'Asistente Administrativo', notes: 'Útiles de oficina, café, limpieza y mensajería.' }
       ]);
       console.log('Seed: Presupuesto y registros iniciales de Módulo [27] Administración insertados.');
+    }
+
+    if ((await TreasuryCashFlowItem.count()) === 0) {
+      const activeEmpsSeed = await Employee.findAll({ where: { status: { [Op.ne]: 'Baja' } }, raw: true });
+      const payrollSeed = Math.round(activeEmpsSeed.reduce((s, e) => s + (parseFloat(e.monthlySalary) || 0), 0) * 1.1525);
+      const baseSalesMonthly = Math.max(85000, Math.ceil((payrollSeed + 45000) / 5000) * 5000);
+      const baseCostMonthly = Math.round(baseSalesMonthly * 0.42);
+      const baseYear = new Date().getFullYear();
+
+      await TreasuryCashFlowItem.bulkCreate([
+        {
+          itemCode: 'CF-0001',
+          section: 'INGRESOS',
+          category: 'Ventas & Cobranza Recurrente',
+          concept: 'Ingresos Proyectados por Ventas Mensuales',
+          department: 'Ventas & Comercial',
+          amount: baseSalesMonthly,
+          frequency: 'Mensual',
+          startMonth: `${baseYear}-01`,
+          endMonth: '',
+          annualGrowthPct: 5,
+          isSimulation: false,
+          active: true,
+          notes: 'Proyección base de cobranza comercial mensual con 5% crecimiento anual.'
+        },
+        {
+          itemCode: 'CF-0002',
+          section: 'COSTOS',
+          category: 'Costo de Ventas / Compras',
+          concept: 'Compras de Mercadería, Materia Prima y Fletes',
+          department: 'Compras & Abastecimiento',
+          amount: baseCostMonthly,
+          frequency: 'Mensual',
+          startMonth: `${baseYear}-01`,
+          endMonth: '',
+          annualGrowthPct: 3,
+          isSimulation: false,
+          active: true,
+          notes: 'Costo directo de reposición de inventario e insumos productivos.'
+        },
+        {
+          itemCode: 'CF-0003',
+          section: 'GASTOS',
+          category: 'Gastos Comerciales y Marketing',
+          concept: 'Comisiones, Publicidad Digital y Promoción',
+          department: 'Ventas & Comercial',
+          amount: 4500,
+          frequency: 'Mensual',
+          startMonth: `${baseYear}-01`,
+          endMonth: '',
+          annualGrowthPct: 2,
+          isSimulation: false,
+          active: true,
+          notes: 'Gastos variables comerciales y campañas.'
+        },
+        {
+          itemCode: 'CF-0004',
+          section: 'PASIVOS',
+          category: 'Impuestos y Obligaciones Fiscales',
+          concept: 'Pago a Cuenta ISR, IVA Neto y Obligaciones Municipales',
+          department: 'Contabilidad & Finanzas',
+          amount: 5800,
+          frequency: 'Mensual',
+          startMonth: `${baseYear}-01`,
+          endMonth: '',
+          annualGrowthPct: 3,
+          isSimulation: false,
+          active: true,
+          notes: 'Liquidaciones fiscales mensuales recurrentes.'
+        },
+        {
+          itemCode: 'CF-0005',
+          section: 'PASIVOS',
+          category: 'Servicio de Deuda Bancaria',
+          concept: 'Cuota Mensual Préstamo Capital de Trabajo (Capital + Interés)',
+          department: 'Tesorería',
+          amount: 3200,
+          frequency: 'Mensual',
+          startMonth: `${baseYear}-01`,
+          endMonth: `${baseYear + 2}-12`,
+          annualGrowthPct: 0,
+          isSimulation: false,
+          active: true,
+          notes: 'Amortización bancaria a 36 meses.'
+        },
+        {
+          itemCode: 'CF-0006',
+          section: 'INVERSIONES',
+          category: 'CAPEX: Maquinaria / Expansión',
+          concept: 'Proyecto Inversión: Nueva Línea de Producción / Equipo',
+          department: 'Producción & Manufactura',
+          amount: 75000,
+          frequency: 'Único',
+          startMonth: `${baseYear + 1}-06`,
+          endMonth: '',
+          annualGrowthPct: 0,
+          isSimulation: true,
+          active: true,
+          notes: 'Escenario de inversión CAPEX: actívelo o desactívelo para evaluar liquidez en bancos.'
+        }
+      ]);
+      console.log('Seed: Partidas iniciales del Flujo de Efectivo Proyectado Corporativo [10.3] insertadas.');
     }
 
     const setNoCacheHeaders = (res) => {
