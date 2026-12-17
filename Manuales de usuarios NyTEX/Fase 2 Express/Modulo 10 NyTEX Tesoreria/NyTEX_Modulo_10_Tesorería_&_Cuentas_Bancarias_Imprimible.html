@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [10] Tesorería & Cuentas Bancarias</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 2: Express (Operación y Cadena Completa) • Área 4: Administración y Finanzas</div>
+    <div class="cover-title">Módulo [10] — NyTEX Tesorería & Cuentas Bancarias</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Gestión Integral de Liquidez: Cuentas Corriente, Ahorros, Plazo Fijo y Caja, Traspasos Atómicos, Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año) & Simulador de Inversiones CAPEX, Integración Real con Contabilidad [12], Arqueos y Conciliación Bancaria
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 2: Express (Operación y Cadena Completa)<br/>
+      • <strong>Circuito Operativo:</strong> Cash Management & Liquidity (C2L)<br/>
+      • <strong>Entidades Principales:</strong> Cuentas Bancarias (Corriente 1101-01-xx, Ahorros 1101-03-xx, Plazo Fijo 1101-04-xx, Caja 1101-05-xx), Traspasos entre Cuentas, Flujo de Efectivo Proyectado (TreasuryCashFlowItem), Cajas Físicas, Arqueos, Conciliaciones y Sellos Criptográficos<br/>
+      • <strong>Rutas de Acceso:</strong> /app/tesoreria, /app/tesoreria?tab=flujo, /app/circuito-fase2<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [12] Contabilidad (Integración Bidireccional Real): Cada cuenta bancaria (Corriente 1101-01-xx, Ahorros 1101-03-xx, Plazo Fijo 1101-04-xx y Caja 1101-05-xx) se vincula 1-a-1 con su subcuenta auxiliar en el Catálogo Contable; altas de cuentas, ingresos, egresos, intereses, traspasos y pólizas manuales se sincronizan automáticamente en ambos módulos.<br/>• [8] CxC: Entrada de fondos por cobranza de facturas a clientes y alimentación directa de cartera por vencer hacia el Flujo de Efectivo Proyectado (CFO).<br/>• [9] CxP: Salida de fondos por liquidación de lotes de pagos a proveedores y proyección automática de pasivos pendientes en el Flujo de Efectivo Proyectado.<br/>• [14] Nómina & [27] Administración: Dispersión de sueldos y alimentación en vivo de Planilla + Cargas Patronales [14] y Presupuestos por Departamento [27] dentro del Flujo de Efectivo Corporativo Multi-Año.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [10] en la Custodia del Efectivo</li><li>2. Posición Global de Liquidez y Portafolio de Cuentas (Corriente, Ahorros, Plazo Fijo y Caja)</li><li>3. Estructura de Pantallas, 5 Pestañas de Control y Enlace Directo a Contabilidad [12]</li><li>4. Procedimiento Operativo N° 1: Alta de Cuentas Bancarias Integradas (Corriente, Ahorros, Plazo Fijo y Caja)</li><li>5. Procedimiento Operativo N° 2: Traspasos Atómicos entre Cuentas y Póliza de Diario Automática</li><li>6. Procedimiento Operativo N° 3: Fondos Autorizados, Arqueo y Cierre Físico de Caja General y Cajas Chicas</li><li>7. Procedimiento Operativo N° 4: Conciliación Bancaria Automática contra Extracto Bancario y Cierres Diarios</li><li>8. Procedimiento Operativo N° 5: Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año) & Simulador de Inversiones CAPEX</li><li>9. Matriz de Integración Bidireccional con [12] Contabilidad, [8] CxC, [9] CxP, [14] Nómina y [27] Administración</li><li>10. Gobernanza de Fondos, Firmas Mancomunadas y Prevención de Fraudes Financieros</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [10]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX TESORERÍA & CUENTAS BANCARIAS</strong><br/>
+    El Módulo [10] NyTEX Tesorería & Cuentas Bancarias es el guardián de los recursos líquidos de la empresa y opera en integración real y bidireccional con el Módulo [12] Contabilidad Central. Supervisa y controla todo el portafolio financiero clasificado en Cuentas Corrientes (1101-01-xx), Cuentas de Ahorros (1101-03-xx), Depósitos a Plazo Fijo (1101-04-xx) y Cajas / Efectivo Operativo (1101-05-xx).<br/><br/>Incorpora además el tablero corporativo de Flujo de Efectivo Proyectado (CFO) Multi-Año (1 a 5 años / hasta 60 meses), que consolida saldos reales en bancos, cobranza CxC [8], costos directos, nómina [14], presupuestos por departamento [27], pasivos CxP [9], impuestos, cuotas de deuda e inversiones CAPEX, integrando un Simulador Instantáneo de Inversiones para verificar en segundos si el efectivo en bancos alcanzará antes de comprometer cualquier proyecto de capital.
+  </div>
+  <p>La falta de control de tesorería provoca cheques devueltos, comisiones bancarias imprevistas y desfalcos en efectivo. NyTEX Tesorería centraliza los movimientos de ingresos por cobros de [8] CxC y egresos por pagos de [9] CxP, garantizando que ninguna transacción bancaria quede sin respaldo documental ni asiento contable.<br/><br/>Permite importar extractos bancarios en formatos estándar (OFX, Excel, CSV) y conciliar de forma automática más del 90% de los renglones bancarios en segundos.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [10]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    Operar sin módulo de tesorería estructurado produce:<br/>1. Desconocimiento de la liquidez real disponible, emitiendo pagos sin fondos suficientes.<br/>2. Conciliaciones bancarias atrasadas por meses, ocultando cargos no reconocidos o fraudes.<br/>3. Pérdida de control sobre el dinero en efectivo recibido en sucursales y ventanillas.<br/>4. Dificultad para proyectar el flujo de efectivo futuro y necesidad de solicitar créditos costosos de urgencia.
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>En el núcleo financiero de NyTEX, Tesorería es la válvula de control del dinero en efectivo y cuentas bancarias, interactuando directamente con Clientes, Proveedores, Empleados y el sistema bancario exterior.</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------+
+|                     CIRCUITO OPERATIVO DE TESORERÍA (C2L)                               |
++-----------------------------------------------------------------------------------------+
+|  [8] ENTRADAS COBRANZA  ➔ [10] POSICIÓN DE LIQUIDEZ ➔ [9] SALIDAS PAGOS / [14] NÓMINA   |
+|   - Depósitos clientes       - Saldo real en cuentas    - Proveedores y servicios       |
+|   - Arqueos de caja          - Conciliación bancaria    - Dispersión bancaria autorizada|
++-----------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La pantalla principal de Tesorería (/app/tesoreria) organiza la gestión de liquidez y control financiero en cinco bloques operativos integrados:</p>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.1 Cabecera Operativa y Accesos Rápidos</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Acciones directas:</strong> botones [+ Nueva Cuenta Bancaria], [⇄ Traspaso entre Cuentas] y [+ Movimiento Bancario].</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Navegación intermodular:</strong> accesos rápidos a [8] CxC, [9] CxP, [12] Contabilidad, [27] Administración (con segregación estricta de funciones: Administración origina obligaciones en CxP [9] pero únicamente Tesorería [10] ejecuta pagos bancarios) y Monitor Financiero.</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.2 Filtro por Rango de Fechas y Tablero de KPIs en Vivo</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Barra 📅 Rango de Fechas (KPIs):</strong> atajos rápidos (Todo, Hoy, 7 días, 30 días, Mes Actual, Mes Anterior, Año Actual), selectores de calendario Desde / Hasta, botón ✕ Limpiar y exportación directa 📥 CSV.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Indicadores sincronizados:</strong> recalcula en tiempo real Saldo Total en Bancos (al corte de la fecha Hasta), Ingresos Registrados, Egresos / Pagos y Flujo Neto del Período en sincronía exacta con el Libro Mayor de Bancos.</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.3 Portafolio de Cuentas Bancarias (Corriente, Ahorros, Plazo Fijo y Caja)</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Filtros por categoría:</strong> pestañas interactivas (Todas, Corriente, Ahorros, Plazo Fijo y Caja) con conteo y subtotales en vivo.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Tarjetas bancarias inteligentes:</strong> muestran código de banco, enlace visible a su subcuenta contable (📖 1101-xx-xx), condiciones de tasa/plazo/vencimiento cuando aplica, botón rápido [📈 Intereses] en Ahorros y Plazo Fijo, botón [⇄ Traspasar] y [Conciliar ➔].</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.4 Modal Nuevo Movimiento en Tesorería (Terceros y Contrapartida Contable)</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Vinculación de Proveedores y Clientes:</strong> cada Egreso puede amarrarse a un Proveedor (subcuenta auxiliar 2101-01-xx y facturas pendientes CxP [9]) y cada Ingreso a un Cliente (subcuenta auxiliar 1105-01-xx y facturas pendientes CxC [8]), actualizando automáticamente su saldo en Business Partners [6].</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Buscador en vivo de Contrapartida Contable [12]:</strong> casilla (🔍 Filtrar por código o nombre) que filtra el catálogo de cuentas letra por letra o por código numérico conforme se escribe, con previsualización cuadrada de la póliza antes de guardar.</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.5 Libro Mayor de Bancos y Trazabilidad Contable</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Auditoría por fila:</strong> despliega cada movimiento del rango seleccionado con los badges de tercero (🤝), factura amortizada (📄) y Póliza Contable vinculada (📖 POL-2026-XXXX).</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.6 Pestaña [📈 Flujo de Efectivo Proyectado (CFO)] — Proyección Multi-Año y Simulador CAPEX</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;">Consolida en vivo el Saldo Inicial Real en Bancos + Cajas, cobranza CxC [8], costos directos (COGS), nómina [14], presupuestos por departamento [27], pasivos CxP [9], impuestos, deuda, financiamiento e inversiones CAPEX en horizontes de 1 a 5 años (12 a 60 meses).</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;">Incorpora el Simulador Instantáneo de Inversiones (evaluación en vivo de $X en Mes Y / Año Z), Dictamen automático de liquidez (✅ Óptimo / ⚠️ Bajo Colchón / 🔴 Déficit con financiamiento sugerido), gráfica mensual de evolución bancaria, matriz anual/multi-año, control de escenarios ● ON / ○ OFF y exportación a Excel (CSV).</li>
+  </ul>
+  <table>
+    <thead><tr><th>KPI de Tesorería</th><th>Fórmula / Indicador</th><th>Objetivo de Negocio</th></tr></thead>
+    <tbody><tr><td>Posición Neta de Liquidez</td><td>Σ Bancos + Σ Cajas - Pasivos Vencidos</td><td>Monitoreo diario de la solvencia inmediata de la empresa</td></tr><tr><td>Efectividad de Conciliación</td><td>(Partidas Conciliadas / Total Partidas) * 100</td><td>Meta > 98% de transacciones bancarias conciliadas al día</td></tr><tr><td>Diferencia en Arqueos de Caja</td><td>Σ (Efectivo Físico Contado - Saldo en Sistema)</td><td>Control estricto de sobrantes o faltantes en cajas físicas ($0.00)</td></tr><tr><td>Días de Cobertura de Efectivo</td><td>Liquidez Disponible / Egreso Operativo Diario</td><td>Mantener mínimo 30 días de reserva operativa de liquidez</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Alta de Cuentas Bancarias Integradas (Corriente, Ahorros, Plazo Fijo y Caja)</h2>
+            <div class="callout callout-info">
+              <strong>INTEGRACIÓN AUTOMÁTICA CON EL CATÁLOGO CONTABLE [12]</strong><br/>
+              Toda cuenta bancaria creada desde Tesorería genera automáticamente su subcuenta auxiliar en Contabilidad [12] (Corriente: 1101-01-xx, Ahorros: 1101-03-xx, Plazo Fijo: 1101-04-xx, Caja: 1101-05-xx). Si incluye saldo inicial > $0, se contabiliza automáticamente su póliza de apertura cuadrada.
+            </div>
+            <p>Permite incorporar nuevas cuentas bancarias o instrumentos de inversión al portafolio de tesorería, manteniendo alineación 1-a-1 con el Catálogo Maestro de Cuentas de Contabilidad [12]:<br/>• Alta bidireccional inteligente: tanto desde [+ Nueva Cuenta Bancaria] en Tesorería como desde [+ Nueva Cuenta Auxiliar] en Contabilidad [12] (donde al elegir la cuenta padre 1101-01, 1101-03, 1101-04 o 1101-05 se autocompleta automáticamente el siguiente código 1101-xx-xx y se abre el recuadro azul 'Integración Automática con Tesorería [10]').<br/>• Cuenta Corriente (1101-01-xx): Operaciones diarias, cobranza, pagos a proveedores y nómina.<br/>• Cuenta de Ahorros (1101-03-xx): Reserva líquida remunerada con tasa de interés anual y botón rápido [📈 Intereses].<br/>• Depósito a Plazo Fijo (1101-04-xx): Inversiones a término con tasa anual (%), plazo en días (30/60/90/180/360) y fecha de vencimiento.<br/>• Caja / Efectivo (1101-05-xx): Fondos de caja general y cajas chicas operativas.</p><ol class='step-list'><li>En la cabecera de /app/tesoreria, hacer clic en el botón verde [+ Nueva Cuenta Bancaria].</li><li>Seleccionar el Tipo de Cuenta Bancaria: Cuenta Corriente, Cuenta de Ahorros, Depósito a Plazo Fijo o Caja / Efectivo.</li><li>Ingresar el Nombre del Banco / Cuenta (ej. 'Banorte - Cuenta Ahorros Reserva') y, opcionalmente, el Número de Cuenta y la Moneda (USD, MXN, EUR).</li><li>Para Ahorros o Plazo Fijo, capturar la Tasa de Interés Anual (%); en Plazo Fijo definir además el Plazo en Días y la Fecha de Vencimiento (calculada automáticamente si se omite).</li><li>Si la cuenta inicia con fondos, capturar el Saldo Inicial ($). Opcionalmente indicar un Código Contable específico o dejarlo vacío para asignación automática bajo 1101-xx-xx.</li><li>Presionar [Crear Cuenta e Integrar Contabilidad]. La tarjeta aparece de inmediato con su enlace 📖 1101-xx-xx y su subcuenta activa en el Módulo [12] Contabilidad.</li><li>En cuentas de Ahorros y Plazo Fijo, utilizar el botón rápido [📈 Intereses] de la tarjeta para acreditar rendimientos generando automáticamente el ingreso bancario y su póliza contable.</li></ol><h2>5. Procedimiento Operativo N° 2: Traspasos Atómicos entre Cuentas (Corriente, Ahorros, Plazo Fijo y Caja)</h2>
+            <div class="callout callout-info">
+              <strong>RECLASIFICACIÓN CONTABLE SIN ALTERAR INGRESOS NI GASTOS</strong><br/>
+              Un traspaso entre cuentas propias valida saldo disponible, actualiza ambas cuentas en una sola operación atómica, registra 'Traspaso Salida' y 'Traspaso Entrada' en el Libro Mayor de Bancos y genera una Póliza de Diario cuadrada (Debe: cuenta destino / Haber: cuenta origen) con impacto $0.00 en resultados (P&L).
+            </div>
+            <p>Permite mover liquidez entre cualquier combinación de cuentas institucionales (Corriente ➔ Ahorros, Corriente ➔ Plazo Fijo, Ahorros ➔ Corriente, Plazo Fijo ➔ Corriente, Banco ⇄ Caja) sin registros manuales duplicados:</p><ol class='step-list'><li>Iniciar el traspaso mediante cualquiera de los 3 accesos: botón superior [⇄ Traspaso entre Cuentas], opción [⇄ Traspaso] dentro del modal '+ Movimiento Bancario', o el botón [⇄ Traspasar] en la tarjeta de la cuenta origen.</li><li>Seleccionar la Cuenta Origen (el sistema muestra su código contable y saldo disponible real) y la Cuenta Destino (debe ser distinta a la origen).</li><li>Ingresar el Monto ($ USD), el Concepto del Traspaso y la Referencia Bancaria opcional.</li><li>Verificar la Previsualización de Póliza Automática (Partida Doble): DEBE subcuenta destino (1101-xx-xx) = HABER subcuenta origen (1101-xx-xx).</li><li>Presionar [Ejecutar Traspaso y Contabilizar]. El sistema descuenta la cuenta origen, acredita la cuenta destino, registra ambos movimientos vinculados ('Traspaso Salida' y 'Traspaso Entrada') con su badge de póliza 📖 POL-2026-XXXX y actualiza la Balanza de Contabilidad [12].</li></ol><h2>6. Procedimiento Operativo N° 3: Definición, Alta y Modificación de Fondos Autorizados (Cajas Chicas y Caja General)</h2>
+            <div class="callout callout-info">
+              <strong>CONTROL TOTAL DE FONDOS AUTORIZADOS CON INTEGRACIÓN CONTABLE 1101-05-xx</strong><br/>
+              Desde la pestaña [💵 Cajas & Fondos Fijos] el usuario puede crear nuevos Fondos Autorizados (+ Nuevo Fondo Autorizado), modificar el monto autorizado o responsable (✏️ Editar Fondo) con póliza automática de ampliación/reducción, y elegir la cuenta bancaria dispersora al Reponer Fondo.
+            </div>
+            <p>Permite definir y administrar tantos Fondos Autorizados (Cajas Chicas o Cajas Generales) como requiera la empresa (administración, planta, sucursales, logística), cada uno vinculado automáticamente a su propia subcuenta contable 1101-05-xx:</p><ol class='step-list'><li>Ingresar a /app/tesoreria → pestaña [💵 Cajas & Fondos Fijos] y presionar el botón verde [➕ Nuevo Fondo Autorizado].</li><li>Elegir el tipo (Caja Chica / Fondo Fijo o Caja General), capturar Nombre, Responsable Custodio, Moneda, Monto del Fondo Autorizado ($) y Cuenta Bancaria de Fondeo.</li><li>Al guardar, el sistema crea automáticamente su subcuenta auxiliar 1101-05-xx en el Catálogo Contable [12], descuenta el monto del banco elegido y genera la Póliza de Diario de constitución cuadrada.</li><li>En cada tarjeta de caja se visualiza el enlace directo [📖 1101-05-xx] hacia Contabilidad [12] (y en la pestaña de Bancos la cuenta de efectivo BCO-CAJA-03 se clasifica correctamente dentro de la categoría Caja).</li><li>Para modificar el Fondo Autorizado, responsable, nombre o banco de fondeo, presionar [✏️ Editar Fondo] en la tarjeta de la caja: si el fondo se amplía o se reduce, el sistema ajusta automáticamente efectivo y banco, genera la Póliza de Diario de ampliación/reintegro y deja registro en la bitácora de auditoría.</li><li>Al presionar [Reponer Fondo] en cualquier Caja Chica, se abre un modal con el cálculo exacto del monto a reponer (Fondo Autorizado - Saldo Actual) y un selector de cuenta bancaria para elegir desde qué banco se dispersa la reposición.</li></ol><h2>7. Procedimiento Operativo N° 4: Arqueo y Cierre Físico de Caja General</h2>
+            <div class="callout callout-info">
+              <strong>PROTOCOLO DE ARQUEO CIEGO</strong><br/>
+              El cajero cuenta el dinero físico sin ver el saldo teórico del sistema. El software compara y alerta inmediatamente si hay faltante o sobrante.
+            </div>
+            <p>Se audita físicamente el dinero recibido en ventanilla al finalizar el turno operativo.</p><ol class='step-list'><li>Acceder a la pestaña [Arqueo de Cajas] y seleccionar la caja a cerrar.</li><li>Desglosar las denominaciones de billetes y monedas físicas en la calculadora de conteo.</li><li>Ingresar los vouchers de tarjetas de crédito y cheques recibidos durante el turno.</li><li>Presionar [Comparar con Saldo Teórico].</li><li>Si la diferencia es $0.00, se pulsa [Aprobar y Cerrar Caja]. Si hay discrepancia, se debe capturar la justificación.</li><li>Se imprime el acta oficial de cierre firmada por cajero y supervisor.</li></ol><h2>8. Procedimiento Operativo N° 5: Conciliación Bancaria Automática y Sello de Cierre</h2><p>Cotejo de los registros internos del ERP contra los extractos oficiales del banco:<br/>• Carga del archivo de estado de cuenta bancario.<br/>• El algoritmo empareja movimientos por monto, fecha y número de referencia.<br/>• Se marcan las partidas conciliadas y se emite el sello criptográfico del cierre mensual.</p><ol class='step-list'><li>Ir a la pestaña [Conciliación Bancaria] y seleccionar la cuenta y mes a conciliar.</li><li>Hacer clic en [Subir Extracto Bancario] y seleccionar el archivo bancario.</li><li>El motor de inteligencia financiera empareja los depósitos y retiros automáticamente.</li><li>Revisar las partidas no conciliadas (comisiones bancarias no registradas o cheques no cobrados).</li><li>Generar las pólizas de ajuste para comisiones o intereses devengados.</li><li>Hacer clic en [🔒 APLICAR SELLO DE CONCILIACIÓN]. El mes bancario queda cerrado e inmutable.</li></ol><h2>9. Procedimiento Operativo N° 6: Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año) & Simulador de Inversiones CAPEX</h2>
+            <div class="callout callout-info">
+              <strong>PRUEBA DE ESTRÉS DE CAJA ANTES DE INVERTIR (ESTÁNDAR CFO / NIC 7)</strong><br/>
+              Permite validar en segundos si el efectivo proyectado en bancos alcanzará al incorporar una inversión de $X en un mes y año específicos, considerando simultáneamente todos los costos, nómina [14], presupuestos por departamento [27], CxP [9], impuestos y cuotas de deuda.
+            </div>
+            <p>Accesible desde la 5.ª pestaña [📈 Flujo de Efectivo Proyectado (CFO)] en /app/tesoreria (o mediante el botón directo [📈 Flujo Corporativo & Bancos [10] ➔] en Administración [27]):<br/>• Cascada corporativa completa mes a mes (1 a 5 años / hasta 60 meses): Saldo Inicial Real en Bancos + Cajas ➔ (+) Entradas (CxC [8], Ventas Proyectadas, Financiamiento) ➔ (-) Costos Directos ➔ (-) Gastos Operativos, Nómina [14] y Presupuestos Deptos. [27] ➔ (-) Pasivos, CxP [9], Impuestos y Deuda ➔ (=) Flujo Operativo Neto ➔ (-) Inversiones CAPEX ➔ (=) Saldo Final en Bancos.<br/>• Dictamen automático de viabilidad: evalúa cada mes frente al Colchón Mínimo configurable en bancos, marcando en verde (✅ Óptimo), ámbar (⚠️ Bajo Colchón) o rojo (🔴 DÉFICIT) e indicando el mes crítico exacto y el monto mínimo de financiamiento requerido.</p><ol class='step-list'><li>Ingresar a /app/tesoreria y abrir la pestaña [📈 Flujo de Efectivo Proyectado (CFO)].</li><li>Definir Año Inicial, Horizonte de Proyección (1 a 5 años), Colchón Mínimo en Bancos ($ USD) y activar/desactivar las fuentes ERP en vivo (CxC [8]/CxP [9], Nómina [14], Presupuestos Deptos. [27]).</li><li>Para probar una inversión sin alterar todavía los registros oficiales, usar el panel [🧪 Simulador Instantáneo de Inversión]: escribir el concepto, digitar el Monto ($ USD) y elegir Mes y Año en el calendario; verificar al instante el Saldo Antes, Saldo Después, Saldo Mínimo Posterior y el dictamen (✅ SÍ ALCANZA / ⚠️ BAJO COLCHÓN / 🔴 NO ALCANZA).</li><li>Si se aprueba el proyecto, pulsar [💾 Guardar en Flujo Oficial] o crear nuevas partidas con [💎 + Programar Inversión (CAPEX)] o [+ Nueva Partida (Ingreso / Costo / Gasto / Pasivo / Financiamiento)] indicando frecuencia y % de crecimiento anual.</li><li>Consultar la gráfica mensual de evolución bancaria, alternar entre cada año y [📊 Resumen Multi-Año], encender/apagar partidas con [● ON / ○ OFF] para comparar escenarios y pulsar [📥 Exportar Excel (CSV)] para juntas directivas.</li></ol>
+
+  <h1>10. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [10] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>[10] Tesorería</td><td>Alta de Cuenta Bancaria (Corriente/Ahorros/Plazo Fijo/Caja)</td><td>[12] Contabilidad</td><td>Crea subcuenta auxiliar 1101-01/03/04/05-xx en Catálogo y póliza de apertura si lleva saldo inicial.</td></tr><tr><td>[10] Tesorería</td><td>⇄ Traspaso entre Cuentas</td><td>[12] Contabilidad</td><td>Póliza de Diario cuadrada: Debe cuenta contable destino / Haber cuenta contable origen (sin alterar P&L).</td></tr><tr><td>[10] Tesorería</td><td>📈 Acreditación de Intereses (Ahorros / Plazo Fijo)</td><td>[12] Contabilidad</td><td>Póliza de Ingreso: Debe 1101-03/04-xx (Banco), Haber 4102-01 Otros Ingresos Financieros.</td></tr><tr><td>[12] Contabilidad</td><td>Alta de Cuenta Auxiliar 1101-* o Póliza Manual Bancaria</td><td>[10] Tesorería</td><td>Sincronización inversa automática: crea la cuenta bancaria y refleja saldo y movimiento en Tesorería.</td></tr><tr><td>[8] CxC / [9] CxP</td><td>Cobro Cliente / Pago Proveedor</td><td>[10] Tesorería</td><td>Actualiza el saldo bancario y genera póliza vinculada a la subcuenta real del banco.</td></tr><tr><td>[14] Nómina</td><td>Dispersión de Sueldos / Planilla Activa</td><td>[10] Tesorería</td><td>Debita nómina real y alimenta automáticamente el gasto mensual de planilla + cargas patronales en el Flujo de Efectivo Proyectado (CFO).</td></tr><tr><td>[27] Administración</td><td>Presupuestos por Departamento (Mensual/Multi-Año)</td><td>[10] Tesorería</td><td>Inyecta automáticamente las partidas presupuestarias por departamento en el Flujo de Efectivo Corporativo Multi-Año.</td></tr></tbody>
+  </table>
+
+  <h1>11. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>Gobernanza financiera estricta: Separación total entre quienes operan las cajas y quienes autorizan las transferencias. Toda transferencia superior a $5,000 requiere autorización mancomunada (dos firmas autorizadas en el sistema).</p>
+  <table>
+    <thead><tr><th>Rol en Tesorería</th><th>Permisos Operativos</th><th>Restricciones de Gobernanza</th></tr></thead>
+    <tbody><tr><td>Cajero de Sucursal</td><td>Cobrar en Ventanilla, Declarar Arqueo Ciego</td><td>Sin acceso a cuentas bancarias ni transferencias electrónicas.</td></tr><tr><td>Analista de Tesorería</td><td>Registrar Traspasos, Conciliar Bancos</td><td>Prepara dispersiones pero no puede liberarlas solo.</td></tr><tr><td>Tesorero General</td><td>Autorizar Dispersiones de Pago y Cheques</td><td>Firma mancomunada para egresos de cuentas corporativas.</td></tr><tr><td>Auditor Financiero</td><td>Auditar Conciliaciones y Arqueos Sorpresivos</td><td>Inspecciona el cumplimiento de políticas de custodia de fondos.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Arqueo diario obligatorio: Toda caja física debe cerrarse y depositarse en banco en menos de 24 horas.<br/>2. Cero retiros sin comprobante: Prohibido retirar dinero de caja chica sin factura fiscal legalmente autorizada.<br/>3. Doble firma en transferencias: Todo movimiento de salida bancaria mayor al umbral base exige doble factor de autenticación.
+  </div>
+
+</body>
+</html>

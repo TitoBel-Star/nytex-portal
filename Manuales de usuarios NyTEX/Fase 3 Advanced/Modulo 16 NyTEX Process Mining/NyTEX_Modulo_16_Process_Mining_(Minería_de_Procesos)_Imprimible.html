@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [16] Process Mining (Minería de Procesos)</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 3: Advanced (Gobernanza y Procesos) • Área 7: Gobernanza y TI</div>
+    <div class="cover-title">Módulo [16] — NyTEX Process Mining (Minería de Procesos)</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Radiografía en Tiempo Real de Procesos: Ingestión de Event Logs del ERP, Reconstrucción Visual de Flujos Reales vs Diseñados, Detección de Cuellos de Botella y Retrabajos
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 3: Advanced (Gobernanza y Procesos)<br/>
+      • <strong>Circuito Operativo:</strong> Process Analytics & Conformance<br/>
+      • <strong>Entidades Principales:</strong> Event Logs (Case ID, Activity, Timestamp), Grafos de Proceso, Caminos Críticos, Chequeo de Conformidad y Costos de Retrabajo<br/>
+      • <strong>Rutas de Acceso:</strong> /app/process-mining, /app/circuito-fase3<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [15] Process Suite: Comparación entre el proceso ideal modelado y la ejecución real observada en el ERP.<br/>• [1] Ventas / [4] Compras: Análisis del Lead Time real de pedidos y órdenes de compra de punta a punta.<br/>• [19] Dashboards: Proyección de métricas de fricción operativa, cuellos de botella y costos por ineficiencia.<br/>• [26] Seguridad: Detección de desviaciones de seguridad, saltos de pasos y operaciones irregulares.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [16] Process Mining</li><li>2. Diferencia Clave: Process Suite (El Deber Ser) vs Process Mining (La Realidad en Vivo)</li><li>3. La Trinidad de los Event Logs: Case ID, Nombre de Actividad y Marca Temporal Criptográfica</li><li>4. Procedimiento Operativo N° 1: Ingestión y Filtrado de Logs Transaccionales en Tiempo Real</li><li>5. Procedimiento Operativo N° 2: Descubrimiento Automático del Grafo Real de Procesos</li><li>6. Procedimiento Operativo N° 3: Identificación de Cuellos de Botella y Tiempos de Espera Ocultos</li><li>7. Procedimiento Operativo N° 4: Análisis de Conformidad (Conformance Checking) y Caminos Irregulares</li><li>8. Procedimiento Operativo N° 5: Cálculo del Costo Financiero de Retrabajos y Pasos Duplicados</li><li>9. Matriz de Integración con [15] Process Suite, [1] Ventas y [4] Compras</li><li>10. Auditoría de Eficiencia Operativa, Rediseño de Procesos y Mejora Continua</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [16]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX PROCESS MINING (MINERÍA DE PROCESOS)</strong><br/>
+    El Módulo [16] NyTEX Process Mining (Minería de Procesos) actúa como una resonancia magnética para la operación empresarial. Mientras que Process Suite [15] diseña el proceso ideal en el papel, Process Mining lee segundo a segundo cada clic y transacción registrada en el ERP para reconstruir visualmente cómo se ejecutan REALMENTE los procesos en la práctica.<br/><br/>Descubre de forma automatizada dónde se retrasan las órdenes, qué usuarios ejecutan pasos duplicados o se saltan controles, y cuánto dinero le cuesta a la empresa la fricción e ineficiencia operativa.
+  </div>
+  <p>Los directivos suelen preguntarse: '¿Por qué el proceso de compras tarda 18 días si en el manual dice que debe tardar 3?'. Las auditorías tradicionales tardan meses en responder entrevistando personas. Process Mining lo responde en segundos analizando los millones de Event Logs generados por el ERP.<br/><br/>Muestra con líneas rojas de calor las estaciones donde las solicitudes duermen la mayor parte del tiempo, permitiendo eliminar cuellos de botella con evidencia matemática irrefutable.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [16]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    Prescindir de Process Mining provoca:<br/>1. Ceguera ante la ineficiencia: La dirección asume que los manuales se cumplen cuando en realidad se desvían a diario.<br/>2. Cuellos de botella invisibles que retrasan entregas y pagos sin saber quién o qué departamento los genera.<br/>3. Pérdida millonaria en retrabajos y órdenes canceladas por fricciones internas no diagnosticadas.<br/>4. Auditorías operativas costosas y lentas basadas en muestras subjetivas en lugar de la totalidad de los datos.
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>En la Gobernanza Avanzada, Process Mining es el sensor de control de calidad de la ejecución del negocio. Supervisa todo el ERP garantizando que la empresa opere con la máxima velocidad y el menor costo transaccional.</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------+
+|                     CIRCUITO ANALÍTICO DE PROCESS MINING                                |
++-----------------------------------------------------------------------------------------+
+|  ERP EVENT LOGS ➔ [16] MOTOR DE MINERÍA ➔ [16] GRAFO VISUAL ➔ [16] CONFORMANCE CHECK   |
+|   - Clics y transacciones   - Algoritmo Alpha/Heuristic - Mapa de flujo real   - Desviaciones   |
+|   - Timestamps exactos      - Detección de esperas      - Rutas de calor rojas - Costo retrabajo|
++-----------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La consola de Process Mining (/app/process-mining) despliega el [Explorador de Flujos en Vivo]: un grafo interactivo con nodos que representan actividades y arcos con el volumen de casos y tiempo de transición. Incorpora selector de los 7 Ciclos de Negocio del ERP (End-to-End, Order-to-Cash O2C, Procure-to-Pay P2P, Plan-to-Produce, Record-to-Report R2R, Hire-to-Retire H2R y Cash Management & Liquidity CML), filtros encadenados dinámicos por Sede / Rol / Empleado, exportación CSV consistente por ciclo y panel de KPIs: Tiempo de Ciclo Promedio, Índice de Conformidad (%), Casos con Retrabajo y Costo de Desviaciones ($).</p>
+  <table>
+    <thead><tr><th>KPI de Minería de Procesos</th><th>Fórmula / Indicador</th><th>Objetivo Estratégico</th></tr></thead>
+    <tbody><tr><td>Índice de Conformidad (Fitness)</td><td>(Casos que Siguen la Ruta Oficial / Total Casos) * 100</td><td>Meta directiva: superar el 92% de apego al estándar oficial</td></tr><tr><td>Tiempo de Espera en Cuello de Botella</td><td>Horas promedio que un caso permanece en cola en un nodo</td><td>Identificación y disolución de los puntos de fricción del flujo</td></tr><tr><td>Tasa de Retrabajo (Rework Rate)</td><td>(Casos con Actividades Repetidas / Total Casos) * 100</td><td>Reducir reprocesos para ahorrar costos de horas-hombre</td></tr><tr><td>Costo de Ineficiencia Operativa</td><td>Σ (Horas de Demora Injustificada * Costo Hora)</td><td>Monitoreo financiero del impacto del desperdicio de tiempo</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Descubrimiento y Exploración del Grafo Real de Procesos</h2>
+            <div class="callout callout-info">
+              <strong>HUELLAS DIGITALES INMUTABLES</strong><br/>
+              Cada registro analizado proviene de la base de datos transaccional con firma de tiempo milimétrica, impidiendo manipulación de resultados.
+            </div>
+            <p>El analista de procesos genera la radiografía de un circuito específico (ej: Compras o Facturación).</p><ol class='step-list'><li>Seleccionar uno de los 7 Ciclos de Negocio en el selector superior (End-to-End, Order-to-Cash O2C, Procure-to-Pay P2P, Plan-to-Produce, Record-to-Report R2R, Hire-to-Retire H2R o Cash Management & Liquidity CML).</li><li>Aplicar los filtros encadenados de Sede ➔ Rol ➔ Empleado (al elegir una Sede o Rol se filtran automáticamente los roles y colaboradores válidos) y el Rango de Fechas.</li><li>Hacer clic en [🔍 EJECUTAR MINERÍA DE PROCESOS] para renderizar el mapa de flujo interactivo y sus métricas de cuello de botella.</li><li>Ajustar el control deslizante de 'Variantes': desde la ruta principal feliz (Happy Path) hasta las rutas marginales complejas.</li><li>Hacer zoom en los arcos rojos para identificar la transición más lenta del proceso y exportar la bitácora del ciclo seleccionado en CSV.</li></ol><h2>5. Procedimiento Operativo N° 2: Auditoría de Conformidad y Detección de Desviaciones</h2><p>Comparación matemática entre el modelo BPMN oficial de [15] y la realidad:<br/>• El sistema resalta en color naranja los casos que saltaron pasos de autorización.<br/>• Lista los usuarios y folios que violaron las reglas de segregación de funciones.<br/>• Emite el reporte de hallazgos para la Dirección General y Auditoría Interna.</p><ol class='step-list'><li>Hacer clic en la pestaña [Chequeo de Conformidad].</li><li>Seleccionar el modelo de referencia publicado en [15] Process Suite.</li><li>Presionar [Comparar Realidad vs Modelo].</li><li>El sistema identifica las desviaciones: Actividades omitidas, pasos invertidos o aprobaciones puenteadas.</li><li>Descargar la lista de folios con inconformidad para auditoría forense preventiva.</li></ol>
+
+  <h1>6. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [16] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>Todos los Módulos</td><td>Transacción Ejecutada</td><td>[16] Process Mining</td><td>Ingesta Event Log con Case ID, Actividad y Timestamp.</td></tr><tr><td>[15] Process Suite</td><td>Modelo Publicado</td><td>[16] Process Mining</td><td>Sirve como estándar de referencia para chequeo de conformidad.</td></tr><tr><td>[16] Process Mining</td><td>Detección de Cuello Botella</td><td>[19] Dashboards</td><td>Alimenta indicador de alerta temprana a Dirección General.</td></tr></tbody>
+  </table>
+
+  <h1>7. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>Transparencia total de la operación: Los informes de Process Mining son herramientas objetivas de mejora continua, no de persecución de personal. La Dirección utiliza estos diagnósticos para rediseñar procesos ineficientes y capacitar a los equipos.</p>
+  <table>
+    <thead><tr><th>Rol en Minería</th><th>Permisos Operativos</th><th>Restricciones de Gobernanza</th></tr></thead>
+    <tbody><tr><td>Analista de Procesos</td><td>Ejecutar Descubrimiento, Filtrar Variantes</td><td>Acceso a métricas de flujo sin ver datos confidenciales de nómina.</td></tr><tr><td>Gerente de Operaciones</td><td>Revisar Cuellos de Botella, Ajustar Asignaciones</td><td>Lidera los planes de optimización de capacidad en piso.</td></tr><tr><td>Director General / Auditor</td><td>Auditoría de Conformidad y Costos de Retrabajo</td><td>Supervisión estratégica del rendimiento institucional.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Decisiones basadas en datos: Prohibido modificar procesos por intuición sin previo diagnóstico en Process Mining.<br/>2. Monitoreo mensual de cuellos de botella: Toda reunión mensual de operaciones debe revisar el mapa de calor del mes.<br/>3. Tolerancia cero a saltos de control: Cualquier transacción que eluda una compuerta de aprobación debe investigarse de inmediato.
+  </div>
+
+</body>
+</html>

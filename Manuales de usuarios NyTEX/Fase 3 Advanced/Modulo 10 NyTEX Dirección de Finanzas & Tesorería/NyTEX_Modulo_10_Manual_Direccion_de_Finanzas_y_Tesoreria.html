@@ -330,7 +330,7 @@
         <div class="tech-sheet-item"><strong>Fase Implementación:</strong> Fase 3: Advanced</div>
         <div class="tech-sheet-item"><strong>Circuito Operativo:</strong> Cash Management & Liquidity (CML)</div>
         <div class="tech-sheet-item"><strong>Moneda de Registro:</strong> Dólares de los Estados Unidos (USD)</div>
-        <div class="tech-sheet-item"><strong>Interconexión:</strong> CxC [8], CxP [9], Contabilidad [12], Nómina [14]</div>
+        <div class="tech-sheet-item"><strong>Interconexión:</strong> CxC [8], CxP [9], Contabilidad [12], Nómina [14], Admin. [27]</div>
         <div class="tech-sheet-item"><strong>Seguridad:</strong> Criptografía SHA-256 & Bitácora Inmutable</div>
       </div>
     </div>
@@ -435,47 +435,57 @@
   <!-- SECCIÓN 3: ESTRUCTURA Y NAVEGACIÓN -->
   <h1>3. Estructura, Indicadores en Vivo (KPIs) y Navegación</h1>
 
-  <p><strong>Ruta de acceso directo:</strong> <span class="font-mono">http://localhost:5173/app/tesoreria</span> (o desde el Portal en la tarjeta del <em>Módulo [10]</em>).</p>
+  <p><strong>Ruta de acceso directo:</strong> <span class="font-mono">/app/tesoreria</span> (en producción: <span class="font-mono">https://nytex-erp-portal.onrender.com</span>, o desde el Portal en la tarjeta del <em>Módulo [10]</em>).</p>
 
-  <h2>Indicadores Clave en la Cabecera Superior (KPIs en Vivo):</h2>
+  <h2>Indicadores Clave en la Cabecera Superior (KPIs en Vivo por Rango de Fechas):</h2>
+  <p>Encima de los 4 indicadores se incluye la barra <strong>📅 Rango de Fechas (KPIs)</strong> con atajos rápidos (<em>Todo, Hoy, 7 días, 30 días, Mes Actual, Mes Anterior, Año Actual</em>), selectores de calendario <strong>Desde / Hasta</strong>, botón <strong>✕ Limpiar</strong> y botón <strong>📥 CSV</strong> para exportar los movimientos filtrados. Al elegir cualquier rango, los 4 KPIs y la tabla del Libro Mayor de Bancos se recalculan en sincronía:</p>
   <ul>
-    <li><strong>Saldo Consolidado Total en Bancos:</strong> Disponibilidad líquida inmediata total resultante de todas las cuentas bancarias institucionales activas de la empresa.</li>
-    <li><strong>Total Ingresos Registrados:</strong> Entradas acumuladas del período (cobros comerciales CxC, aportes de capital, transferencias recibidas y rendimientos financieros).</li>
-    <li><strong>Total Egresos / Pagos Registrados:</strong> Salidas acumuladas (dispersión de pagos a proveedores CxP, nóminas del personal y liquidación de servicios).</li>
-    <li><strong>Flujo Neto de Efectivo (Net Cash Flow):</strong> Diferencia matemática directa (&plusmn; Net Cash Flow), reflejando la salud de la tesorería en tiempo real.</li>
+    <li><strong>Saldo Total en Bancos (con Saldo al Corte):</strong> Disponibilidad líquida inmediata consolidada; cuando se define una fecha <em>Hasta</em>, calcula el saldo al corte de dicha fecha y muestra debajo el saldo actual de hoy como referencia.</li>
+    <li><strong>Ingresos Registrados:</strong> Entradas acumuladas y conteo de movimientos (cobros CxC, aportes y rendimientos) dentro del rango de fechas seleccionado.</li>
+    <li><strong>Egresos / Pagos:</strong> Salidas acumuladas y conteo de movimientos (pagos a proveedores CxP, nóminas y servicios) dentro del rango de fechas seleccionado.</li>
+    <li><strong>Flujo Neto del Período (Net Cash Flow):</strong> Diferencia matemática directa (Ingresos &minus; Egresos) del período analizado, indicando también el conteo de traspasos internos ejecutados en el rango.</li>
   </ul>
 
   <div class="callout callout-info">
-    <div class="callout-title">Las 4 Pestañas de Control Interno del Módulo [10]</div>
-    1. <strong>[bancos] Cuentas Bancarias & Libro Mayor:</strong> Saldos por institución, tarjetas de cuentas y registro de movimientos.<br>
-    2. <strong>[cajas] Cajas & Fondos Fijos:</strong> Supervisión de caja general, fondos rotativos y arqueos físicos con cálculo de sobrante/faltante.<br>
+    <div class="callout-title">Las 5 Pestañas de Control Interno y Planeación Financiera del Módulo [10]</div>
+    1. <strong>[bancos] Cuentas Bancarias &amp; Libro Mayor:</strong> Saldos por institución, tarjetas de cuentas y registro de movimientos.<br>
+    2. <strong>[cajas] Cajas &amp; Fondos Fijos:</strong> Supervisión de caja general, fondos rotativos y arqueos físicos con cálculo de sobrante/faltante.<br>
     3. <strong>[conciliacion] Conciliación Bancaria Mensual:</strong> Cotejo interactivo de extracto oficial vs libros contables y sellado criptográfico.<br>
-    4. <strong>[cierres] Cierres Diarios & Controles Internos:</strong> Cortes diarios de cobros/pagos, Three-Way Match y segregación de funciones.
+    4. <strong>[cierres] Cierres Diarios &amp; Controles Internos:</strong> Cortes diarios de cobros/pagos, Three-Way Match y segregación de funciones.<br>
+    5. <strong>[flujo] Flujo de Efectivo Proyectado (CFO):</strong> Cascada multi-año (1 a 5 años) integrada con Bancos, CxC [8], Costos, Nómina [14], Presupuestos Deptos. [27], CxP [9], Pasivos y Simulador Instantáneo de Inversiones CAPEX.
   </div>
 
   <!-- SECCIÓN 4: PROCEDIMIENTO 1 -->
   <h1>4. Procedimiento Operativo Detallado N° 1</h1>
-  <h2>Registro de Movimientos Bancarios y Transferencias entre Cuentas Propias</h2>
+  <h2>Integración Real Contabilidad [12] ↔ Tesorería [10]: Cuentas Corriente, Ahorros, Plazo Fijo, Caja y Traspasos</h2>
 
   <div class="callout callout-success">
-    <div class="callout-title">Objetivo del Procedimiento</div>
-    Registrar en tiempo real todo ingreso o egreso que afecte las cuentas bancarias de la empresa, actualizando la disponibilidad líquida y generando automáticamente la póliza de partida doble cuadrada en el Módulo [12] Contabilidad Central.
+    <div class="callout-title">Integración Bidireccional en Tiempo Real</div>
+    Toda cuenta bancaria de Tesorería (<strong>Corriente</strong> <span class="font-mono">1101-01-xx</span>, <strong>Ahorros</strong> <span class="font-mono">1101-03-xx</span>, <strong>Plazo Fijo</strong> <span class="font-mono">1101-04-xx</span> y <strong>Caja</strong> <span class="font-mono">1101-05-xx</span>) opera sincronizada 1-a-1 con el Catálogo Contable del Módulo [12]. Cada operación genera su póliza en partida doble cuadrada en una transacción atómica.
   </div>
 
-  <h3>Paso a Paso para Registrar un Movimiento Bancario:</h3>
+  <h3>A. Alta de Cuentas Bancarias Integradas (Desde Tesorería [10] o Contabilidad [12]):</h3>
+  <ul>
+    <li><strong>Desde Tesorería (<code>+ Nueva Cuenta Bancaria</code>):</strong> Permite crear cuentas <em>Cuenta Corriente</em> (<span class="font-mono">1101-01-xx</span>), <em>Cuenta de Ahorros</em> (<span class="font-mono">1101-03-xx</span>), <em>Depósito a Plazo Fijo</em> (<span class="font-mono">1101-04-xx</span>, con tasa anual %, plazo en días y fecha de vencimiento) o <em>Caja / Efectivo</em> (<span class="font-mono">1101-05-xx</span>). Automáticamente registra su subcuenta auxiliar en el Catálogo Contable [12] y genera la póliza de apertura si lleva saldo inicial.</li>
+    <li><strong>Filtros, Intereses y Enlace Contable:</strong> La vista ofrece filtros por categoría (<em>Todas, Corriente, Ahorros, Plazo Fijo, Caja</em>), botón rápido <strong>📈 Intereses</strong> en Ahorros y Plazo Fijo, y enlace visible a la cuenta contable (<span class="font-mono">📖 1101-xx-xx</span>) en cada tarjeta.</li>
+    <li><strong>Desde Contabilidad (<code>+ Nueva Cuenta Auxiliar</code> con autocompletado):</strong> Al seleccionar la cuenta padre <span class="font-mono">1101-01</span> (Corriente), <span class="font-mono">1101-03</span> (Ahorros), <span class="font-mono">1101-04</span> (Plazo Fijo) o <span class="font-mono">1101-05</span> (Caja), el sistema <strong>autocompleta automáticamente el siguiente código disponible</strong> (ej. <span class="font-mono">1101-03-01</span>), cambia el nivel a <em>Cuenta Auxiliar</em> y despliega el recuadro azul <strong>Integración Automática con Tesorería [10]</strong> (al cambiar el tipo bancario dentro del recuadro azul, el código y la cuenta padre se actualizan solos). Las cuentas auxiliares <span class="font-mono">1101-*</span> existentes también se sincronizan automáticamente al arrancar el servidor.</li>
+    <li><strong>Sincronización Inversa por Póliza Manual:</strong> Si se registra una <em>Póliza Manual</em> en Contabilidad que afecte una cuenta bancaria vinculada, el saldo y el movimiento se reflejan automáticamente en Tesorería.</li>
+  </ul>
+
+  <h3>B. Registro de Movimientos Bancarios (Ingreso / Egreso):</h3>
   <ol>
-    <li><strong>Apertura del Formulario:</strong> En la pestaña <em>Bancos</em>, presione el botón azul <strong>"+ Movimiento Bancario"</strong>.</li>
-    <li><strong>Selección de Tipo y Cuenta:</strong> Seleccione <strong>"Ingreso (+)"</strong> o <strong>"Egreso (-)"</strong> y elija la cuenta bancaria de afectación (ej. <em>Banco Agrícola BCO-AGR-01</em>, <em>BBVA BCO-BBVA-01</em> o <em>Cuscatlán BCO-CUSC-02</em>).</li>
-    <li><strong>Captura de Monto y Concepto:</strong> Digite el importe en Dólares ($ USD). En el campo Concepto, redacte una descripción técnica y auditable (ej. <em>"Liquidación de factura de energía eléctrica planta octubre 2026"</em>).</li>
-    <li><strong>Captura de Referencia Bancaria:</strong> Ingrese el número de autorización oficial emitido por el banco (comprobante Transfer365, folio ACH, número de cheque o número de remesa).</li>
-    <li><strong>Confirmación y Disparo Automático:</strong> Presione <strong>"Confirmar y Contabilizar"</strong>. El sistema recalcula el saldo bancario al instante, asigna el folio <span class="font-mono">TX-ING-XXXX</span> o <span class="font-mono">TX-EGR-XXXX</span> y genera la póliza contable correspondiente.</li>
+    <li><strong>Apertura del Formulario:</strong> Presione <strong>"+ Movimiento Bancario"</strong> y seleccione <strong>"Ingreso (+)"</strong> o <strong>"Egreso (-)"</strong>.</li>
+    <li><strong>Vinculación con Proveedor / Cliente y Facturas CxP / CxC:</strong> En <em>Egresos</em> puede seleccionar el <strong>Proveedor / Beneficiario</strong> (con buscador) y en <em>Ingresos</em> el <strong>Cliente</strong>. Automáticamente el sistema amarra su subcuenta auxiliar en Contabilidad [12] (<span class="font-mono">2101-01-xx</span> para Proveedores o <span class="font-mono">1105-01-xx</span> para Clientes), permite elegir una factura pendiente de <strong>CxP [9] / CxC [8]</strong> para amortizarla en el mismo paso y actualiza el saldo en cartera del socio de negocio.</li>
+    <li><strong>Cuenta Bancaria y Buscador en Vivo de Contrapartida Contable [12]:</strong> Elija la cuenta bancaria (mostrando su código <span class="font-mono">1101-xx-xx</span>). Arriba del selector de <em>Contrapartida Contable [12]</em> cuenta con una casilla de filtro rápido (<strong>🔍 Filtrar por código o nombre</strong>) que, al escribir cualquier letra o número (ej. <span class="font-mono">6102</span>, <em>IVA</em>, <em>gasto</em>), filtra al instante el catálogo de cuentas y preselecciona la coincidencia. La previsualización muestra el nombre completo del banco y del tercero/contrapartida antes de confirmar.</li>
+    <li><strong>Monto, Concepto y Referencia:</strong> Capture el monto en USD, descripción auditable y referencia bancaria. Revise la previsualización automática de partida doble y confirme para generar el folio único (<span class="font-mono">TX-ING-XXXX</span> / <span class="font-mono">TX-EGR-XXXX</span>) y su póliza vinculada (<span class="font-mono">📖 POL-2026-XXXX</span>).</li>
   </ol>
 
-  <h3>Procedimiento de Transferencias entre Cuentas Propias:</h3>
-  <p>Para transferir fondos entre bancos institucionales (ej. traspaso de $10,000 USD de Banco BBVA a Banco Agrícola para nómina), se efectúan dos registros encadenados:</p>
+  <h3>C. Traspasos Atómicos entre Cuentas:</h3>
+  <p>Accesible desde el botón <strong>"⇄ Traspaso entre Cuentas"</strong>, desde la opción <strong>"⇄ Traspaso"</strong> dentro del modal <em>Nuevo Movimiento en Tesorería</em> y desde el botón <strong>"⇄ Traspasar"</strong> en cada tarjeta bancaria. Soporta cualquier combinación (<em>Corriente → Ahorros, Corriente → Plazo Fijo, Ahorros → Corriente, Plazo Fijo → Corriente, Banco ↔ Caja</em>):</p>
   <ul>
-    <li><strong>Egreso en Banco Emisor (BCO-BBVA-01):</strong> Monto: $10,000.00 USD. Concepto: <em>"Traslado a Banco Agrícola cobertura nómina"</em>. Ref: <span class="font-mono">TRF-INTER-8841</span>.</li>
-    <li><strong>Ingreso en Banco Receptor (BCO-AGR-01):</strong> Monto: $10,000.00 USD. Concepto: <em>"Recepción de fondos desde BBVA"</em>. Ref: <span class="font-mono">TRF-INTER-8841</span>.</li>
+    <li><strong>Operación Atómica Validada:</strong> Verifica saldo disponible en la cuenta origen, descuenta en origen y acredita en destino en un solo paso.</li>
+    <li><strong>Doble Trazabilidad en Libro Mayor de Bancos:</strong> Registra automáticamente ambos movimientos vinculados (<strong>Traspaso Salida</strong> <span class="font-mono">TX-TRS-XXXX</span> y <strong>Traspaso Entrada</strong> <span class="font-mono">TX-TRE-XXXX</span>) con su badge de póliza contable.</li>
+    <li><strong>Póliza de Diario Cuadrada:</strong> Emite automáticamente una <strong>Póliza de Diario</strong> (<strong>Debe:</strong> cuenta contable destino / <strong>Haber:</strong> cuenta contable origen) sin alterar ingresos ni gastos.</li>
   </ul>
 
   <div class="page-break"></div>
@@ -490,10 +500,12 @@
     <strong class="font-mono">Efectivo Físico Contado + Comprobantes y Facturas por Rendir = Fondo Autorizado (&Delta; = $0.00 USD)</strong>
   </div>
 
-  <h2>Diferenciación de Cajas en NyTEX:</h2>
+  <h2>Alta, Edición y Control de Fondos Autorizados (1101-05-xx):</h2>
   <ul>
-    <li><strong>Caja General (CAJA-GEN-01):</strong> Custodia temporal de ingresos en mostrador. Su saldo es variable y debe remesarse diariamente al banco comercial.</li>
-    <li><strong>Cajas Chicas Operativas (CAJA-CHIC-01 Administración, CAJA-CHIC-02 Planta):</strong> Fondos fijos estáticos para gastos menores de contado donde no aplica orden de compra tradicional.</li>
+    <li><strong>Botón <code>➕ Nuevo Fondo Autorizado</code>:</strong> En <em>Tesorería → 💵 Cajas &amp; Fondos Fijos</em>, permite crear nuevas <strong>Cajas Chicas / Fondos Fijos</strong> o <strong>Cajas Generales</strong> definiendo nombre, responsable custodio, moneda, monto del Fondo Autorizado y cuenta bancaria de fondeo. Crea automáticamente su subcuenta auxiliar <span class="font-mono">1101-05-xx</span> en el Catálogo Contable [12], descuenta el monto del banco elegido y genera la <strong>Póliza de Diario</strong> de constitución cuadrada.</li>
+    <li><strong>Botón <code>✏️ Editar Fondo</code> en cada tarjeta de caja:</strong> Permite modificar el Fondo Autorizado, el responsable, el nombre o el banco de fondeo. Si el fondo se amplía o se reduce, ajusta automáticamente efectivo y banco, genera la <strong>Póliza de Diario</strong> de ampliación/reintegro y deja registro en la <strong>bitácora de auditoría</strong>.</li>
+    <li><strong>Selector de cuenta bancaria al <code>Reponer Fondo</code>:</strong> Abre un modal con el <strong>cálculo exacto</strong> del monto a reponer y un selector para elegir desde qué cuenta bancaria se dispersa la reposición.</li>
+    <li><strong>Enlace visible <span class="font-mono">📖 1101-05-xx</span> y categoría Caja (<span class="font-mono">BCO-CAJA-03</span>):</strong> Cada tarjeta de caja despliega el enlace visible <span class="font-mono">📖 1101-05-xx</span> hacia su subcuenta en Contabilidad [12], y en la pestaña de Bancos la cuenta <span class="font-mono">BCO-CAJA-03</span> se muestra correctamente clasificada en la categoría <strong>Caja</strong>.</li>
   </ul>
 
   <h2>Protocolo de Arqueo Físico de Caja Paso a Paso:</h2>
@@ -567,8 +579,27 @@
 
   <div class="page-break"></div>
 
-  <!-- SECCIÓN 8: MATRIZ CONTABLE -->
-  <h1>8. Matriz de Disparo e Impacto en Contabilidad Central [12]</h1>
+  <!-- SECCIÓN 8: PROCEDIMIENTO 5 - FLUJO DE EFECTIVO PROYECTADO CFO -->
+  <h1>8. Procedimiento Operativo Detallado N° 5</h1>
+  <h2>Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año) &amp; Simulador de Inversiones CAPEX</h2>
+
+  <div class="callout callout-info">
+    <div class="callout-title">Prueba de Estrés de Liquidez antes de Invertir (Estándar Corporativo / NIC 7)</div>
+    La 5.ª pestaña <strong>📈 Flujo de Efectivo Proyectado (CFO)</strong> (accesible en <span class="font-mono">/app/tesoreria?tab=flujo</span> o desde el botón verde <em>📈 Flujo Corporativo &amp; Bancos [10] ➔</em> en Administración [27]) proyecta mes a mes de <strong>1 a 5 años (12 a 60 meses)</strong> el movimiento real del efectivo en bancos consolidando: <strong>Saldo Inicial Real en Bancos + Cajas</strong>, <strong>CxC [8]</strong>, <strong>Costos Directos</strong>, <strong>Nómina y Cargas Patronales [14]</strong>, <strong>Presupuestos por Departamento [27]</strong>, <strong>CxP [9]</strong>, <strong>Impuestos / Deuda</strong> e <strong>Inversiones CAPEX</strong>.
+  </div>
+
+  <h2>Paso a Paso Operativo del Flujo Proyectado y Simulador de Inversiones:</h2>
+  <ol>
+    <li><strong>Configuración de Horizonte y Fuentes ERP en Vivo:</strong> Seleccione <em>Año Inicial</em>, <em>Horizonte (1 a 5 años)</em>, <em>Colchón Mínimo Bancos ($ USD)</em> y las casillas de fuentes automáticas (<em>CxC [8]/CxP [9]</em>, <em>Nómina [14]</em> y <em>Presup. Deptos [27]</em>).</li>
+    <li><strong>Simulador Instantáneo de Inversión (¿Alcanza el Efectivo?):</strong> En el panel <strong>🧪 Simulador Instantáneo de Inversión</strong>, digite el concepto, el <strong>Monto ($ USD)</strong> y seleccione <strong>Mes y Año</strong> en el calendario. El sistema evalúa en tiempo real el <em>Saldo Antes</em>, <em>Saldo Después</em>, <em>Mínimo Posterior</em> y emite el dictamen: <span class="badge badge-success">✅ SÍ ALCANZA EL EFECTIVO</span>, <span class="badge badge-warning">⚠️ ALCANZA BAJO COLCHÓN</span> o <span class="badge badge-purple">🔴 NO ALCANZA (Faltan $X + Financiamiento Sugerido)</span>.</li>
+    <li><strong>Registro de Partidas Oficiales y Escenarios:</strong> Pulse <strong>💾 Guardar en Flujo Oficial</strong> o utilice <strong>💎 + Programar Inversión (CAPEX)</strong> / <strong>+ Nueva Partida</strong> para agregar ingresos, costos, gastos, pasivos, cuotas de préstamo o financiamiento (frecuencia <em>Único, Mensual, Trimestral, Semestral o Anual</em> + % crecimiento anual).</li>
+    <li><strong>Análisis Gráfico, Multi-Año y Exportación:</strong> Revise la gráfica mensual de evolución bancaria, alterne entre cada año y <strong>📊 Resumen Multi-Año</strong>, encienda o apague partidas con <strong>● ON / ○ OFF</strong> para comparar escenarios y descargue el reporte con <strong>📥 Exportar Excel (CSV)</strong>.</li>
+  </ol>
+
+  <div class="page-break"></div>
+
+  <!-- SECCIÓN 9: MATRIZ CONTABLE -->
+  <h1>9. Matriz de Disparo e Impacto en Contabilidad Central [12]</h1>
 
   <p>Toda transacción operada en el Módulo [10] genera de forma inmediata su asiento en partida doble en el Libro Diario:</p>
 
@@ -601,34 +632,46 @@
         <td class="text-center"><span class="badge badge-success">Ingreso</span></td>
       </tr>
       <tr>
+        <td><strong>Alta de Cuenta con Saldo Inicial (Corriente/Ahorros/Plazo Fijo/Caja)</strong></td>
+        <td>1101-01/03/04/05-xx Subcuenta Bancaria</td>
+        <td>3101-01 Capital Social / Saldo Inicial</td>
+        <td class="text-center"><span class="badge badge-success">Ingreso</span></td>
+      </tr>
+      <tr>
+        <td><strong>⇄ Traspaso entre Cuentas Propias</strong></td>
+        <td>1101-xx-xx Cuenta Contable Destino</td>
+        <td>1101-xx-xx Cuenta Contable Origen</td>
+        <td class="text-center"><span class="badge badge-info">Diario / Traspaso</span></td>
+      </tr>
+      <tr>
+        <td><strong>📈 Acreditación de Intereses (Ahorros / Plazo Fijo)</strong></td>
+        <td>1101-03/04-xx Ahorros o Plazo Fijo</td>
+        <td>4102-01 Otros Ingresos Financieros</td>
+        <td class="text-center"><span class="badge badge-success">Ingreso</span></td>
+      </tr>
+      <tr>
         <td><strong>Egreso por Gastos / Comisiones</strong></td>
         <td>6102-01 Gastos Administrativos / Bancarios</td>
-        <td>1102-01 Bancos Comerciales</td>
+        <td>1101-xx-xx Subcuenta Bancaria Real</td>
         <td class="text-center"><span class="badge badge-warning">Egreso</span></td>
       </tr>
       <tr>
         <td><strong>Reposición de Caja Chica</strong></td>
         <td>6102-05 Gastos Menores Comprobados</td>
-        <td>1102-01 Bancos Comerciales</td>
+        <td>1101-xx-xx Subcuenta Bancaria Real</td>
         <td class="text-center"><span class="badge badge-warning">Egreso</span></td>
       </tr>
       <tr>
-        <td><strong>Transferencia entre Cuentas Propias</strong></td>
-        <td>1102-02 Banco Receptor</td>
-        <td>1102-01 Banco Emisor</td>
-        <td class="text-center"><span class="badge badge-info">Diario / Traspaso</span></td>
-      </tr>
-      <tr>
-        <td><strong>Dispersión de Nómina [14]</strong></td>
-        <td>2103-01 Sueldos y Retenciones por Pagar</td>
-        <td>1102-01 Bancos Comerciales</td>
-        <td class="text-center"><span class="badge badge-purple">Egreso</span></td>
+        <td><strong>Póliza Manual en Contabilidad [12] (sobre cuenta 1101-*)</strong></td>
+        <td>Sincronización Inversa Automática</td>
+        <td>Actualiza saldo y movimiento en Tesorería [10]</td>
+        <td class="text-center"><span class="badge badge-purple">Bidireccional</span></td>
       </tr>
     </tbody>
   </table>
 
-  <!-- SECCIÓN 9: POLÍTICAS Y AUDITORÍA -->
-  <h1>9. Políticas Obligatorias y Protocolos de Auditoría Interna</h1>
+  <!-- SECCIÓN 10: POLÍTICAS Y AUDITORÍA -->
+  <h1>10. Políticas Obligatorias y Protocolos de Auditoría Interna</h1>
 
   <div class="callout callout-warning">
     <div class="callout-title">Políticas de Control Financiero Obligatorias</div>

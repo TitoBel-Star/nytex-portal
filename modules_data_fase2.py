@@ -14,11 +14,11 @@ FASE2_MODULES = [
         "phase_dir": "Fase 2 Express",
         "macro_area": "Área 1: Dirección Comercial",
         "circuit": "Lead-to-Order (L2O)",
-        "subtitle": "Gestión del Pipeline Comercial Kanban, Calificación BANT, Bandeja Omnicanal (WhatsApp Business +503 6090-6926 con blindaje de privacidad para línea personal +503 7831-7101), Envío Proactivo y Conversión a Pedidos en [1] Ventas y [7] Logística",
-        "entities": "Leads / Prospectos, Oportunidades (OPP-XXXX), Pipeline Kanban, Actividades de Seguimiento, Calificación BANT, Cotización Kardex y Modalidad de Despacho",
+        "subtitle": "Gestión del Pipeline Comercial Kanban de 6 Etapas (incluyendo Facturado automático), Sincronización Multi-Navegador, Correo Electrónico Real (Resend/SendGrid/SMTP + IMAP), Cotización Formal/PDF desde Kardex, Bandeja Omnicanal y Conversión Directa a [1] Ventas y [7] Logística",
+        "entities": "Leads / Prospectos, Oportunidades (OPP-XXXX), Pipeline Kanban de 6 Etapas (Nuevo a Facturado), Actividades de Seguimiento, Calificación BANT, Cotización Kardex / PDF Formal, Correos Salientes/Entrantes y Modalidad de Despacho",
         "routes": "/app/crm, /app/circuito-fase2",
         "interconnections_summary": (
-            "• [1] Ventas: Conversión directa con 1 clic de oportunidad ganada en cotización oficial u orden de venta precargada sin recaptura de datos.\n"
+            "• [1] Ventas: Conversión directa con 1 clic de oportunidad ganada en orden de venta precargada (SO-XXXX) sin recaptura de datos, con sincronización inversa automática: al facturar en Ventas (Facturar ➔ CxC), la tarjeta del CRM recibe la etiqueta ✓ Facturada (FAC-XXXX) y pasa automáticamente a la columna Facturado.\n"
             "• [7] Logística y Despachos: Selección y registro del método de entrega acordado con el cliente (Despacho en Sala de Ventas / Retiro en Tienda vs. Entrega a Domicilio). Al ganar la oportunidad y generar el pedido hacia [1] Ventas, se transfieren automáticamente la dirección exacta de entrega, el contacto de recepción, georreferenciación y restricciones de horario para la programación de la ruta de despacho.\n"
             "• [6] Business Partners: Registro automático del nuevo cliente en el catálogo maestro al ganar la oportunidad o enlace con expediente comercial existente.\n"
             "• [3] Inventario: Verificación preliminar de disponibilidad de existencias físicas y reserva de stock para SKUs cotizados en etapas avanzadas del embudo.\n"
@@ -27,22 +27,22 @@ FASE2_MODULES = [
         "toc": [
             "1. Definición, Objetivos y Función del Módulo [2] en la Prospección y Cierre Comercial",
             "2. El Circuito Lead-to-Order (L2O), la Metodología BANT y Modalidad de Despacho (Sala vs Domicilio)",
-            "3. Estructura de Pantallas, Tablero de 6 KPIs en Vivo y Selector de Tres Vistas",
-            "4. Procedimiento Operativo N° 1: Captación, Registro, Calificación BANT y Modalidad de Entrega",
-            "5. Procedimiento Operativo N° 2: Búsqueda Predictiva de SKUs de Kardex y Estimación de Monto",
-            "6. Procedimiento Operativo N° 3: Gestión Visual del Embudo Kanban, Bitácora y Registro de Actividades",
-            "7. Procedimiento Operativo N° 4: Bandeja Omnicanal Integrada (WhatsApp, Instagram, Web y Correo)",
-            "8. Procedimiento Operativo N° 5: Conversión Directa de Oportunidad Ganada a Orden en [1] Ventas y Despacho en [7] Logística",
+            "3. Estructura de Pantallas, Tablero de 6 KPIs en Vivo, Kanban de 6 Etapas y Sincronización Multi-Navegador",
+            "4. Procedimiento Operativo N° 1: Captación, Registro con Selector de Calendario, BANT y Modalidad de Entrega",
+            "5. Procedimiento Operativo N° 2: Cotización de SKUs desde Kardex y Documento Formal / Impresión PDF",
+            "6. Procedimiento Operativo N° 3: Gestión Visual del Embudo Kanban (6 Etapas), Sincronización en Vivo y Bitácora",
+            "7. Procedimiento Operativo N° 4: Bandeja Omnicanal, Envío Real de Correos (Resend/SMTP) y Sincronización IMAP",
+            "8. Procedimiento Operativo N° 5: Compra Total/Parcial, Pase a [1] Ventas y Transición Automática a Columna Facturado",
             "9. Matriz de Integración con [1] Ventas, [7] Logística, [6] Business Partners y [19] Dashboards",
             "10. Gobernanza del Pipeline, Metas Comerciales y Auditoría de Actividades de Asesores"
         ],
         "executive_summary": (
             "El Módulo [2] NyTEX CRM (Customer Relationship Management) estructura y profesionaliza la gestión integral de prospectos "
-            "y oportunidades de negocio de la empresa. Organiza el embudo de ventas en etapas visuales transparentes (Prospecto, "
-            "Contacto Inicial, Propuesta Comercial, Negociación y Cierre Ganado/Perdido).\n\n"
-            "Evita que las oportunidades se enfríen por falta de seguimiento, centraliza los chats de WhatsApp y correos en una "
-            "bandeja unificada, incorpora cotización predictiva de productos desde Kardex y permite pronosticar los ingresos futuros "
-            "(Sales Forecast) con datos objetivos en tiempo real."
+            "y oportunidades de negocio de la empresa. Organiza el embudo de ventas en 6 etapas visuales transparentes sincronizadas "
+            "en tiempo real con el servidor: Nuevo, Contactado, Calificado, Cotizado, Ganado y Facturado.\n\n"
+            "Evita que las oportunidades se enfríen por falta de seguimiento, centraliza los chats de WhatsApp y correos electrónicos "
+            "reales (envío directo vía Resend/SendGrid/SMTP y recepción automática vía IMAP), incorpora cotización predictiva desde Kardex "
+            "con vista previa formal imprimible en PDF y sincroniza automáticamente el estado de facturación con [1] Ventas."
         ),
         "purpose_detail": (
             "Antes de llegar a una orden de venta formal en Ventas [1], existe un proceso riguroso de maduración del prospecto. El CRM "
@@ -76,17 +76,17 @@ FASE2_MODULES = [
             "+---------------------------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
-            "La consola de CRM (/app/crm) dispone de una barra superior de métricas estratégicas en tiempo real (KPI Comercial CRM) y 3 vistas operativas clave:\n"
+            "La consola de CRM (/app/crm) dispone de una barra superior de métricas estratégicas en tiempo real (KPI Comercial CRM), botones de gestión ([Filtrar], [Vaciar Tablero], [+ NUEVA OPORTUNIDAD]) y 3 vistas operativas clave:\n"
             "• Tarjetas KPI en Vivo:\n"
-            "  1. [OPORTUNIDADES ABIERTAS]: Conteo de negociaciones activas vivas en el embudo.\n"
+            "  1. [OPORTUNIDADES ABIERTAS]: Conteo de negociaciones activas vivas en el embudo (excluyendo Ganado y Facturado).\n"
             "  2. [VALOR DEL PIPELINE]: Pronóstico ponderado de ventas (Σ Valor Estimado × % Probabilidad Cierre).\n"
-            "  3. [TASA DE CIERRE]: Porcentaje de éxito comercial ((Ganadas / Cerradas) × 100, Meta > 35%).\n"
-            "  4. [VELOCIDAD DE VENTA]: Sales Cycle, días promedio transcurridos desde el primer contacto hasta el cierre ganado.\n"
-            "  5. [TIEMPO DE RESPUESTA A LEADS]: Minutos transcurridos hasta primera interacción del asesor (Meta < 15 min para triplicar conversión).\n"
-            "  6. [GANADO ESTE MES]: Monto acumulado de ventas ganadas en el período actual frente a la cuota mensual.\n"
+            "  3. [TASA DE CIERRE]: Porcentaje de éxito comercial ((Ganadas + Facturadas) / Total × 100, Meta > 35%).\n"
+            "  4. [VELOCIDAD DE VENTA]: Sales Cycle, días promedio transcurridos desde el primer contacto hasta el cierre.\n"
+            "  5. [TIEMPO DE RESPUESTA A LEADS]: Minutos transcurridos hasta primera interacción del asesor (Meta < 15 min).\n"
+            "  6. [GANADO ESTE MES]: Monto acumulado de ventas cerradas (etapas Ganado y Facturado) frente a la cuota mensual.\n"
             "• Selector de Tres Vistas Principales:\n"
-            "  1. [📌 Tablero Kanban]: Tablero visual interactivo donde las oportunidades se mueven a través de 5 etapas de maduración.\n"
-            "  2. [📥 Bandeja Omnicanal]: Centro unificado de mensajería (WhatsApp Business, Instagram Direct, Correo y Web) con filtro 'Solo Pendientes'.\n"
+            "  1. [📌 Tablero Kanban (6 Etapas)]: Nuevo ➔ Contactado ➔ Calificado ➔ Cotizado ➔ Ganado ➔ Facturado, con persistencia en servidor (/api/crm/deals) y sincronización automática cada 5 segundos y entre pestañas/navegadores.\n"
+            "  2. [📥 Bandeja Omnicanal]: Centro unificado de mensajería (WhatsApp Business, Instagram Direct, Correo Real + IMAP y Web) con filtro 'Solo Pendientes'.\n"
             "  3. [📊 Indicadores: Cotizaciones vs Vendidas (BI)]: Plataforma analítica con pestaña al tope [📦 Por Códigos (SKU)], auditoría de cotizados vs vendidos vs no vendidos y 5 causales de descarte."
         ),
         "kpi_table": {
@@ -112,83 +112,82 @@ FASE2_MODULES = [
                 "description": (
                     "El asesor registra la oportunidad comercial capturada desde canales digitales o prospección directa:",
                     "1. Acceder a /app/crm y pulsar el botón [+ NUEVA OPORTUNIDAD].\n"
-                    "2. Seleccionar si es un cliente existente desde catálogo maestro de [6] Business Partners o registrar nuevo prospecto.\n"
-                    "3. Capturar Empresa / Razón Social, Nombre de Contacto, Teléfono, Correo Electrónico y Sucursal asignada.\n"
-                    "4. Completar el bloque BANT: calificar Presupuesto, Nivel de Autoridad, Necesidad/Urgencia y Plazo de Adquisición.\n"
-                    "5. Definir la Modalidad de Despacho: seleccionar 'Despacho en Sala de Ventas' (retiro en sucursal) o 'Despacho a Domicilio' (capturando dirección exacta, municipio, contacto de recepción y notas para [7] Logística).\n"
-                    "6. Presionar [Crear Oportunidad] para posicionar la tarjeta en la columna inicial del embudo Kanban."
+                    "2. Seleccionar si es un cliente existente desde catálogo maestro de [6] Business Partners o activar [Escribir Manual] para registrar un prospecto nuevo.\n"
+                    "3. Capturar Título de la Oportunidad, Monto Estimado, Empresa / Razón Social, Contacto Principal, Correo Electrónico, Teléfono / WhatsApp, Asesor y Sucursal.\n"
+                    "4. Seleccionar la [Fecha de Cierre / Seguimiento] y la [Fecha de Creación] haciendo clic directamente en el selector visual de calendario desplegable (sin necesidad de digitar fechas manualmente; por defecto sugiere hoy y +7 días).\n"
+                    "5. Completar el bloque de Notas BANT y, en la pestaña [2. Cotización Kardex], definir Condición de Pago y Modalidad de Entrega (Entrega en Sucursal o A Domicilio hacia [7] Logística).\n"
+                    "6. Presionar [✓ Guardar Oportunidad] para posicionar la tarjeta en el embudo Kanban sincronizado en tiempo real."
                 ),
                 "steps": [
                     "Pulsar [+ NUEVA OPORTUNIDAD] en el encabezado del Tablero Kanban.",
-                    "Vincular con [6] Business Partners o ingresar datos generales del prospecto.",
-                    "Calificar los 4 criterios de maduración BANT (Presupuesto, Autoridad, Necesidad, Tiempo).",
-                    "Seleccionar la Modalidad de Entrega (Sala de Ventas o Domicilio) con datos de destino.",
-                    "Confirmar la creación; el trato ingresa al pipeline con cálculo automático de probabilidad inicial."
+                    "Vincular con [6] Business Partners o capturar prospecto manual con Teléfono/WhatsApp y Correo.",
+                    "Elegir la Fecha de Cierre / Seguimiento y Fecha de Creación directamente desde el calendario desplegable.",
+                    "Calificar los criterios BANT y definir la Modalidad de Entrega (Sucursal o Domicilio).",
+                    "Pulsar [✓ Guardar Oportunidad]; la tarjeta se sincroniza de inmediato con el servidor (/api/crm/deals) y demás navegadores."
                 ]
             },
             {
-                "title": "Búsqueda Predictiva de SKUs de Kardex y Estimación de Monto",
+                "title": "Cotización de SKUs desde Kardex y Documento Formal / Impresión PDF",
                 "description": (
-                    "Para respaldar el valor monetario de la oportunidad con productos reales del catálogo:",
-                    "1. En el formulario de la oportunidad o edición de tarjeta, desplegar el buscador predictivo de artículos.\n"
-                    "2. Escribir el código SKU o nombre del producto; el sistema consulta en tiempo real las existencias disponibles en [3] Inventario.\n"
-                    "3. Indicar las cantidades requeridas; el sistema aplica los precios de lista y calcula subtotales, IVA y total estimado.\n"
-                    "4. El monto total de la oportunidad se actualiza automáticamente alimentando las tarjetas de Valor del Pipeline y Forecast."
+                    "Para respaldar el valor monetario de la oportunidad con productos reales del catálogo y presentar una cotización profesional al cliente:",
+                    "1. Abrir la oportunidad y entrar a la pestaña [Cotización (Kardex) & Compra Parcial/Total].\n"
+                    "2. Escribir el código SKU o nombre del producto en el buscador predictivo (o cambiar a [Lista Completa]); ajustar Cantidad y Precio Unitario y pulsar [Agregar SKU a Cotización].\n"
+                    "3. Para ver únicamente el documento formal de cotización con sus SKUs sin el buscador de Kardex, pulsar [📄 Ver Cotización / PDF] junto a [Enviar Cotización por Correo].\n"
+                    "4. El modal muestra la hoja oficial NyTEX con membrete, folio (COT-XXXX / SO-XXXX), datos del cliente, condiciones de pago/entrega, tabla de SKUs, Subtotal, IVA (13%), Total General USD y firmas.\n"
+                    "5. Pulsar [Imprimir / Guardar PDF] para generar una hoja carta lista para imprimir o guardar en PDF, o [Enviar por Correo] para enviarla directamente al cliente."
                 ),
                 "steps": [
-                    "Abrir la oportunidad y posicionarse en la sección 'Cotización de Productos'.",
-                    "Escribir las primeras letras del código SKU o nombre en el buscador interactivo.",
-                    "Seleccionar el artículo sugerido con su precio unitario de lista.",
-                    "Indicar la cantidad solicitada; el sistema verifica existencias en almacenes.",
-                    "Guardar la cotización estimada; el monto ponderado impacta el Forecast del CRM."
+                    "Abrir la tarjeta y seleccionar la pestaña [Cotización (Kardex) & Compra Parcial/Total].",
+                    "Buscar y agregar los SKUs requeridos ajustando cantidad y precio unitario.",
+                    "Pulsar [📄 Ver Cotización / PDF] para revisar el documento formal limpio con Subtotal, IVA (13%) y Total.",
+                    "Hacer clic en [Imprimir / Guardar PDF] para descargar/imprimir la cotización o en [Enviar Cotización por Correo] para enviarla por email."
                 ]
             },
             {
-                "title": "Gestión Visual del Embudo Kanban y Avance de Etapas con Bitácora",
+                "title": "Gestión Visual del Embudo Kanban (6 Etapas), Sincronización en Vivo y Bitácora",
                 "description": (
-                    "Conforme avanza la relación comercial, la oportunidad se traslada entre las 5 etapas del embudo:",
-                    "• Prospecto ➔ Contacto Inicial ➔ Propuesta Comercial ➔ Negociación ➔ Cierre (Ganada / Perdida).\n"
-                    "• Cada avance exige registrar en la bitácora la actividad realizada (Llamada, Reunión, Envío de Muestras, Correo).\n"
-                    "• Se audita en tiempo real la Velocidad de Venta (Sales Cycle) y el cumplimiento del SLA de respuesta (< 15 min)."
+                    "El embudo Kanban cuenta con 6 columnas sincronizadas en tiempo real entre pestañas, navegadores y usuarios:",
+                    "• Etapas: Nuevo ➔ Contactado ➔ Calificado ➔ Cotizado ➔ Ganado ➔ Facturado.\n"
+                    "• Persistencia Centralizada: Cada cambio se guarda automáticamente en el servidor (/api/crm/deals) con control de versión optimista para evitar que una pestaña desactualizada sobrescriba cambios recientes, actualizándose cada 5 segundos, al volver al foco de la ventana y al instante entre pestañas.\n"
+                    "• En la tarjeta se visualizan botones directos ([Enviar WhatsApp], [Ver Chat / Correos]), número de actividades, SKUs, código de pedido vinculado (SO-XXXX) y la etiqueta verde [✓ Facturada].\n"
+                    "• Cada oportunidad dispone de bitácora de actividades, eliminación por tarjeta/etapa y botón [Vaciar Tablero] con persistencia de descartes."
                 ),
                 "steps": [
-                    "Arrastrar la tarjeta de la oportunidad hacia la siguiente columna del embudo.",
-                    "Capturar en el modal emergente el tipo de actividad realizada y los compromisos acordados.",
-                    "Programar la fecha y hora del próximo seguimiento en la agenda del vendedor.",
-                    "Monitorear los indicadores en vivo en el encabezado del tablero."
+                    "Abrir la tarjeta y cambiar de etapa en la barra superior [Avanzar Etapa] (Nuevo a Facturado).",
+                    "Registrar en la pestaña [Seguimiento y Actividades] las llamadas, reuniones, correos o muestras enviadas.",
+                    "Verificar la actualización automática en cualquier otra pestaña o navegador abierto sin necesidad de recargar."
                 ]
             },
             {
-                "title": "Bandeja Omnicanal Integrada (WhatsApp, Instagram, Web y Correo)",
+                "title": "Bandeja Omnicanal, Envío Real de Correos (Resend/SMTP) y Recepción IMAP",
                 "description": (
-                    "Centraliza en una sola pantalla todos los mensajes entrantes de clientes potenciales:",
-                    "1. Ingresar a la pestaña [📥 Bandeja Omnicanal] en el encabezado de /app/crm.\n"
-                    "2. Utilizar el filtro por defecto 'Solo Pendientes' para atender prospectos con mayor urgencia y cumplir la meta de Tiempo de Respuesta (< 15 min).\n"
-                    "3. Responder vía chat interactivo con plantillas de mensajes rápidos.\n"
-                    "4. Con 1 clic, convertir la conversación en una Oportunidad Kanban o resolverla registrando el motivo."
+                    "Centraliza en una sola pantalla todos los mensajes y correos electrónicos reales con clientes:",
+                    "1. Ingresar a [📥 Bandeja Omnicanal] o pulsar [Enviar Correo] desde el detalle de cualquier oportunidad.\n"
+                    "2. El modal de correo permite envío directo desde el servidor (Resend / SendGrid / SMTP) o cliente local (mailto:), soportando plantillas rápidas (Cotización, Seguimiento, Confirmación), archivos adjuntos (hasta 8 MB), múltiples destinatarios separados por coma y compatibilidad total con autocompletado del navegador.\n"
+                    "3. Las respuestas que envían los clientes a la casilla corporativa se sincronizan automáticamente vía IMAP en la conversación del expediente.\n"
+                    "4. Al eliminar una conversación o vaciar el tablero, los correos descartados se registran en servidor (/api/crm/email/dismiss) para evitar que vuelvan a aparecer."
                 ),
                 "steps": [
-                    "Hacer clic en la vista [📥 Bandeja Omnicanal].",
-                    "Filtrar por 'Solo Pendientes' para priorizar mensajes sin atender.",
-                    "Abrir la conversación, revisar el canal de origen (WhatsApp, Instagram, etc.) y responder al prospecto.",
-                    "Pulsar [Convertir a Oportunidad] para ingresar automáticamente al embudo de ventas."
+                    "Hacer clic en [Enviar Correo] en la oportunidad o abrir [📥 Bandeja Omnicanal].",
+                    "Verificar destinatario(s) en 'Para', elegir una plantilla rápida o redactar el mensaje y adjuntar PDF si aplica.",
+                    "Pulsar [Enviar Correo Real] para despachar vía servidor y registrar la interacción automáticamente en la bitácora.",
+                    "Consultar respuestas entrantes sincronizadas automáticamente vía IMAP con el filtro 'Solo Pendientes'."
                 ]
             },
             {
-                "title": "Cierre Ganado, Conversión a Pedido en [1] Ventas y Pase a [7] Logística",
+                "title": "Compra Total/Parcial, Pase a [1] Ventas y Transición Automática a Facturado",
                 "description": (
-                    "Al aceptar el cliente la cotización final, se activa el cierre formal del circuito Lead-to-Order:",
-                    "1. Arrastrar la oportunidad a la etapa 'Ganada' o presionar [Marcar como Ganada].\n"
-                    "2. Pulsar el botón de acción [Convertir a Orden en Ventas].\n"
-                    "3. El sistema genera de forma autónoma una Orden de Venta en [1] Ventas & Facturación con todos los SKUs, precios y cliente precargados.\n"
-                    "4. Si la oportunidad fue clasificada con 'Despacho a Domicilio', se dispara la notificación automática al Módulo [7] Logística & Despachos con la dirección, georreferenciación y contacto de entrega para programación de ruta y flete.\n"
-                    "5. Si fue clasificada con 'Sala de Ventas', el pedido queda programado para retiro inmediato en mostrador."
+                    "Al aprobar el cliente la cotización, el CRM enlaza automáticamente con Ventas & Facturación y recibe de vuelta el estado facturado:",
+                    "1. En la pestaña [Cotización (Kardex) & Compra Parcial/Total], pulsar [✓✓ Comprar Todos los SKUs] (o marcar SKUs individuales con ✓ y pulsar [🚀 Generar Pedido en Módulo 2]).\n"
+                    "2. El sistema cambia la etapa a 'Ganado' y crea automáticamente la Orden de Venta (SO-XXXX) en [1] Ventas & Facturación sin recaptura manual, mostrando el acceso directo [Ir a Facturar en Módulo 2 ➔].\n"
+                    "3. Si un pedido fue limpiado en Ventas y necesita regenerarse, el botón [Reenviar a Módulo 2] permite volver a enviarlo con un clic.\n"
+                    "4. En cuanto la cajera/facturador presiona [🧾 Facturar ➔ CxC] en Ventas, el CRM detecta la facturación automáticamente, coloca la etiqueta verde [✓ Facturada] con el folio fiscal (FAC-XXXX) y mueve la tarjeta de forma automática de [Ganado] a la columna [Facturado], conservando intactos todos los KPIs comerciales."
                 ),
                 "steps": [
-                    "Mover la oportunidad a la columna 'Cierre Ganado'.",
-                    "Pulsar [Convertir a Orden en Ventas].",
-                    "Verificar la orden generada en el Módulo [1] Ventas lista para facturar.",
-                    "Comprobar el pase automático a [7] Logística en caso de despacho a domicilio."
+                    "Abrir la oportunidad y entrar a [Cotización (Kardex) & Compra Parcial/Total].",
+                    "Pulsar [✓✓ Comprar Todos los SKUs] para aprobar la cotización y generar el pedido SO-XXXX en Módulo Ventas.",
+                    "Hacer clic en [Ir a Facturar en Módulo 2 ➔] y ejecutar [🧾 Facturar ➔ CxC] en Ventas.",
+                    "Regresar al Kanban del CRM y comprobar que la tarjeta pasó automáticamente a la columna [Facturado] con la etiqueta verde [✓ Facturada]."
                 ]
             }
         ],
@@ -215,7 +214,8 @@ FASE2_MODULES = [
             "widths": [1.4, 1.8, 1.3, 2.0],
             "headers": ["Módulo Origen", "Evento Disparador", "Módulo Destino", "Impacto Operativo y Contable"],
             "data": [
-                ["[2] CRM", "Oportunidad Ganada", "[1] Ventas", "Genera orden de venta precargada lista para confirmación de pedido y facturación."],
+                ["[2] CRM", "Compra de SKUs / Ganado", "[1] Ventas", "Genera orden de venta precargada (SO-XXXX) lista para confirmación de pedido y facturación."],
+                ["[1] Ventas", "Facturar ➔ CxC", "[2] CRM", "Asigna automáticamente la etiqueta ✓ Facturada (FAC-XXXX) y traslada la tarjeta a la columna Facturado."],
                 ["[2] CRM", "Selección 'Despacho a Domicilio'", "[7] Logística", "Transmite automáticamente la dirección de entrega, contacto y requerimientos de transporte."],
                 ["[2] CRM", "Oportunidad Ganada", "[6] Business Partners", "Da de alta al cliente en el catálogo maestro si no existía o actualiza su expediente comercial."],
                 ["[2] CRM", "Etapa de Negociación", "[3] Inventario", "Verificación de existencias en almacenes para validar factibilidad de despacho inmediato."],
@@ -810,33 +810,36 @@ FASE2_MODULES = [
         "phase_dir": "Fase 2 Express",
         "macro_area": "Área 4: Administración y Finanzas",
         "circuit": "Cash Management & Liquidity (C2L)",
-        "subtitle": "Gestión Integral de Liquidez: Posición de Efectivo Multimoneda, Arqueos de Caja General y Chica, Conciliación Bancaria Automática y Sello de Auditoría",
-        "entities": "Cuentas Bancarias, Cajas Físicas, Arqueos de Caja, Movimientos de Tesorería, Conciliaciones y Sellos Criptográficos",
-        "routes": "/app/tesoreria, /app/circuito-fase2",
+        "subtitle": "Gestión Integral de Liquidez: Cuentas Corriente, Ahorros, Plazo Fijo y Caja, Traspasos Atómicos, Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año) & Simulador de Inversiones CAPEX, Integración Real con Contabilidad [12], Arqueos y Conciliación Bancaria",
+        "entities": "Cuentas Bancarias (Corriente 1101-01-xx, Ahorros 1101-03-xx, Plazo Fijo 1101-04-xx, Caja 1101-05-xx), Traspasos entre Cuentas, Flujo de Efectivo Proyectado (TreasuryCashFlowItem), Cajas Físicas, Arqueos, Conciliaciones y Sellos Criptográficos",
+        "routes": "/app/tesoreria, /app/tesoreria?tab=flujo, /app/circuito-fase2",
         "interconnections_summary": (
-            "• [8] CxC: Entrada de fondos por cobranza de facturas a clientes y depósitos verificados.\n"
-            "• [9] CxP: Salida de fondos por liquidación de lotes de pagos a proveedores y prestadores de servicios.\n"
-            "• [14] Nómina: Dispersión de sueldos y salarios de colaboradores de la empresa.\n"
-            "• [12] Contabilidad: Sincronización continua de la cuenta 1102 (Bancos) y pólizas de egreso/ingreso."
+            "• [12] Contabilidad (Integración Bidireccional Real): Cada cuenta bancaria (Corriente 1101-01-xx, Ahorros 1101-03-xx, Plazo Fijo 1101-04-xx y Caja 1101-05-xx) se vincula 1-a-1 con su subcuenta auxiliar en el Catálogo Contable; altas de cuentas, ingresos, egresos, intereses, traspasos y pólizas manuales se sincronizan automáticamente en ambos módulos.\n"
+            "• [8] CxC: Entrada de fondos por cobranza de facturas a clientes y alimentación directa de cartera por vencer hacia el Flujo de Efectivo Proyectado (CFO).\n"
+            "• [9] CxP: Salida de fondos por liquidación de lotes de pagos a proveedores y proyección automática de pasivos pendientes en el Flujo de Efectivo Proyectado.\n"
+            "• [14] Nómina & [27] Administración: Dispersión de sueldos y alimentación en vivo de Planilla + Cargas Patronales [14] y Presupuestos por Departamento [27] dentro del Flujo de Efectivo Corporativo Multi-Año."
         ),
         "toc": [
             "1. Definición, Objetivos y Función del Módulo [10] en la Custodia del Efectivo",
-            "2. Posición Global de Liquidez en Tiempo Real: Monedas, Cajas y Bancos",
-            "3. Estructura de Pantallas, Vistas Operativas y Tablero de Tesorería",
-            "4. Procedimiento Operativo N° 1: Registro de Movimientos Bancarios Manuales y Traspasos",
-            "5. Procedimiento Operativo N° 2: Arqueo y Cierre Físico de Caja General",
-            "6. Procedimiento Operativo N° 3: Fondo Fijo de Caja Chica y Reembolso de Gastos Menores",
-            "7. Procedimiento Operativo N° 4: Conciliación Bancaria Automática contra Extracto Bancario",
-            "8. Procedimiento Operativo N° 5: Cierres Diarios de Finanzas y Sello Criptográfico Inmutable",
-            "9. Matriz de Integración con [8] CxC, [9] CxP, [14] Nómina y [12] Contabilidad",
+            "2. Posición Global de Liquidez y Portafolio de Cuentas (Corriente, Ahorros, Plazo Fijo y Caja)",
+            "3. Estructura de Pantallas, 5 Pestañas de Control y Enlace Directo a Contabilidad [12]",
+            "4. Procedimiento Operativo N° 1: Alta de Cuentas Bancarias Integradas (Corriente, Ahorros, Plazo Fijo y Caja)",
+            "5. Procedimiento Operativo N° 2: Traspasos Atómicos entre Cuentas y Póliza de Diario Automática",
+            "6. Procedimiento Operativo N° 3: Fondos Autorizados, Arqueo y Cierre Físico de Caja General y Cajas Chicas",
+            "7. Procedimiento Operativo N° 4: Conciliación Bancaria Automática contra Extracto Bancario y Cierres Diarios",
+            "8. Procedimiento Operativo N° 5: Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año) & Simulador de Inversiones CAPEX",
+            "9. Matriz de Integración Bidireccional con [12] Contabilidad, [8] CxC, [9] CxP, [14] Nómina y [27] Administración",
             "10. Gobernanza de Fondos, Firmas Mancomunadas y Prevención de Fraudes Financieros"
         ],
         "executive_summary": (
-            "El Módulo [10] NyTEX Tesorería & Cuentas Bancarias es el guardián de los recursos líquidos de la empresa. "
-            "Supervisa y controla todas las cuentas bancarias (en moneda nacional y extranjera), las cajas registradoras de sucursales "
-            "y los fondos fijos de caja chica.\n\n"
-            "Ofrece a la Dirección General la visibilidad exacta de 'cuánto dinero tenemos disponible hoy' para operar, "
-            "automatiza la conciliación bancaria y aplica sellos criptográficos inmutables en los cierres de jornada financiera."
+            "El Módulo [10] NyTEX Tesorería & Cuentas Bancarias es el guardián de los recursos líquidos de la empresa y opera en "
+            "integración real y bidireccional con el Módulo [12] Contabilidad Central. Supervisa y controla todo el portafolio financiero "
+            "clasificado en Cuentas Corrientes (1101-01-xx), Cuentas de Ahorros (1101-03-xx), Depósitos a Plazo Fijo (1101-04-xx) "
+            "y Cajas / Efectivo Operativo (1101-05-xx).\n\n"
+            "Incorpora además el tablero corporativo de Flujo de Efectivo Proyectado (CFO) Multi-Año (1 a 5 años / hasta 60 meses), "
+            "que consolida saldos reales en bancos, cobranza CxC [8], costos directos, nómina [14], presupuestos por departamento [27], "
+            "pasivos CxP [9], impuestos, cuotas de deuda e inversiones CAPEX, integrando un Simulador Instantáneo de Inversiones para "
+            "verificar en segundos si el efectivo en bancos alcanzará antes de comprometer cualquier proyecto de capital."
         ),
         "purpose_detail": (
             "La falta de control de tesorería provoca cheques devueltos, comisiones bancarias imprevistas y desfalcos en efectivo. "
@@ -866,9 +869,24 @@ FASE2_MODULES = [
             "+-----------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
-            "La pantalla de Tesorería (/app/tesoreria) muestra KPIs directivos: Liquidez Total Disponible ($), Saldo en Cuentas Bancarias, "
-            "Saldo en Cajas Físicas y Egresos Comprometidos para Hoy. Ofrece pestañas de navegación: [Cuentas Bancarias], "
-            "[Arqueo de Cajas], [Caja Chica], [Conciliación Bancaria] y [Cierres Diarios]."
+            "La pantalla principal de Tesorería (/app/tesoreria) organiza la gestión de liquidez y control financiero en cinco bloques operativos integrados:\n"
+            "### 3.1 Cabecera Operativa y Accesos Rápidos\n"
+            "• Acciones directas: botones [+ Nueva Cuenta Bancaria], [⇄ Traspaso entre Cuentas] y [+ Movimiento Bancario].\n"
+            "• Navegación intermodular: accesos rápidos a [8] CxC, [9] CxP, [12] Contabilidad, [27] Administración (con segregación estricta de funciones: Administración origina obligaciones en CxP [9] pero únicamente Tesorería [10] ejecuta pagos bancarios) y Monitor Financiero.\n"
+            "### 3.2 Filtro por Rango de Fechas y Tablero de KPIs en Vivo\n"
+            "• Barra 📅 Rango de Fechas (KPIs): atajos rápidos (Todo, Hoy, 7 días, 30 días, Mes Actual, Mes Anterior, Año Actual), selectores de calendario Desde / Hasta, botón ✕ Limpiar y exportación directa 📥 CSV.\n"
+            "• Indicadores sincronizados: recalcula en tiempo real Saldo Total en Bancos (al corte de la fecha Hasta), Ingresos Registrados, Egresos / Pagos y Flujo Neto del Período en sincronía exacta con el Libro Mayor de Bancos.\n"
+            "### 3.3 Portafolio de Cuentas Bancarias (Corriente, Ahorros, Plazo Fijo y Caja)\n"
+            "• Filtros por categoría: pestañas interactivas (Todas, Corriente, Ahorros, Plazo Fijo y Caja) con conteo y subtotales en vivo.\n"
+            "• Tarjetas bancarias inteligentes: muestran código de banco, enlace visible a su subcuenta contable (📖 1101-xx-xx), condiciones de tasa/plazo/vencimiento cuando aplica, botón rápido [📈 Intereses] en Ahorros y Plazo Fijo, botón [⇄ Traspasar] y [Conciliar ➔].\n"
+            "### 3.4 Modal Nuevo Movimiento en Tesorería (Terceros y Contrapartida Contable)\n"
+            "• Vinculación de Proveedores y Clientes: cada Egreso puede amarrarse a un Proveedor (subcuenta auxiliar 2101-01-xx y facturas pendientes CxP [9]) y cada Ingreso a un Cliente (subcuenta auxiliar 1105-01-xx y facturas pendientes CxC [8]), actualizando automáticamente su saldo en Business Partners [6].\n"
+            "• Buscador en vivo de Contrapartida Contable [12]: casilla (🔍 Filtrar por código o nombre) que filtra el catálogo de cuentas letra por letra o por código numérico conforme se escribe, con previsualización cuadrada de la póliza antes de guardar.\n"
+            "### 3.5 Libro Mayor de Bancos y Trazabilidad Contable\n"
+            "• Auditoría por fila: despliega cada movimiento del rango seleccionado con los badges de tercero (🤝), factura amortizada (📄) y Póliza Contable vinculada (📖 POL-2026-XXXX).\n"
+            "### 3.6 Pestaña [📈 Flujo de Efectivo Proyectado (CFO)] — Proyección Multi-Año y Simulador CAPEX\n"
+            "• Consolida en vivo el Saldo Inicial Real en Bancos + Cajas, cobranza CxC [8], costos directos (COGS), nómina [14], presupuestos por departamento [27], pasivos CxP [9], impuestos, deuda, financiamiento e inversiones CAPEX en horizontes de 1 a 5 años (12 a 60 meses).\n"
+            "• Incorpora el Simulador Instantáneo de Inversiones (evaluación en vivo de $X en Mes Y / Año Z), Dictamen automático de liquidez (✅ Óptimo / ⚠️ Bajo Colchón / 🔴 Déficit con financiamiento sugerido), gráfica mensual de evolución bancaria, matriz anual/multi-año, control de escenarios ● ON / ○ OFF y exportación a Excel (CSV)."
         ),
         "kpi_table": {
             "widths": [2.2, 1.8, 2.5],
@@ -881,6 +899,71 @@ FASE2_MODULES = [
             ]
         },
         "procedures": [
+            {
+                "title": "Alta de Cuentas Bancarias Integradas (Corriente, Ahorros, Plazo Fijo y Caja)",
+                "callout": {
+                    "title": "INTEGRACIÓN AUTOMÁTICA CON EL CATÁLOGO CONTABLE [12]",
+                    "text": "Toda cuenta bancaria creada desde Tesorería genera automáticamente su subcuenta auxiliar en Contabilidad [12] (Corriente: 1101-01-xx, Ahorros: 1101-03-xx, Plazo Fijo: 1101-04-xx, Caja: 1101-05-xx). Si incluye saldo inicial > $0, se contabiliza automáticamente su póliza de apertura cuadrada.",
+                    "bg": "EFF6FF", "border": "2563EB"
+                },
+                "description": (
+                    "Permite incorporar nuevas cuentas bancarias o instrumentos de inversión al portafolio de tesorería, "
+                    "manteniendo alineación 1-a-1 con el Catálogo Maestro de Cuentas de Contabilidad [12]:\n"
+                    "• Alta bidireccional inteligente: tanto desde [+ Nueva Cuenta Bancaria] en Tesorería como desde [+ Nueva Cuenta Auxiliar] en Contabilidad [12] (donde al elegir la cuenta padre 1101-01, 1101-03, 1101-04 o 1101-05 se autocompleta automáticamente el siguiente código 1101-xx-xx y se abre el recuadro azul 'Integración Automática con Tesorería [10]').\n"
+                    "• Cuenta Corriente (1101-01-xx): Operaciones diarias, cobranza, pagos a proveedores y nómina.\n"
+                    "• Cuenta de Ahorros (1101-03-xx): Reserva líquida remunerada con tasa de interés anual y botón rápido [📈 Intereses].\n"
+                    "• Depósito a Plazo Fijo (1101-04-xx): Inversiones a término con tasa anual (%), plazo en días (30/60/90/180/360) y fecha de vencimiento.\n"
+                    "• Caja / Efectivo (1101-05-xx): Fondos de caja general y cajas chicas operativas."
+                ),
+                "steps": [
+                    "En la cabecera de /app/tesoreria, hacer clic en el botón verde [+ Nueva Cuenta Bancaria].",
+                    "Seleccionar el Tipo de Cuenta Bancaria: Cuenta Corriente, Cuenta de Ahorros, Depósito a Plazo Fijo o Caja / Efectivo.",
+                    "Ingresar el Nombre del Banco / Cuenta (ej. 'Banorte - Cuenta Ahorros Reserva') y, opcionalmente, el Número de Cuenta y la Moneda (USD, MXN, EUR).",
+                    "Para Ahorros o Plazo Fijo, capturar la Tasa de Interés Anual (%); en Plazo Fijo definir además el Plazo en Días y la Fecha de Vencimiento (calculada automáticamente si se omite).",
+                    "Si la cuenta inicia con fondos, capturar el Saldo Inicial ($). Opcionalmente indicar un Código Contable específico o dejarlo vacío para asignación automática bajo 1101-xx-xx.",
+                    "Presionar [Crear Cuenta e Integrar Contabilidad]. La tarjeta aparece de inmediato con su enlace 📖 1101-xx-xx y su subcuenta activa en el Módulo [12] Contabilidad.",
+                    "En cuentas de Ahorros y Plazo Fijo, utilizar el botón rápido [📈 Intereses] de la tarjeta para acreditar rendimientos generando automáticamente el ingreso bancario y su póliza contable."
+                ]
+            },
+            {
+                "title": "Traspasos Atómicos entre Cuentas (Corriente, Ahorros, Plazo Fijo y Caja)",
+                "callout": {
+                    "title": "RECLASIFICACIÓN CONTABLE SIN ALTERAR INGRESOS NI GASTOS",
+                    "text": "Un traspaso entre cuentas propias valida saldo disponible, actualiza ambas cuentas en una sola operación atómica, registra 'Traspaso Salida' y 'Traspaso Entrada' en el Libro Mayor de Bancos y genera una Póliza de Diario cuadrada (Debe: cuenta destino / Haber: cuenta origen) con impacto $0.00 en resultados (P&L).",
+                    "bg": "EEF2FF", "border": "4F46E5"
+                },
+                "description": (
+                    "Permite mover liquidez entre cualquier combinación de cuentas institucionales (Corriente ➔ Ahorros, "
+                    "Corriente ➔ Plazo Fijo, Ahorros ➔ Corriente, Plazo Fijo ➔ Corriente, Banco ⇄ Caja) sin registros manuales duplicados:"
+                ),
+                "steps": [
+                    "Iniciar el traspaso mediante cualquiera de los 3 accesos: botón superior [⇄ Traspaso entre Cuentas], opción [⇄ Traspaso] dentro del modal '+ Movimiento Bancario', o el botón [⇄ Traspasar] en la tarjeta de la cuenta origen.",
+                    "Seleccionar la Cuenta Origen (el sistema muestra su código contable y saldo disponible real) y la Cuenta Destino (debe ser distinta a la origen).",
+                    "Ingresar el Monto ($ USD), el Concepto del Traspaso y la Referencia Bancaria opcional.",
+                    "Verificar la Previsualización de Póliza Automática (Partida Doble): DEBE subcuenta destino (1101-xx-xx) = HABER subcuenta origen (1101-xx-xx).",
+                    "Presionar [Ejecutar Traspaso y Contabilizar]. El sistema descuenta la cuenta origen, acredita la cuenta destino, registra ambos movimientos vinculados ('Traspaso Salida' y 'Traspaso Entrada') con su badge de póliza 📖 POL-2026-XXXX y actualiza la Balanza de Contabilidad [12]."
+                ]
+            },
+            {
+                "title": "Definición, Alta y Modificación de Fondos Autorizados (Cajas Chicas y Caja General)",
+                "callout": {
+                    "title": "CONTROL TOTAL DE FONDOS AUTORIZADOS CON INTEGRACIÓN CONTABLE 1101-05-xx",
+                    "text": "Desde la pestaña [💵 Cajas & Fondos Fijos] el usuario puede crear nuevos Fondos Autorizados (+ Nuevo Fondo Autorizado), modificar el monto autorizado o responsable (✏️ Editar Fondo) con póliza automática de ampliación/reducción, y elegir la cuenta bancaria dispersora al Reponer Fondo.",
+                    "bg": "FFFBEB", "border": "D97706"
+                },
+                "description": (
+                    "Permite definir y administrar tantos Fondos Autorizados (Cajas Chicas o Cajas Generales) como requiera la empresa "
+                    "(administración, planta, sucursales, logística), cada uno vinculado automáticamente a su propia subcuenta contable 1101-05-xx:"
+                ),
+                "steps": [
+                    "Ingresar a /app/tesoreria → pestaña [💵 Cajas & Fondos Fijos] y presionar el botón verde [➕ Nuevo Fondo Autorizado].",
+                    "Elegir el tipo (Caja Chica / Fondo Fijo o Caja General), capturar Nombre, Responsable Custodio, Moneda, Monto del Fondo Autorizado ($) y Cuenta Bancaria de Fondeo.",
+                    "Al guardar, el sistema crea automáticamente su subcuenta auxiliar 1101-05-xx en el Catálogo Contable [12], descuenta el monto del banco elegido y genera la Póliza de Diario de constitución cuadrada.",
+                    "En cada tarjeta de caja se visualiza el enlace directo [📖 1101-05-xx] hacia Contabilidad [12] (y en la pestaña de Bancos la cuenta de efectivo BCO-CAJA-03 se clasifica correctamente dentro de la categoría Caja).",
+                    "Para modificar el Fondo Autorizado, responsable, nombre o banco de fondeo, presionar [✏️ Editar Fondo] en la tarjeta de la caja: si el fondo se amplía o se reduce, el sistema ajusta automáticamente efectivo y banco, genera la Póliza de Diario de ampliación/reintegro y deja registro en la bitácora de auditoría.",
+                    "Al presionar [Reponer Fondo] en cualquier Caja Chica, se abre un modal con el cálculo exacto del monto a reponer (Fondo Autorizado - Saldo Actual) y un selector de cuenta bancaria para elegir desde qué banco se dispersa la reposición."
+                ]
+            },
             {
                 "title": "Arqueo y Cierre Físico de Caja General",
                 "callout": {
@@ -916,6 +999,26 @@ FASE2_MODULES = [
                     "Generar las pólizas de ajuste para comisiones o intereses devengados.",
                     "Hacer clic en [🔒 APLICAR SELLO DE CONCILIACIÓN]. El mes bancario queda cerrado e inmutable."
                 ]
+            },
+            {
+                "title": "Flujo de Efectivo Proyectado Corporativo (CFO Multi-Año) & Simulador de Inversiones CAPEX",
+                "callout": {
+                    "title": "PRUEBA DE ESTRÉS DE CAJA ANTES DE INVERTIR (ESTÁNDAR CFO / NIC 7)",
+                    "text": "Permite validar en segundos si el efectivo proyectado en bancos alcanzará al incorporar una inversión de $X en un mes y año específicos, considerando simultáneamente todos los costos, nómina [14], presupuestos por departamento [27], CxP [9], impuestos y cuotas de deuda.",
+                    "bg": "EEF2FF", "border": "4F46E5"
+                },
+                "description": (
+                    "Accesible desde la 5.ª pestaña [📈 Flujo de Efectivo Proyectado (CFO)] en /app/tesoreria (o mediante el botón directo [📈 Flujo Corporativo & Bancos [10] ➔] en Administración [27]):\n"
+                    "• Cascada corporativa completa mes a mes (1 a 5 años / hasta 60 meses): Saldo Inicial Real en Bancos + Cajas ➔ (+) Entradas (CxC [8], Ventas Proyectadas, Financiamiento) ➔ (-) Costos Directos ➔ (-) Gastos Operativos, Nómina [14] y Presupuestos Deptos. [27] ➔ (-) Pasivos, CxP [9], Impuestos y Deuda ➔ (=) Flujo Operativo Neto ➔ (-) Inversiones CAPEX ➔ (=) Saldo Final en Bancos.\n"
+                    "• Dictamen automático de viabilidad: evalúa cada mes frente al Colchón Mínimo configurable en bancos, marcando en verde (✅ Óptimo), ámbar (⚠️ Bajo Colchón) o rojo (🔴 DÉFICIT) e indicando el mes crítico exacto y el monto mínimo de financiamiento requerido."
+                ),
+                "steps": [
+                    "Ingresar a /app/tesoreria y abrir la pestaña [📈 Flujo de Efectivo Proyectado (CFO)].",
+                    "Definir Año Inicial, Horizonte de Proyección (1 a 5 años), Colchón Mínimo en Bancos ($ USD) y activar/desactivar las fuentes ERP en vivo (CxC [8]/CxP [9], Nómina [14], Presupuestos Deptos. [27]).",
+                    "Para probar una inversión sin alterar todavía los registros oficiales, usar el panel [🧪 Simulador Instantáneo de Inversión]: escribir el concepto, digitar el Monto ($ USD) y elegir Mes y Año en el calendario; verificar al instante el Saldo Antes, Saldo Después, Saldo Mínimo Posterior y el dictamen (✅ SÍ ALCANZA / ⚠️ BAJO COLCHÓN / 🔴 NO ALCANZA).",
+                    "Si se aprueba el proyecto, pulsar [💾 Guardar en Flujo Oficial] o crear nuevas partidas con [💎 + Programar Inversión (CAPEX)] o [+ Nueva Partida (Ingreso / Costo / Gasto / Pasivo / Financiamiento)] indicando frecuencia y % de crecimiento anual.",
+                    "Consultar la gráfica mensual de evolución bancaria, alternar entre cada año y [📊 Resumen Multi-Año], encender/apagar partidas con [● ON / ○ OFF] para comparar escenarios y pulsar [📥 Exportar Excel (CSV)] para juntas directivas."
+                ]
             }
         ],
         "governance_text": (
@@ -941,10 +1044,13 @@ FASE2_MODULES = [
             "widths": [1.4, 1.8, 1.3, 2.0],
             "headers": ["Módulo Origen", "Evento Disparador", "Módulo Destino", "Impacto Operativo y Contable"],
             "data": [
-                ["[8] CxC", "Cobro Confirmado", "[10] Tesorería", "Incrementa saldo en la cuenta bancaria de destino."],
-                ["[9] CxP", "Liquidación de Pasivo", "[10] Tesorería", "Descuenta fondos de la cuenta pagadora seleccionada."],
-                ["[10] Tesorería", "Conciliación de Comisión", "[12] Contabilidad", "Póliza de Gasto: Cargo Gastos Financieros, Abono a Bancos."],
-                ["[14] Nómina", "Dispersión de Sueldos", "[10] Tesorería", "Debita el importe global de nómina de la cuenta concentradora."]
+                ["[10] Tesorería", "Alta de Cuenta Bancaria (Corriente/Ahorros/Plazo Fijo/Caja)", "[12] Contabilidad", "Crea subcuenta auxiliar 1101-01/03/04/05-xx en Catálogo y póliza de apertura si lleva saldo inicial."],
+                ["[10] Tesorería", "⇄ Traspaso entre Cuentas", "[12] Contabilidad", "Póliza de Diario cuadrada: Debe cuenta contable destino / Haber cuenta contable origen (sin alterar P&L)."],
+                ["[10] Tesorería", "📈 Acreditación de Intereses (Ahorros / Plazo Fijo)", "[12] Contabilidad", "Póliza de Ingreso: Debe 1101-03/04-xx (Banco), Haber 4102-01 Otros Ingresos Financieros."],
+                ["[12] Contabilidad", "Alta de Cuenta Auxiliar 1101-* o Póliza Manual Bancaria", "[10] Tesorería", "Sincronización inversa automática: crea la cuenta bancaria y refleja saldo y movimiento en Tesorería."],
+                ["[8] CxC / [9] CxP", "Cobro Cliente / Pago Proveedor", "[10] Tesorería", "Actualiza el saldo bancario y genera póliza vinculada a la subcuenta real del banco."],
+                ["[14] Nómina", "Dispersión de Sueldos / Planilla Activa", "[10] Tesorería", "Debita nómina real y alimenta automáticamente el gasto mensual de planilla + cargas patronales en el Flujo de Efectivo Proyectado (CFO)."],
+                ["[27] Administración", "Presupuestos por Departamento (Mensual/Multi-Año)", "[10] Tesorería", "Inyecta automáticamente las partidas presupuestarias por departamento en el Flujo de Efectivo Corporativo Multi-Año."]
             ]
         }
     },
@@ -1381,4 +1487,121 @@ FASE2_MODULES = [
             ]
         }
     }
+
+    ,
+    {
+        "num": "27",
+        "name": "Administración & Servicios Generales",
+        "folder_name": "Modulo 27 NyTEX Administracion",
+        "phase_label": "FASE 2: NYTEX EXPRESS",
+        "phase_dir": "Fase 2 Express",
+        "macro_area": "Gobernanza Interna, Contratos & Servicios Generales",
+        "circuit": "Circuito Administrativo-Financiero con Segregación de Funciones",
+        "subtitle": "Gestión de Contratos y Vencimientos, Solicitudes Internas con Permisos por Jefatura/Departamento, SLA e Historial Secuencial Bidireccional, Resguardos de Activos, Flota Vehicular, Bóveda Documental y Presupuesto por Departamento con Calendario y Flujo Multi-Año",
+        "entities": "AdminContract, AdminRequest (con responsesLog bidireccional y SLA), AdminAssetCustody, AdminFleetVehicle, AdminDocument, AdminBudgetLine (por Departamento, Mes/Año y monthlyPlan)",
+        "routes": "/app/administracion | /api/administracion/*",
+        "interconnections_summary": "• [9] CxP: Recepción automática de facturas de contratos, solicitudes internas y flota enviadas desde Administración, imputándose automáticamente al departamento y cuenta contable del presupuesto.\n• [10] Tesorería: Segregación estricta de funciones — Tesorería ejecuta el pago bancario y Administración visualiza en vivo el estado 'Pagado en Tesorería' sin acceder a saldos bancarios; además los Presupuestos por Departamento [27] alimentan automáticamente el Flujo de Efectivo Proyectado Corporativo (CFO) en Tesorería [10] (acceso directo con botón [📈 Flujo Corporativo & Bancos [10] ➔]).\n• [11] Activos Fijos & [13] RRHH: Sincronización automática de custodios en actas de resguardo y catálogo de empleados autorizados (Solicitantes, Jefaturas por Departamento y Gerencias de Acceso Total).\n• [12] Contabilidad Central: Provisión automática en partida doble sobre subcuentas de gastos administrativos (6102-02 a 6102-06) y control presupuestario en vivo por departamento.",
+        "toc": [
+            "1. Definición, Objetivos y Rol del Módulo [27] en el Orden Interno Corporativo",
+            "2. Principio de Segregación de Funciones: Administración [27] vs. Finanzas [10] y Contabilidad [12]",
+            "3. Estructura de Pantallas, Perfiles de Acceso, Tablero SLA y Vistas Operativas",
+            "4. Procedimiento Operativo N° 1: Gestión de Contratos, Licencias y Envío de Obligaciones a CxP [9]",
+            "5. Procedimiento Operativo N° 2: Solicitudes Internas por Departamento, Autorización de Roles, SLA, Rechazos e Historial de Conversaciones Secuenciales",
+            "6. Procedimiento Operativo N° 3: Actas de Resguardo de Activos [11]/[13] y Control de Flota Vehicular",
+            "7. Procedimiento Operativo N° 4: Bóveda Documental y Presupuesto por Departamento con Calendario Mensual/Anual y Flujo Multi-Año",
+            "8. Matriz de Integración con CxP [9], Tesorería [10], Activos Fijos [11], Contabilidad [12] y RRHH [13]",
+            "9. Control Interno, Permisos RBAC y Reglas de Oro de la Gestión Administrativa"
+        ],
+        "executive_summary": "El Módulo [27] NyTEX Administración & Servicios Generales centraliza la columna vertebral operativa de la empresa: contratos de arrendamiento, pólizas de seguros, licencias municipales, solicitudes internas segregadas por departamento destino con control de SLA y conversaciones secuenciales bidireccionales, resguardos de activos asignados a colaboradores, control de flota vehicular, bóveda documental corporativa y presupuesto operativo por departamento con calendario mensual/anual y proyección multi-año.\n\nSu arquitectura implementa Segregación Activa de Funciones frente a Finanzas: Administración origina compromisos, aprueba servicios y envía obligaciones a Cuentas por Pagar [9] sin acceso a saldos bancarios ni pólizas contables; Tesorería [10] conserva en exclusiva la custodia de bancos, refleja automáticamente 'Pagado en Tesorería' y consolida los presupuestos de cada departamento dentro del Flujo de Efectivo Proyectado Corporativo (CFO).",
+        "purpose_detail": "Cuando no existe un módulo administrativo dedicado, las solicitudes internas se pierden en chats informales sin trazabilidad ni fechas límite, los contratos vencen sin aviso y cada departamento desconoce cuánto presupuesto le queda disponible.\n\nNyTEX Administración [27] ordena todos los recursos y servicios internos en cuatro pestañas integradas, conectándose en tiempo real con CxP [9], Tesorería [10], Activos Fijos [11], Contabilidad [12] y RRHH [13] para eliminar recapturas, asegurar trazabilidad conversacional completa y proteger la gobernanza financiera.",
+        "without_module_impact": "Operar sin un módulo propio de Administración ocasiona:\n1. Vencimiento inadvertido de licencias municipales, pólizas de seguro y contratos de arrendamiento con multas o pérdida de cobertura.\n2. Requerimientos internos sin responsable ni control de SLA (atrasos ocultos, rechazos sin motivo documentado e historiales fragmentados).\n3. Pérdida de trazabilidad sobre qué empleado custodia laptops, equipos o vehículos de la empresa.\n4. Falta de control presupuestario por departamento y dificultad para alimentar el flujo de efectivo multi-año de Tesorería [10].",
+        "ecosystem_context": "El Módulo [27] opera como puente operativo entre los departamentos internos de la empresa y el núcleo financiero [9]-[10]-[12]. Cada obligación aprobada viaja como factura provisionada a CxP [9] y Contabilidad [12] (subcuentas 6102-02 a 6102-06), y cada partida presupuestaria asignada por departamento y mes/año alimenta directamente el Flujo de Efectivo Proyectado Corporativo en Tesorería [10].",
+        "circuit_diagram": "+-----------------------------------------------------------------------------------------+\n|         CIRCUITO ADMINISTRATIVO CON SEGREGACIÓN DE FUNCIONES (MÓDULO [27])              |\n+-----------------------------------------------------------------------------------------+\n|  [27] ADMINISTRACIÓN       ➔  [9] CxP & [12] CONTAB.  ➔  [10] TESORERÍA                 |\n|   - Contratos y licencias      - Factura CXP-2026-XX      - Pago bancario autorizado    |\n|   - Solicitudes + SLA/Chat     - Póliza Diario 6102-xx    - Estado: Pagado en Tesorería |\n|   - Presupuesto por Depto      - Cruce CxP por Depto      - Flujo Corporativo CFO [10]  |\n+-----------------------------------------------------------------------------------------+",
+        "screen_structure": "La pantalla de Administración & Servicios Generales (/app/administracion) organiza la gestión interna en cinco bloques operativos con segregación financiera activa:\n\n### 3.1 Cabecera Operativa y Segregación con Finanzas\n• Insignia de Seguridad: indicador visible 🛡️ Segregación Activa con Finanzas que confirma la separación entre operación administrativa y manejo de bancos.\n• Acciones directas: botones [+ Nuevo Contrato], [+ Nueva Solicitud] y [+ Resguardo Activo], junto con accesos intermodulares a [9] CxP, [10] Tesorería, [11] Activos Fijos y [13] RRHH.\n\n### 3.2 Tablero de Control Superior (KPIs en Vivo)\n• Contratos & Licencias: conteo total y semáforo en vivo de vigentes, por vencer (≤30 días) y vencidos.\n• Solicitudes Internas: tickets abiertos y alerta de atrasadas/urgentes.\n• Activos & Flota Operativa: número de resguardos vigentes y unidades vehiculares operativas.\n• Presupuesto Administrativo: porcentaje ejecutado en vivo (incluyendo obligaciones enviadas a CxP), monto pendiente en CxP y monto pagado por Tesorería [10].\n\n### 3.3 Pestaña Solicitudes Internas & Mantenimiento (Permisos, SLA y Conversación Secuencial)\n• Control de Perfil de Acceso Activo: selector de vista entre 👑 Gerencia General (Acceso Total), 🔒 Gerencia/Jefatura de Departamento (bandeja exclusiva de su área) y 👤 Solicitante Autorizado (solo sus propias solicitudes), configurable en [⚙️ Autorizar Solicitantes y Gerencias].\n• Tablero de 6 Estados y SLA: tarjetas interactivas [Requeridas], [En Proceso], [En Tiempo], [Atrasadas], [Finalizadas] y [⛔ Rechazadas], más el panel [📊 Vista Global por Departamento Destino] (clic para filtrar) y pestañas de filtro incluyendo [Aprobada], [Rechazada] y [Enviada a CxP].\n• Conversación Secuencial Completa y Vista Global: cada tarjeta despliega por defecto el hilo cronológico completo (#1 Solicitud inicial ➔ #2, #3… respuestas de Jefatura/Gerencia, seguimientos del Solicitante y acciones Aprobar/CxP/Finalizar/Rechazar), con botón [▲ Ocultar / 📜 Ver historial completo] y selector entre [📋 Por Solicitud] y [📜 Todas las Conversaciones en Orden Secuencial].\n\n### 3.4 Pestaña Contratos, Resguardos de Activos & Flota Vehicular\n• Contratos y Vencimientos: semáforo automático (🟢 Vigente, 🟡 Por Vencer, 🔴 Vencido), renovación y botón [📤 Enviar a CxP [9]].\n• Actas de Resguardo [11]/[13] y Flota Vehicular: custodia de equipos sincronizada con Activos Fijos [11] y RRHH [13], odómetro, combustible/talleres y provisión a CxP [9].\n\n### 3.5 Pestaña Bóveda Documental & Presupuesto por Departamento (Calendario y Flujo Multi-Año)\n• Presupuesto por Departamento en Vivo: tarjetas consolidadas por departamento (clic para filtrar), filtros por Departamento, Año y Mes, y acceso directo [📈 Flujo Corporativo & Bancos [10] ➔].\n• Dos Vistas de Presupuesto: [📋 Vista por Partidas] (con barras de ejecución y cruce automático CxP [9] sin doble conteo) y [💵 Flujo de Efectivo Mensual / Multi-Año] (matriz Ene–Dic por año y total acumulado multi-año).\n• Bóveda Documental Corporativa: archivo clasificado por confidencialidad (Uso Interno, Confidencial, Restringido Gerencia) para escrituras, actas, poderes y matrículas.",
+        "kpi_table": {
+            "widths": [2.2, 2.8, 1.8],
+            "headers": ["Indicador KPI", "Fórmula / Fuente en Vivo", "Objetivo de Control"],
+            "data": [
+                ["Contratos Por Vencer / Vencidos", "Conteo dinámico según fecha fin y alerta (30 días)", "0 vencidos; renovación anticipada"],
+                ["Solicitudes por Estado y SLA", "Requeridas, En Proceso, En Tiempo, Atrasadas, Finalizadas y Rechazadas", "Cero solicitudes atrasadas fuera de SLA"],
+                ["Activos en Resguardo / Flota", "Actas activas [11]/[13] y unidades operativas", "100% de activos con custodio asignado"],
+                ["Ejecución Presupuesto por Depto.", "(Ejecutado Base + CxP [9] del Depto.) / Presupuesto Asignado", "Mantener desviación ≤ 100% por departamento y año"]
+            ]
+        },
+        "procedures": [
+            {
+                "title": "4. Procedimiento Operativo N° 1: Gestión de Contratos y Envío a CxP [9]",
+                "callout": {"title": "SEGREGACIÓN ACTIVA CON FINANZAS", "text": "Administración genera la obligación en CxP [9] y la póliza de provisión en Contabilidad [12], pero nunca debita cuentas bancarias. Solo Tesorería [10] ejecuta el pago.", "bg": "EFF6FF", "border": "2563EB"},
+                "description": "Permite controlar arrendamientos, pólizas de seguro, licencias municipales y servicios recurrentes, enviando sus cobros periódicos a CxP [9] con un clic.",
+                "steps": [
+                    "Ingresar a Módulo [27] Administración y abrir la pestaña 📋 Contratos, Licencias & Vencimientos.",
+                    "Hacer clic en [+ Nuevo Contrato], seleccionar categoría, proveedor (Business Partners [6]), cuenta de gasto 6102-xx, monto periódico y fechas de vigencia.",
+                    "Monitorear el semáforo automático (🟢 Vigente, 🟡 Por Vencer, 🔴 Vencido) y usar [🔄 Renovar] al extender una vigencia.",
+                    "Cuando corresponda emitir el pago del período, presionar [📤 Enviar a CxP [9]]: el sistema crea automáticamente la factura CXP-2026-XXXX, actualiza el saldo del proveedor y genera la póliza de Diario cuadrada en Contabilidad [12].",
+                    "Verificar en la columna Estado Financiero cuando Tesorería [10] liquide la factura (cambia automáticamente a ✓ Pagado en Tesorería [10])."
+                ]
+            },
+            {
+                "title": "5. Procedimiento Operativo N° 2: Solicitudes Internas por Departamento, SLA, Rechazos y Conversaciones Secuenciales",
+                "callout": {"title": "GOBERNANZA POR DEPARTAMENTO Y CONVERSACIÓN BIDIRECCIONAL", "text": "Cada solicitud se dirige a un Departamento Destino específico. Solo la Jefatura de ese departamento y Gerencia General pueden aprobar, rechazar o cambiar el estado, mientras que el Solicitante autorizado puede consultar todo el historial secuencial y enviar mensajes de seguimiento.", "bg": "ECFDF5", "border": "059669"},
+                "description": "Centraliza y segrega requerimientos internos con control estricto de permisos, fechas límite SLA, motivos de rechazo y trazabilidad secuencial completa:",
+                "steps": [
+                    "Configurar permisos en [⚙️ Autorizar Solicitantes y Gerencias]: activar qué colaboradores de RRHH [13] pueden emitir solicitudes y designar Jefaturas por Departamento o Gerentes con Acceso Total.",
+                    "Pulsar [+ Registrar Solicitud], elegir Solicitante Autorizado, seleccionar el [Departamento Destino] del catálogo de la empresa, definir prioridad (que calcula automáticamente la Fecha Límite SLA), monto estimado y notas.",
+                    "Filtrar la bandeja usando las 6 tarjetas KPI/SLA ([Requeridas], [En Proceso], [En Tiempo], [Atrasadas], [Finalizadas], [⛔ Rechazadas]), el panel [📊 Vista Global por Departamento Destino] o las pestañas de filtro ([Aprobada], [Rechazada], [Enviada a CxP]).",
+                    "Para responder, aprobar o rechazar: pulsar [💬 Contestar], redactar el dictamen oficial (obligatorio para documentar las razones si se rechaza) y seleccionar el estado ([En Proceso], [Aprobada], [Finalizada] o [Rechazada]); las acciones rápidas [✓ Aprobar], [📤 Enviar a CxP [9]] y [✓ Finalizar] también quedan registradas automáticamente en el historial.",
+                    "Para dar seguimiento como Solicitante: pulsar [💬 Responder / Seguimiento] para agregar mensajes en orden secuencial sin alterar estados ni aprobaciones.",
+                    "Consultar toda la conversación directamente abierta en cada tarjeta (#1 Solicitud inicial ➔ #2, #3…) o cambiar a la vista [📜 Todas las Conversaciones en Orden Secuencial] para ver en una sola línea de tiempo todos los mensajes de las solicitudes filtradas."
+                ]
+            },
+            {
+                "title": "6. Procedimiento Operativo N° 3: Actas de Resguardo [11]/[13] y Flota Vehicular",
+                "callout": {"title": "INTEGRACIÓN REAL CON ACTIVOS FIJOS [11] Y RRHH [13]", "text": "Cada resguardo actualiza automáticamente el campo de asignación en Activos Fijos [11] con el custodio oficial de RRHH [13].", "bg": "EFF6FF", "border": "2563EB"},
+                "description": "Garantiza el control físico de equipos de cómputo, mobiliario y vehículos corporativos.",
+                "steps": [
+                    "Abrir la pestaña 🚗 Resguardos de Activos & Flota y pulsar [+ Asignar Activo].",
+                    "Seleccionar el activo del catálogo de Activos Fijos [11], el colaborador custodio de RRHH [13], número de serie y condición física.",
+                    "Al emitir el resguardo, Activos Fijos [11] queda sincronizado con el nombre del custodio y el folio RES-2026-XXXX.",
+                    "En la sección de Flota Vehicular, usar [+ Bitácora / Gasto] para registrar cargas de combustible, kilometraje o talleres y marcar 'Enviar factura automáticamente a CxP [9]'."
+                ]
+            },
+            {
+                "title": "7. Procedimiento Operativo N° 4: Presupuesto por Departamento con Calendario, Flujo Multi-Año y Bóveda Documental",
+                "callout": {"title": "PRESUPUESTO POR DEPARTAMENTO CONECTADO AL FLUJO CORPORATIVO [10]", "text": "Las partidas presupuestarias se asignan por Departamento, Mes y Año (con proyección automática de 1 a 10 años), se cruzan en vivo con CxP [9] sin doble conteo y alimentan el Flujo de Efectivo Proyectado Corporativo (CFO) en Tesorería [10].", "bg": "FFFBEB", "border": "D97706"},
+                "description": "Permite planificar y controlar el gasto administrativo por área y horizonte multi-año, además de resguardar documentos legales en la bóveda corporativa:",
+                "steps": [
+                    "Abrir la pestaña 🗂️ Bóveda Documental & Presupuesto y hacer clic en [+ Nueva Partida] (o en [✏️ Ajustar] sobre una partida existente).",
+                    "Seleccionar el [Departamento de la Empresa *] y elegir el periodo usando el selector tipo calendario: [📅 Mes] (calendario nativo Mes/Año) o [📆 Año (12m)] (con cuadrícula editable Enero–Diciembre y botón [⚖️ Distribuir monto ÷ 12 meses]).",
+                    "Para documentar un flujo de efectivo a varios años, elegir en [📈 Proyección de Flujo de Efectivo a Varios Años] un horizonte de 1 a 10 años y opcionalmente un % de ajuste/inflación anual; al guardar se generan automáticamente las partidas proyectadas año por año.",
+                    "Utilizar las tarjetas de [🏢 Presupuesto Consolidado por Departamento] y los filtros de Departamento, Año y Mes, o cambiar a la vista [💵 Flujo de Efectivo Mensual / Multi-Año] para revisar la matriz Ene–Dic y el total acumulado multi-año.",
+                    "Pulsar [📈 Flujo Corporativo & Bancos [10] ➔] para evaluar el impacto consolidado junto con saldos bancarios, CxC, costos, nómina, pasivos e inversiones CAPEX en Tesorería [10].",
+                    "En la Bóveda Documental, usar [+ Archivar Documento] para catalogar escrituras, actas, poderes y certificaciones con nivel de confidencialidad y fecha de vencimiento."
+                ]
+            }
+        ],
+        "governance_text": "El Módulo [27] refuerza el control interno corporativo mediante segregación estricta de funciones: cada Jefatura de Departamento solo visualiza y contesta las solicitudes dirigidas a su área, los Solicitantes solo pueden ver y dar seguimiento a sus propias solicitudes, Gerencia General posee visibilidad transversal y nadie en Administración accede a cuentas bancarias ni altera asientos contables. Toda acción queda sellada en el historial secuencial y en la Bitácora de Auditoría (AuditLog).",
+        "rbac_table": {
+            "widths": [1.8, 2.6, 2.4],
+            "headers": ["Rol Corporativo", "Permisos en Módulo [27]", "Restricción de Control Interno"],
+            "data": [
+                ["Gerencia General (Acceso Total)", "Visibilidad total de departamentos, aprobar/rechazar solicitudes, presupuestos multi-año y bóveda", "Sin acceso a dispersión bancaria en Tesorería [10]"],
+                ["Jefatura de Departamento", "Ver y contestar exclusivamente solicitudes dirigidas a su departamento, aprobar, rechazar con motivo y enviar a CxP [9]", "No puede ver ni intervenir en solicitudes de otros departamentos"],
+                ["Solicitante Autorizado", "Registrar solicitudes dirigidas a cualquier departamento, ver historial secuencial completo y enviar seguimiento", "No puede aprobar, rechazar, cambiar estados ni enviar a CxP [9]"],
+                ["Tesorería / Finanzas [10]", "Ejecuta pagos bancarios de CxP [9] y consolida presupuestos [27] en el Flujo de Efectivo Proyectado (CFO)", "Mantiene custodia exclusiva de bancos, cajas e inversiones CAPEX"]
+            ]
+        },
+        "golden_rules": "1. Nunca gestionar contratos, pólizas o permisos fuera del calendario de vencimientos del Módulo [27].\n2. Toda solicitud interna debe canalizarse con Solicitante Autorizado y Departamento Destino definidos; si se rechaza, documentar obligatoriamente las razones en el dictamen.\n3. Enviar siempre las obligaciones aprobadas a CxP [9] mediante el botón integrado para imputación automática al departamento/cuenta 6102-xx y pago exclusivo por Tesorería [10].\n4. Mantener actualizadas las partidas presupuestarias por departamento, mes y año para proyectar con precisión el flujo de efectivo multi-año en Tesorería [10].",
+        "integration_table": {
+            "widths": [1.8, 2.5, 2.5],
+            "headers": ["Módulo Conectado", "Dirección y Flujo de Datos", "Impacto Operativo / Contable"],
+            "data": [
+                ["[9] Cuentas por Pagar", "Administración [27] ➔ CxP [9]", "Crea factura CXP-2026-XXXX, actualiza proveedor [6] y descuenta el presupuesto del departamento correspondiente"],
+                ["[10] Tesorería & Bancos", "Administración [27] ↔ Tesorería [10]", "Refleja 'Pagado en Tesorería' sin exponer bancos e inyecta presupuestos por departamento en el Flujo Proyectado CFO [10]"],
+                ["[11] Activos Fijos", "Administración [27] ↔ Activos [11]", "Sincroniza custodio real del equipo y cambios a mantenimiento"],
+                ["[12] Contabilidad Central", "Administración [27] ➔ Contabilidad [12]", "Genera póliza Diario cuadrada en subcuentas 6102-02 a 6102-06"],
+                ["[13] RRHH", "RRHH [13] ➔ Administración [27]", "Provee catálogo oficial de empleados para autorización de solicitantes, jefaturas, resguardos y flota"]
+            ]
+        }
+    }
+
 ]

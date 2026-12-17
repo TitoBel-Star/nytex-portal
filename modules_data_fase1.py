@@ -17,6 +17,7 @@ FASE1_MODULES = [
         "entities": "Cotizaciones, Órdenes de Venta (OV-XXXX), Facturas CFDI / DTE, Clientes y Líneas de Pedido",
         "routes": "/app/ventas, /app/circuito-fase1",
         "interconnections_summary": (
+            "• [2] CRM: Recepción automática de cotizaciones aprobadas (SO-XXXX) y retorno en tiempo real al facturar (Facturar ➔ CxC): marca la tarjeta del CRM con la etiqueta ✓ Facturada (FAC-XXXX) y la mueve automáticamente a la columna Facturado del Kanban.\n"
             "• [3] Inventario: Descuento inmediato de existencias físicas y reserva de stock comprometido.\n"
             "• [17] WMS: Disparo automático de la orden de preparación (Picking y Packing) al confirmar pedido.\n"
             "• [7] Logística: Disparo automático de Orden de Embarque, Guía de Remisión y Hoja de Ruta para pedidos con entrega a domicilio.\n"
@@ -26,13 +27,13 @@ FASE1_MODULES = [
         "toc": [
             "1. Definición, Objetivos y Función del Módulo [1] en el Ecosistema Comercial",
             "2. Ubicación en el Macrocircuito Order-to-Cash (O2C)",
-            "3. Estructura de Pantallas, Vistas Operativas y Tarjetas KPI",
+            "3. Estructura de Pantallas, Vistas Operativas, Barra de Acciones y Tarjetas KPI",
             "4. Procedimiento Operativo N° 1: Captura de Nueva Cotización y Búsqueda Predictiva de SKUs",
             "5. Procedimiento Operativo N° 2: Confirmación de Pedido y Disparo Automático a WMS [17]",
-            "6. Procedimiento Operativo N° 3: Facturación Electrónica (DTE) y Generación de Cartera en CxC [8]",
+            "6. Procedimiento Operativo N° 3: Facturación Electrónica (DTE), Generación de CxC [8] y Sincronización a CRM [2]",
             "7. Procedimiento Operativo N° 4: Tratamiento de Ventas de Mostrador y Clientes sin Registro Previo",
-            "8. Procedimiento Operativo N° 5: Anulaciones, Notas de Crédito y Reversión de Inventario",
-            "9. Matriz de Integración e Interconexión con [3] Inventario, [17] WMS, [7] Logística, [8] CxC y [12] Contabilidad",
+            "8. Procedimiento Operativo N° 5: Anulaciones y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)",
+            "9. Matriz de Integración e Interconexión con [2] CRM, [3] Inventario, [17] WMS, [7] Logística, [8] CxC y [12] Contabilidad",
             "10. Gobernanza Comercial, Segregación de Funciones (SoD) y Reglas de Auditoría"
         ],
         "executive_summary": (
@@ -70,9 +71,10 @@ FASE1_MODULES = [
             "+-----------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
-            "La pantalla principal de NyTEX Ventas (/app/ventas) cuenta con una barra superior de KPIs en vivo, "
-            "un selector de filtros rápidos (Todas, Cotizaciones, En Proceso, Entregadas, Facturadas) y un botón de acción principal "
-            "[+ NUEVA ORDEN / COTIZACIÓN]. La tabla operativa despliega Folio, Cliente, Fecha, Total, Estado y Botones de Acción Rápida."
+            "La pantalla principal de NyTEX Ventas (/app/ventas) cuenta con una barra superior de KPIs en vivo (Total Facturado, Órdenes Totales, En Flujo WMS/Logística y Cotizaciones Abiertas), "
+            "filtros rápidos (Todas, Cotizaciones, En Proceso, Entregadas, Canceladas), buscador por folio/cliente/SKU y cuatro acciones superiores: "
+            "[Actualizar], [🗑️ Limpiar Ventas y Facturas], [⚡ Monitor Trazabilidad O2C] y [+ NUEVA ORDEN / COTIZACIÓN]. "
+            "La tabla operativa despliega Folio (incluyendo origen CRM si aplica), Cliente, Términos y Pago, Total USD, Estado Operativo, Facturación CxC y Botones de Acción Rápida (Detalle, Ticket, Confirmar ➔ WMS, Entrega Bodega, 🧾 Facturar ➔ CxC y Anular)."
         ),
         "kpi_table": {
             "widths": [2.2, 1.8, 2.5],
@@ -134,21 +136,20 @@ FASE1_MODULES = [
                 ]
             },
             {
-                "title": "Facturación Electrónica (DTE / CFDI) y Generación de CxC [8]",
+                "title": "Facturación Electrónica (DTE / CFDI), Generación de CxC [8] y Sincronización con CRM [2]",
                 "callout": {
-                    "title": "TIMBRADO Y PÓLIZA CONTABLE INMEDIATA",
-                    "text": "La emisión de la factura es irreversible. Descuenta el inventario físico en Kardex y genera la póliza automática en [12] Contabilidad.",
+                    "title": "TIMBRADO, PÓLIZA CONTABLE Y CIERRE AUTOMÁTICO EN CRM",
+                    "text": "La emisión de la factura (🧾 Facturar ➔ CxC) es irreversible: genera el folio FAC-XXXX en [8] CxC, asienta la póliza automática en [12] Contabilidad y, si la orden proviene de [2] CRM, etiqueta la tarjeta como ✓ Facturada y la traslada automáticamente a la columna Facturado del tablero Kanban.",
                     "bg": "FEF2F2", "border": "DC2626"
                 },
                 "description": (
                     "Al completarse el surtido o acordarse el despacho, se procede a emitir el comprobante tributario definitivo."
                 ),
                 "steps": [
-                    "Seleccionar la orden en estado 'Listo para Facturar' o 'Entregada'.",
-                    "Hacer clic en el botón [🧾 Facturar ➔ CxC].",
-                    "Confirmar la serie fiscal, el método de pago y el uso de comprobante fiscal.",
-                    "El motor tributario de NyTEX sella digitalmente el DTE con el Ministerio de Hacienda / SAT.",
-                    "El sistema genera la cuenta por cobrar en [8] CxC y asienta la Póliza de Diario en [12] Contabilidad."
+                    "Ubicar la orden (propia o recibida desde [2] CRM) en la tabla de Ventas.",
+                    "Hacer clic en el botón morado [🧾 Facturar ➔ CxC].",
+                    "El motor de NyTEX emite el folio fiscal FAC-2026-XXXX, registra la cuenta por cobrar en [8] CxC y asienta la Póliza de Diario en [12] Contabilidad.",
+                    "Automáticamente el sistema notifica al CRM (vía servidor y canal en vivo) para colocar la etiqueta verde [✓ Facturada] y mover la oportunidad a la columna [Facturado]."
                 ]
             },
             {
@@ -164,6 +165,24 @@ FASE1_MODULES = [
                     "Agregar los productos entregados al momento al comprador.",
                     "Seleccionar método de pago inmediato (Efectivo / Tarjeta).",
                     "Hacer clic en [Facturar y Cobrar Mostrador]. El ticket/factura se imprime y el stock se rebaja al instante."
+                ]
+            },
+            {
+                "title": "Anulación Individual y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)",
+                "callout": {
+                    "title": "CONTROL DE LIMPIEZA TOTAL (AMBIENTES DE PRUEBA / DEMO)",
+                    "text": "El botón [🗑️ Limpiar Ventas y Facturas] exige confirmación explícita y reinicia únicamente Ventas, CxC, tareas WMS, despachos y pólizas de facturación a cero ($0.00 / 0 órdenes), preservando intactos Inventario, Business Partners, Empleados y Configuración.",
+                    "bg": "FEF2F2", "border": "DC2626"
+                },
+                "description": (
+                    "Para depurar órdenes no facturadas o dejar completamente limpio el módulo tras ciclos de demostración y pruebas:",
+                    "• Anulación individual: en cualquier orden aún no facturada, presionar [✕ Anular] para cancelar la orden y su tarea WMS asociada.\n"
+                    "• Limpieza total: en la barra superior del módulo, presionar [🗑️ Limpiar Ventas y Facturas] (ejecuta POST /api/ventas/orders/clear-all) para eliminar todas las órdenes de venta, facturas CxC, tareas WMS, despachos y pólizas generadas por ventas/facturación, reiniciando la correlatividad a SO-2026-001 y FAC-2026-0001."
+                ),
+                "steps": [
+                    "Para cancelar una sola orden no facturada, pulsar [✕ Anular] en su fila.",
+                    "Para limpiar todas las ventas y facturaciones acumuladas, pulsar [🗑️ Limpiar Ventas y Facturas] en la barra superior.",
+                    "Confirmar el diálogo de seguridad; el sistema limpia Ventas, CxC, WMS y Despachos y registra el evento en la bitácora de auditoría."
                 ]
             }
         ],
@@ -190,6 +209,8 @@ FASE1_MODULES = [
             "widths": [1.4, 1.8, 1.3, 2.0],
             "headers": ["Módulo Origen", "Evento Disparador", "Módulo Destino", "Impacto Operativo y Contable"],
             "data": [
+                ["[2] CRM", "Compra de SKUs / Ganado", "[1] Ventas", "Crea automáticamente la Orden de Venta (SO-XXXX) en estado Cotización lista para facturación."],
+                ["[1] Ventas", "Facturar ➔ CxC", "[2] CRM", "Marca la oportunidad con la etiqueta ✓ Facturada (FAC-XXXX) y la mueve automáticamente a la columna Facturado."],
                 ["[1] Ventas", "Confirmar Pedido (Bodega)", "[17] WMS", "Crea orden de picking; aparta stock físico en almacén."],
                 ["[1] Ventas", "Confirmar Pedido (A Domicilio)", "[7] Logística", "Genera orden de embarque, asigna camión, chofer y programa hoja de ruta vehicular."],
                 ["[7] Logística", "Confirmar Entrega en Destino", "[1] Ventas", "Actualiza la orden comercial al estado Entregado con acuse de recibo."],
@@ -881,6 +902,7 @@ FASE1_MODULES = [
         "entities": "Pólizas Contables (Diario, Ingreso, Egreso), Catálogo de Cuentas, Balanza de Comprobación, Libros de IVA y Cierres Fiscales",
         "routes": "/app/contabilidad, /app/circuito-fase1",
         "interconnections_summary": (
+            "• [10] Tesorería (Integración Bidireccional Real): Sincronización automática de cuentas bancarias bajo 1101-* (Corriente 1101-01-xx, Ahorros 1101-03-xx, Plazo Fijo 1101-04-xx y Caja 1101-05-xx), recepción de Pólizas de Diario por Traspasos entre Cuentas y actualización inversa en Tesorería cuando una Póliza Manual afecta cuentas bancarias vinculadas.\n"
             "• [1] Ventas: Generación automática de pólizas de ingresos, IVA débito y costo de venta.\n"
             "• [4] Compras: Generación automática de pólizas de compras, gastos y retenciones fiscales.\n"
             "• [8] CxC: Pólizas de ingreso por cobranza y traslado de IVA devengado a cobrado.\n"
@@ -890,14 +912,14 @@ FASE1_MODULES = [
         ),
         "toc": [
             "1. Definición, Objetivos y Función del Módulo [12] como Núcleo de la Verdad Contable",
-            "2. El Motor de Pólizas Automáticas: Reglas de Mapeo y Cuadre Matemático",
-            "3. Estructura de Pantallas, Selector de Periodos y Tarjetas de Control Fiscal",
-            "4. Procedimiento Operativo N° 1: Auditoría y Filtrado de Pólizas Contables en Vivo",
-            "5. Procedimiento Operativo N° 2: Creación Manual de Pólizas de Ajuste y Reclasificación",
+            "2. El Motor de Pólizas Automáticas e Integración Real con Tesorería [10]",
+            "3. Estructura de Pantallas, Catálogo Maestro de Cuentas y Control Fiscal",
+            "4. Procedimiento Operativo N° 1: Alta de Cuentas Auxiliares Bancarias (1101-*) y Sincronización Bidireccional con Tesorería [10]",
+            "5. Procedimiento Operativo N° 2: Auditoría de Pólizas Contables, Traspasos entre Cuentas y Pólizas Manuales",
             "6. Procedimiento Operativo N° 3: Consulta y Exportación de la Balanza de Comprobación Cuadrada",
             "7. Procedimiento Operativo N° 4: Generación de Libros Legales Digitales de IVA (Compras y Ventas)",
             "8. Procedimiento Operativo N° 5: Declaración Mensual de IVA (F-07), Pago a Cuenta (F-14) y Candado Fiscal",
-            "9. Matriz de Integración Integral con Todos los Módulos Transaccionales",
+            "9. Matriz de Integración Integral con Tesorería [10] y Todos los Módulos Transaccionales",
             "10. Gobernanza Contable, Inmutabilidad Criptográfica de Asientos y Auditoría Fiscal"
         ],
         "executive_summary": (
@@ -935,9 +957,18 @@ FASE1_MODULES = [
             "+-----------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
-            "La pantalla de Contabilidad (/app/contabilidad) presenta tarjetas de control: Total Débitos ($), Total Créditos ($), "
-            "Diferencia de Cuadre ($0.00), Estado del Periodo Fiscal (Abierto/Cerrado) e Indicadores de Impuestos. Cuenta con pestañas "
-            "de navegación: [Pólizas Contables], [Balanza de Comprobación], [Libros de IVA], [Declaraciones Fiscales] y [Catálogo de Cuentas]."
+            "La pantalla central de Contabilidad (/app/contabilidad) está organizada en cuatro componentes principales:\n"
+            "### 3.1 Cabecera de Acciones Contables\n"
+            "• Botones de gestión: [+ Nueva Cuenta Auxiliar], [+ Nueva Póliza Manual], Monitor Financiero Central y acceso directo a [Ir a Tesorería [10]].\n"
+            "### 3.2 Tarjetas de Control de Cuadre y Cumplimiento\n"
+            "• Indicadores en vivo: Total Débitos ($), Total Créditos ($), Diferencia de Cuadre ($0.00), Estado del Período Fiscal (Abierto/Cerrado) e Indicadores de Impuestos.\n"
+            "### 3.3 Pestañas Operativas y Fiscales\n"
+            "• Navegación contable: [Pólizas Contables / Libro Diario], [Balanza de Comprobación], [Estados Financieros NIIF], [Libros de IVA], [Declaraciones Fiscales F-07/F-14], [Retenciones F-910], [📥 Buzón DTE Automático (Correo IMAP)] y [Cuentas & Auxiliares].\n"
+            "### 3.4 Buzón Fiscal Automático DTE & Ciclo Contable Zero-Touch\n"
+            "• Recepción automática de DTE-03 (CCF), DTE-01 (Consumidor Final), DTE-14 (Sujeto Excluido) y DTE-05 (Nota de Crédito) directamente desde el correo receptor IMAP corporativo (Gmail, Outlook, Yahoo o servidor personalizado configurable desde la UI con el botón [⚙️ Configurar Correo Receptor] o desde la tarjeta [1. Correo Proveedor]), Webhook o carga directa de JSON.\n"
+            "• Validación fiscal, detección automática de duplicados/cuarentena, clasificación de cuenta de gasto/costo, provisión en CxP [9] y emisión de póliza contable cuadrada sin digitación manual.\n"
+            "### 3.5 Catálogo Maestro Integrado con Tesorería [10]\n"
+            "• Trazabilidad bancaria: cada cuenta bajo 1101-* despliega un badge interactivo [🏦 Corriente / Ahorros / Plazo Fijo / Caja • BCO-XXX] que certifica su sincronización en vivo con Tesorería."
         ),
         "kpi_table": {
             "widths": [2.2, 1.8, 2.5],
@@ -950,6 +981,30 @@ FASE1_MODULES = [
             ]
         },
         "procedures": [
+            {
+                "title": "Integración Bidireccional Contabilidad [12] ↔ Tesorería [10]: Alta de Cuentas 1101-* y Pólizas Manuales",
+                "callout": {
+                    "title": "SINCRONIZACIÓN REAL DE DOBLE VÍA (CONTABILIDAD ↔ TESORERÍA)",
+                    "text": "1) Cualquier cuenta auxiliar bajo 1101-* creada en Contabilidad se sincroniza automáticamente como Cuenta Bancaria en Tesorería [10] (Corriente, Ahorros, Plazo Fijo o Caja). 2) Las cuentas auxiliares 1101-* existentes se sincronizan automáticamente al iniciar el servidor. 3) Toda Póliza Manual que afecte una cuenta bancaria vinculada actualiza al instante el saldo y el Libro Mayor de Bancos en Tesorería.",
+                    "bg": "EFF6FF", "border": "2563EB"
+                },
+                "description": (
+                    "Garantiza que el Catálogo de Cuentas (rubro 1101 Efectivo y Equivalentes) y los saldos bancarios de Tesorería "
+                    "permanezcan siempre conciliados al centavo sin capturas duplicadas:\n"
+                    "• Estructura estándar bajo 1101: 1101-01-xx (Cuenta Corriente), 1101-03-xx (Cuenta de Ahorros), 1101-04-xx (Depósito a Plazo Fijo) y 1101-05-xx (Cajas y Fondos Autorizados, incluyendo BCO-CAJA-03 clasificada en categoría Caja en la pestaña de Bancos).\n"
+                    "• Fondos Autorizados y Cajas desde Tesorería [10]: el botón [➕ Nuevo Fondo Autorizado] crea automáticamente la subcuenta auxiliar 1101-05-xx (con enlace visible 📖 1101-05-xx en cada tarjeta de caja), descuenta el banco de fondeo y genera la Póliza de Diario de constitución; el botón [✏️ Editar Fondo] genera la Póliza de Diario de ampliación/reintegro y registro en bitácora de auditoría; y [Reponer Fondo] muestra un modal con cálculo exacto del monto a reponer y selector de cuenta bancaria dispersora.\n"
+                    "• Subcuentas Auxiliares Automáticas de Proveedores (2101-01-xx) y Clientes (1105-01-xx): cada Socio de Negocio cuenta con su propia subcuenta auxiliar en el Catálogo Contable [12]; al registrar un pago a proveedor o cobro de cliente en Tesorería [10] seleccionando el tercero, la póliza amarra automáticamente el DEBE (2101-01-xx) o HABER (1105-01-xx) con el nombre del proveedor/cliente y amortiza la factura CxP/CxC vinculada.\n"
+                    "• Traspasos entre Cuentas ejecutados en Tesorería se reciben automáticamente como Pólizas de Diario cuadradas (Debe: cuenta destino / Haber: cuenta origen) sin afectar ingresos ni gastos."
+                ),
+                "steps": [
+                    "En /app/contabilidad, hacer clic en el botón [+ Nueva Cuenta Auxiliar] (en la cabecera o en la pestaña Catálogo).",
+                    "Seleccionar la cuenta padre en 'Cuenta de Mayor / Padre Asociada (Autocompleta el código)': al elegir 1101-01 (Corriente), 1101-03 (Ahorros), 1101-04 (Plazo Fijo) o 1101-05 (Caja), el sistema autocompleta automáticamente el siguiente código jerárquico disponible (ej. 1101-01-03, 1101-03-01, 1101-04-01 o 1101-05-04), establece el nivel en 'Cuenta Auxiliar' y despliega de inmediato el recuadro azul '🏦 Integración Automática con Tesorería [10]' con la casilla '☑ Sincronizar' marcada.",
+                    "Ingresar el Nombre Oficial de la Cuenta (ej. Banco Agrícola - Cuenta de Ahorros). Si cambias el Tipo de Cuenta Bancaria dentro del recuadro azul (Corriente, Ahorros, Plazo Fijo o Caja), el código y la cuenta padre se actualizan automáticamente.",
+                    "Capturar opcionalmente el Número de Cuenta, Saldo Inicial ($ USD) y (en Ahorros o Plazo Fijo) Tasa Anual (%) y Plazo en Días.",
+                    "Hacer clic en [💾 Guardar Cuenta en Catálogo]. Quedará registrada con su badge [🏦 Banco • BCO-XXX], su póliza de apertura si lleva saldo inicial, y disponible de inmediato en Tesorería [10] para depósitos, retiros y traspasos.",
+                    "Al registrar una [+ Nueva Póliza Manual] que cargue o abone cualquier cuenta bancaria vinculada (1101-*), el sistema actualiza automáticamente el saldo en Tesorería y registra el movimiento correspondiente en el Libro Mayor de Bancos."
+                ]
+            },
             {
                 "title": "Auditoría y Filtrado de Pólizas Contables en Tiempo Real",
                 "callout": {
@@ -1001,6 +1056,24 @@ FASE1_MODULES = [
                     "Una vez presentada la declaración, hacer clic en [🔒 APLICAR CANDADO FISCAL].",
                     "El periodo queda blindado; ninguna transacción previa a esa fecha podrá ser editada ni eliminada."
                 ]
+            },
+            {
+                "title": "Buzón Fiscal Automático DTE desde Correo Electrónico (IMAP Zero-Touch)",
+                "callout": {
+                    "title": "CONTABILIZACIÓN AUTOMÁTICA ZERO-TOUCH DE FACTURAS DTE",
+                    "text": "Conecta el correo receptor corporativo (Gmail, Outlook, Yahoo o IMAP personalizado) desde la propia pantalla de Contabilidad para leer adjuntos JSON DTE, validar NIT/sello, evitar duplicados, provisionar en CxP [9] y emitir la póliza contable automáticamente.",
+                    "bg": "EEF2FF", "border": "4F46E5"
+                },
+                "description": (
+                    "Automatiza la recepción, clasificación y contabilización de facturas electrónicas (DTE-03, DTE-01, DTE-14, DTE-05) enviadas por proveedores al correo electrónico corporativo:"
+                ),
+                "steps": [
+                    "Ingresar a /app/contabilidad y abrir la pestaña [📥 Buzón DTE Automático].",
+                    "Hacer clic en [⚙️ Configurar Correo Receptor] (o en la tarjeta [1. Correo Proveedor]) para abrir el modal centrado de configuración IMAP.",
+                    "Elegir el proveedor de correo (Gmail, Outlook, Yahoo o Personalizado), ingresar la cuenta receptora, contraseña de aplicación, NIT de la empresa e intervalo de sincronización automática.",
+                    "Presionar [🔍 Probar Conexión IMAP] para verificar acceso en vivo y luego [💾 Guardar Configuración].",
+                    "Monitorear los DTE recibidos (Contabilizados automáticamente, en Cuarentena o Duplicados), revisar la póliza generada en [12] y la factura provisionada en CxP [9]."
+                ]
             }
         ],
         "governance_text": (
@@ -1026,10 +1099,12 @@ FASE1_MODULES = [
             "widths": [1.4, 1.8, 1.3, 2.0],
             "headers": ["Módulo Origen", "Evento Disparador", "Módulo Destino", "Impacto Operativo y Contable"],
             "data": [
+                ["[12] Contabilidad", "Alta de Cuenta Auxiliar 1101-*", "[10] Tesorería", "Crea automáticamente la Cuenta Bancaria (Corriente, Ahorros, Plazo Fijo o Caja) lista para operar."],
+                ["[12] Contabilidad", "Póliza Manual sobre Cuenta 1101-*", "[10] Tesorería", "Actualiza en vivo el saldo disponible de la cuenta bancaria y registra el movimiento en el Libro Mayor de Bancos."],
+                ["[10] Tesorería", "Alta de Cuenta / ⇄ Traspaso entre Cuentas", "[12] Contabilidad", "Crea subcuenta 1101-xx-xx y emite Póliza de Diario cuadrada (Debe cuenta destino / Haber cuenta origen) sin afectar resultados."],
                 ["[1] Ventas", "Facturación DTE", "[12] Contabilidad", "Póliza de Venta: Cargo Clientes, Abono Ventas e IVA Débito."],
                 ["[4] Compras", "3-Way Match", "[12] Contabilidad", "Póliza de Compra: Cargo Inventario/Gasto e IVA Crédito, Abono Proveedores."],
-                ["[8] CxC", "Cobro de Cartera", "[12] Contabilidad", "Póliza de Ingreso: Cargo Bancos, Abono Clientes y Traslado de IVA."],
-                ["[9] CxP", "Pago de Proveedor", "[12] Contabilidad", "Póliza de Egreso: Cargo Proveedores, Abono Bancos y Retenciones de Ley."]
+                ["[8] CxC / [9] CxP", "Cobro Cartera / Pago Proveedor", "[12] Contabilidad", "Póliza de Ingreso o Egreso afectando la subcuenta bancaria real vinculada en Tesorería."]
             ]
         }
     },

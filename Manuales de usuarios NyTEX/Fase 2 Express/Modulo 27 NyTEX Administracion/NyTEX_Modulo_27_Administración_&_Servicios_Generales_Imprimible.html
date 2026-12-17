@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [27] Administración & Servicios Generales</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">FASE 2: NYTEX EXPRESS • Gobernanza Interna, Contratos & Servicios Generales</div>
+    <div class="cover-title">Módulo [27] — NyTEX Administración & Servicios Generales</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Gestión de Contratos y Vencimientos, Solicitudes Internas con Permisos por Jefatura/Departamento, SLA e Historial Secuencial Bidireccional, Resguardos de Activos, Flota Vehicular, Bóveda Documental y Presupuesto por Departamento con Calendario y Flujo Multi-Año
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> FASE 2: NYTEX EXPRESS<br/>
+      • <strong>Circuito Operativo:</strong> Circuito Administrativo-Financiero con Segregación de Funciones<br/>
+      • <strong>Entidades Principales:</strong> AdminContract, AdminRequest (con responsesLog bidireccional y SLA), AdminAssetCustody, AdminFleetVehicle, AdminDocument, AdminBudgetLine (por Departamento, Mes/Año y monthlyPlan)<br/>
+      • <strong>Rutas de Acceso:</strong> /app/administracion | /api/administracion/*<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [9] CxP: Recepción automática de facturas de contratos, solicitudes internas y flota enviadas desde Administración, imputándose automáticamente al departamento y cuenta contable del presupuesto.<br/>• [10] Tesorería: Segregación estricta de funciones — Tesorería ejecuta el pago bancario y Administración visualiza en vivo el estado 'Pagado en Tesorería' sin acceder a saldos bancarios; además los Presupuestos por Departamento [27] alimentan automáticamente el Flujo de Efectivo Proyectado Corporativo (CFO) en Tesorería [10] (acceso directo con botón [📈 Flujo Corporativo & Bancos [10] ➔]).<br/>• [11] Activos Fijos & [13] RRHH: Sincronización automática de custodios en actas de resguardo y catálogo de empleados autorizados (Solicitantes, Jefaturas por Departamento y Gerencias de Acceso Total).<br/>• [12] Contabilidad Central: Provisión automática en partida doble sobre subcuentas de gastos administrativos (6102-02 a 6102-06) y control presupuestario en vivo por departamento.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Rol del Módulo [27] en el Orden Interno Corporativo</li><li>2. Principio de Segregación de Funciones: Administración [27] vs. Finanzas [10] y Contabilidad [12]</li><li>3. Estructura de Pantallas, Perfiles de Acceso, Tablero SLA y Vistas Operativas</li><li>4. Procedimiento Operativo N° 1: Gestión de Contratos, Licencias y Envío de Obligaciones a CxP [9]</li><li>5. Procedimiento Operativo N° 2: Solicitudes Internas por Departamento, Autorización de Roles, SLA, Rechazos e Historial de Conversaciones Secuenciales</li><li>6. Procedimiento Operativo N° 3: Actas de Resguardo de Activos [11]/[13] y Control de Flota Vehicular</li><li>7. Procedimiento Operativo N° 4: Bóveda Documental y Presupuesto por Departamento con Calendario Mensual/Anual y Flujo Multi-Año</li><li>8. Matriz de Integración con CxP [9], Tesorería [10], Activos Fijos [11], Contabilidad [12] y RRHH [13]</li><li>9. Control Interno, Permisos RBAC y Reglas de Oro de la Gestión Administrativa</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [27]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX ADMINISTRACIÓN & SERVICIOS GENERALES</strong><br/>
+    El Módulo [27] NyTEX Administración & Servicios Generales centraliza la columna vertebral operativa de la empresa: contratos de arrendamiento, pólizas de seguros, licencias municipales, solicitudes internas segregadas por departamento destino con control de SLA y conversaciones secuenciales bidireccionales, resguardos de activos asignados a colaboradores, control de flota vehicular, bóveda documental corporativa y presupuesto operativo por departamento con calendario mensual/anual y proyección multi-año.<br/><br/>Su arquitectura implementa Segregación Activa de Funciones frente a Finanzas: Administración origina compromisos, aprueba servicios y envía obligaciones a Cuentas por Pagar [9] sin acceso a saldos bancarios ni pólizas contables; Tesorería [10] conserva en exclusiva la custodia de bancos, refleja automáticamente 'Pagado en Tesorería' y consolida los presupuestos de cada departamento dentro del Flujo de Efectivo Proyectado Corporativo (CFO).
+  </div>
+  <p>Cuando no existe un módulo administrativo dedicado, las solicitudes internas se pierden en chats informales sin trazabilidad ni fechas límite, los contratos vencen sin aviso y cada departamento desconoce cuánto presupuesto le queda disponible.<br/><br/>NyTEX Administración [27] ordena todos los recursos y servicios internos en cuatro pestañas integradas, conectándose en tiempo real con CxP [9], Tesorería [10], Activos Fijos [11], Contabilidad [12] y RRHH [13] para eliminar recapturas, asegurar trazabilidad conversacional completa y proteger la gobernanza financiera.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [27]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    Operar sin un módulo propio de Administración ocasiona:<br/>1. Vencimiento inadvertido de licencias municipales, pólizas de seguro y contratos de arrendamiento con multas o pérdida de cobertura.<br/>2. Requerimientos internos sin responsable ni control de SLA (atrasos ocultos, rechazos sin motivo documentado e historiales fragmentados).<br/>3. Pérdida de trazabilidad sobre qué empleado custodia laptops, equipos o vehículos de la empresa.<br/>4. Falta de control presupuestario por departamento y dificultad para alimentar el flujo de efectivo multi-año de Tesorería [10].
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>El Módulo [27] opera como puente operativo entre los departamentos internos de la empresa y el núcleo financiero [9]-[10]-[12]. Cada obligación aprobada viaja como factura provisionada a CxP [9] y Contabilidad [12] (subcuentas 6102-02 a 6102-06), y cada partida presupuestaria asignada por departamento y mes/año alimenta directamente el Flujo de Efectivo Proyectado Corporativo en Tesorería [10].</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------+
+|         CIRCUITO ADMINISTRATIVO CON SEGREGACIÓN DE FUNCIONES (MÓDULO [27])              |
++-----------------------------------------------------------------------------------------+
+|  [27] ADMINISTRACIÓN       ➔  [9] CxP & [12] CONTAB.  ➔  [10] TESORERÍA                 |
+|   - Contratos y licencias      - Factura CXP-2026-XX      - Pago bancario autorizado    |
+|   - Solicitudes + SLA/Chat     - Póliza Diario 6102-xx    - Estado: Pagado en Tesorería |
+|   - Presupuesto por Depto      - Cruce CxP por Depto      - Flujo Corporativo CFO [10]  |
++-----------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La pantalla de Administración & Servicios Generales (/app/administracion) organiza la gestión interna en cinco bloques operativos con segregación financiera activa:</p>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.1 Cabecera Operativa y Segregación con Finanzas</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Insignia de Seguridad:</strong> indicador visible 🛡️ Segregación Activa con Finanzas que confirma la separación entre operación administrativa y manejo de bancos.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Acciones directas:</strong> botones [+ Nuevo Contrato], [+ Nueva Solicitud] y [+ Resguardo Activo], junto con accesos intermodulares a [9] CxP, [10] Tesorería, [11] Activos Fijos y [13] RRHH.</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.2 Tablero de Control Superior (KPIs en Vivo)</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Contratos & Licencias:</strong> conteo total y semáforo en vivo de vigentes, por vencer (≤30 días) y vencidos.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Solicitudes Internas:</strong> tickets abiertos y alerta de atrasadas/urgentes.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Activos & Flota Operativa:</strong> número de resguardos vigentes y unidades vehiculares operativas.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Presupuesto Administrativo:</strong> porcentaje ejecutado en vivo (incluyendo obligaciones enviadas a CxP), monto pendiente en CxP y monto pagado por Tesorería [10].</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.3 Pestaña Solicitudes Internas & Mantenimiento (Permisos, SLA y Conversación Secuencial)</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Control de Perfil de Acceso Activo:</strong> selector de vista entre 👑 Gerencia General (Acceso Total), 🔒 Gerencia/Jefatura de Departamento (bandeja exclusiva de su área) y 👤 Solicitante Autorizado (solo sus propias solicitudes), configurable en [⚙️ Autorizar Solicitantes y Gerencias].</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Tablero de 6 Estados y SLA:</strong> tarjetas interactivas [Requeridas], [En Proceso], [En Tiempo], [Atrasadas], [Finalizadas] y [⛔ Rechazadas], más el panel [📊 Vista Global por Departamento Destino] (clic para filtrar) y pestañas de filtro incluyendo [Aprobada], [Rechazada] y [Enviada a CxP].</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Conversación Secuencial Completa y Vista Global:</strong> cada tarjeta despliega por defecto el hilo cronológico completo (#1 Solicitud inicial ➔ #2, #3… respuestas de Jefatura/Gerencia, seguimientos del Solicitante y acciones Aprobar/CxP/Finalizar/Rechazar), con botón [▲ Ocultar / 📜 Ver historial completo] y selector entre [📋 Por Solicitud] y [📜 Todas las Conversaciones en Orden Secuencial].</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.4 Pestaña Contratos, Resguardos de Activos & Flota Vehicular</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Contratos y Vencimientos:</strong> semáforo automático (🟢 Vigente, 🟡 Por Vencer, 🔴 Vencido), renovación y botón [📤 Enviar a CxP [9]].</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Actas de Resguardo [11]/[13] y Flota Vehicular:</strong> custodia de equipos sincronizada con Activos Fijos [11] y RRHH [13], odómetro, combustible/talleres y provisión a CxP [9].</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.5 Pestaña Bóveda Documental & Presupuesto por Departamento (Calendario y Flujo Multi-Año)</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Presupuesto por Departamento en Vivo:</strong> tarjetas consolidadas por departamento (clic para filtrar), filtros por Departamento, Año y Mes, y acceso directo [📈 Flujo Corporativo & Bancos [10] ➔].</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Dos Vistas de Presupuesto:</strong> [📋 Vista por Partidas] (con barras de ejecución y cruce automático CxP [9] sin doble conteo) y [💵 Flujo de Efectivo Mensual / Multi-Año] (matriz Ene–Dic por año y total acumulado multi-año).</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Bóveda Documental Corporativa:</strong> archivo clasificado por confidencialidad (Uso Interno, Confidencial, Restringido Gerencia) para escrituras, actas, poderes y matrículas.</li>
+  </ul>
+  <table>
+    <thead><tr><th>Indicador KPI</th><th>Fórmula / Fuente en Vivo</th><th>Objetivo de Control</th></tr></thead>
+    <tbody><tr><td>Contratos Por Vencer / Vencidos</td><td>Conteo dinámico según fecha fin y alerta (30 días)</td><td>0 vencidos; renovación anticipada</td></tr><tr><td>Solicitudes por Estado y SLA</td><td>Requeridas, En Proceso, En Tiempo, Atrasadas, Finalizadas y Rechazadas</td><td>Cero solicitudes atrasadas fuera de SLA</td></tr><tr><td>Activos en Resguardo / Flota</td><td>Actas activas [11]/[13] y unidades operativas</td><td>100% de activos con custodio asignado</td></tr><tr><td>Ejecución Presupuesto por Depto.</td><td>(Ejecutado Base + CxP [9] del Depto.) / Presupuesto Asignado</td><td>Mantener desviación ≤ 100% por departamento y año</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: 4. Procedimiento Operativo N° 1: Gestión de Contratos y Envío a CxP [9]</h2>
+            <div class="callout callout-info">
+              <strong>SEGREGACIÓN ACTIVA CON FINANZAS</strong><br/>
+              Administración genera la obligación en CxP [9] y la póliza de provisión en Contabilidad [12], pero nunca debita cuentas bancarias. Solo Tesorería [10] ejecuta el pago.
+            </div>
+            <p>Permite controlar arrendamientos, pólizas de seguro, licencias municipales y servicios recurrentes, enviando sus cobros periódicos a CxP [9] con un clic.</p><ol class='step-list'><li>Ingresar a Módulo [27] Administración y abrir la pestaña 📋 Contratos, Licencias & Vencimientos.</li><li>Hacer clic en [+ Nuevo Contrato], seleccionar categoría, proveedor (Business Partners [6]), cuenta de gasto 6102-xx, monto periódico y fechas de vigencia.</li><li>Monitorear el semáforo automático (🟢 Vigente, 🟡 Por Vencer, 🔴 Vencido) y usar [🔄 Renovar] al extender una vigencia.</li><li>Cuando corresponda emitir el pago del período, presionar [📤 Enviar a CxP [9]]: el sistema crea automáticamente la factura CXP-2026-XXXX, actualiza el saldo del proveedor y genera la póliza de Diario cuadrada en Contabilidad [12].</li><li>Verificar en la columna Estado Financiero cuando Tesorería [10] liquide la factura (cambia automáticamente a ✓ Pagado en Tesorería [10]).</li></ol><h2>5. Procedimiento Operativo N° 2: 5. Procedimiento Operativo N° 2: Solicitudes Internas por Departamento, SLA, Rechazos y Conversaciones Secuenciales</h2>
+            <div class="callout callout-info">
+              <strong>GOBERNANZA POR DEPARTAMENTO Y CONVERSACIÓN BIDIRECCIONAL</strong><br/>
+              Cada solicitud se dirige a un Departamento Destino específico. Solo la Jefatura de ese departamento y Gerencia General pueden aprobar, rechazar o cambiar el estado, mientras que el Solicitante autorizado puede consultar todo el historial secuencial y enviar mensajes de seguimiento.
+            </div>
+            <p>Centraliza y segrega requerimientos internos con control estricto de permisos, fechas límite SLA, motivos de rechazo y trazabilidad secuencial completa:</p><ol class='step-list'><li>Configurar permisos en [⚙️ Autorizar Solicitantes y Gerencias]: activar qué colaboradores de RRHH [13] pueden emitir solicitudes y designar Jefaturas por Departamento o Gerentes con Acceso Total.</li><li>Pulsar [+ Registrar Solicitud], elegir Solicitante Autorizado, seleccionar el [Departamento Destino] del catálogo de la empresa, definir prioridad (que calcula automáticamente la Fecha Límite SLA), monto estimado y notas.</li><li>Filtrar la bandeja usando las 6 tarjetas KPI/SLA ([Requeridas], [En Proceso], [En Tiempo], [Atrasadas], [Finalizadas], [⛔ Rechazadas]), el panel [📊 Vista Global por Departamento Destino] o las pestañas de filtro ([Aprobada], [Rechazada], [Enviada a CxP]).</li><li>Para responder, aprobar o rechazar: pulsar [💬 Contestar], redactar el dictamen oficial (obligatorio para documentar las razones si se rechaza) y seleccionar el estado ([En Proceso], [Aprobada], [Finalizada] o [Rechazada]); las acciones rápidas [✓ Aprobar], [📤 Enviar a CxP [9]] y [✓ Finalizar] también quedan registradas automáticamente en el historial.</li><li>Para dar seguimiento como Solicitante: pulsar [💬 Responder / Seguimiento] para agregar mensajes en orden secuencial sin alterar estados ni aprobaciones.</li><li>Consultar toda la conversación directamente abierta en cada tarjeta (#1 Solicitud inicial ➔ #2, #3…) o cambiar a la vista [📜 Todas las Conversaciones en Orden Secuencial] para ver en una sola línea de tiempo todos los mensajes de las solicitudes filtradas.</li></ol><h2>6. Procedimiento Operativo N° 3: 6. Procedimiento Operativo N° 3: Actas de Resguardo [11]/[13] y Flota Vehicular</h2>
+            <div class="callout callout-info">
+              <strong>INTEGRACIÓN REAL CON ACTIVOS FIJOS [11] Y RRHH [13]</strong><br/>
+              Cada resguardo actualiza automáticamente el campo de asignación en Activos Fijos [11] con el custodio oficial de RRHH [13].
+            </div>
+            <p>Garantiza el control físico de equipos de cómputo, mobiliario y vehículos corporativos.</p><ol class='step-list'><li>Abrir la pestaña 🚗 Resguardos de Activos & Flota y pulsar [+ Asignar Activo].</li><li>Seleccionar el activo del catálogo de Activos Fijos [11], el colaborador custodio de RRHH [13], número de serie y condición física.</li><li>Al emitir el resguardo, Activos Fijos [11] queda sincronizado con el nombre del custodio y el folio RES-2026-XXXX.</li><li>En la sección de Flota Vehicular, usar [+ Bitácora / Gasto] para registrar cargas de combustible, kilometraje o talleres y marcar 'Enviar factura automáticamente a CxP [9]'.</li></ol><h2>7. Procedimiento Operativo N° 4: 7. Procedimiento Operativo N° 4: Presupuesto por Departamento con Calendario, Flujo Multi-Año y Bóveda Documental</h2>
+            <div class="callout callout-info">
+              <strong>PRESUPUESTO POR DEPARTAMENTO CONECTADO AL FLUJO CORPORATIVO [10]</strong><br/>
+              Las partidas presupuestarias se asignan por Departamento, Mes y Año (con proyección automática de 1 a 10 años), se cruzan en vivo con CxP [9] sin doble conteo y alimentan el Flujo de Efectivo Proyectado Corporativo (CFO) en Tesorería [10].
+            </div>
+            <p>Permite planificar y controlar el gasto administrativo por área y horizonte multi-año, además de resguardar documentos legales en la bóveda corporativa:</p><ol class='step-list'><li>Abrir la pestaña 🗂️ Bóveda Documental & Presupuesto y hacer clic en [+ Nueva Partida] (o en [✏️ Ajustar] sobre una partida existente).</li><li>Seleccionar el [Departamento de la Empresa *] y elegir el periodo usando el selector tipo calendario: [📅 Mes] (calendario nativo Mes/Año) o [📆 Año (12m)] (con cuadrícula editable Enero–Diciembre y botón [⚖️ Distribuir monto ÷ 12 meses]).</li><li>Para documentar un flujo de efectivo a varios años, elegir en [📈 Proyección de Flujo de Efectivo a Varios Años] un horizonte de 1 a 10 años y opcionalmente un % de ajuste/inflación anual; al guardar se generan automáticamente las partidas proyectadas año por año.</li><li>Utilizar las tarjetas de [🏢 Presupuesto Consolidado por Departamento] y los filtros de Departamento, Año y Mes, o cambiar a la vista [💵 Flujo de Efectivo Mensual / Multi-Año] para revisar la matriz Ene–Dic y el total acumulado multi-año.</li><li>Pulsar [📈 Flujo Corporativo & Bancos [10] ➔] para evaluar el impacto consolidado junto con saldos bancarios, CxC, costos, nómina, pasivos e inversiones CAPEX en Tesorería [10].</li><li>En la Bóveda Documental, usar [+ Archivar Documento] para catalogar escrituras, actas, poderes y certificaciones con nivel de confidencialidad y fecha de vencimiento.</li></ol>
+
+  <h1>8. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [27] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Conectado</th><th>Dirección y Flujo de Datos</th><th>Impacto Operativo / Contable</th></tr></thead>
+    <tbody><tr><td>[9] Cuentas por Pagar</td><td>Administración [27] ➔ CxP [9]</td><td>Crea factura CXP-2026-XXXX, actualiza proveedor [6] y descuenta el presupuesto del departamento correspondiente</td></tr><tr><td>[10] Tesorería & Bancos</td><td>Administración [27] ↔ Tesorería [10]</td><td>Refleja 'Pagado en Tesorería' sin exponer bancos e inyecta presupuestos por departamento en el Flujo Proyectado CFO [10]</td></tr><tr><td>[11] Activos Fijos</td><td>Administración [27] ↔ Activos [11]</td><td>Sincroniza custodio real del equipo y cambios a mantenimiento</td></tr><tr><td>[12] Contabilidad Central</td><td>Administración [27] ➔ Contabilidad [12]</td><td>Genera póliza Diario cuadrada en subcuentas 6102-02 a 6102-06</td></tr><tr><td>[13] RRHH</td><td>RRHH [13] ➔ Administración [27]</td><td>Provee catálogo oficial de empleados para autorización de solicitantes, jefaturas, resguardos y flota</td></tr></tbody>
+  </table>
+
+  <h1>9. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>El Módulo [27] refuerza el control interno corporativo mediante segregación estricta de funciones: cada Jefatura de Departamento solo visualiza y contesta las solicitudes dirigidas a su área, los Solicitantes solo pueden ver y dar seguimiento a sus propias solicitudes, Gerencia General posee visibilidad transversal y nadie en Administración accede a cuentas bancarias ni altera asientos contables. Toda acción queda sellada en el historial secuencial y en la Bitácora de Auditoría (AuditLog).</p>
+  <table>
+    <thead><tr><th>Rol Corporativo</th><th>Permisos en Módulo [27]</th><th>Restricción de Control Interno</th></tr></thead>
+    <tbody><tr><td>Gerencia General (Acceso Total)</td><td>Visibilidad total de departamentos, aprobar/rechazar solicitudes, presupuestos multi-año y bóveda</td><td>Sin acceso a dispersión bancaria en Tesorería [10]</td></tr><tr><td>Jefatura de Departamento</td><td>Ver y contestar exclusivamente solicitudes dirigidas a su departamento, aprobar, rechazar con motivo y enviar a CxP [9]</td><td>No puede ver ni intervenir en solicitudes de otros departamentos</td></tr><tr><td>Solicitante Autorizado</td><td>Registrar solicitudes dirigidas a cualquier departamento, ver historial secuencial completo y enviar seguimiento</td><td>No puede aprobar, rechazar, cambiar estados ni enviar a CxP [9]</td></tr><tr><td>Tesorería / Finanzas [10]</td><td>Ejecuta pagos bancarios de CxP [9] y consolida presupuestos [27] en el Flujo de Efectivo Proyectado (CFO)</td><td>Mantiene custodia exclusiva de bancos, cajas e inversiones CAPEX</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Nunca gestionar contratos, pólizas o permisos fuera del calendario de vencimientos del Módulo [27].<br/>2. Toda solicitud interna debe canalizarse con Solicitante Autorizado y Departamento Destino definidos; si se rechaza, documentar obligatoriamente las razones en el dictamen.<br/>3. Enviar siempre las obligaciones aprobadas a CxP [9] mediante el botón integrado para imputación automática al departamento/cuenta 6102-xx y pago exclusivo por Tesorería [10].<br/>4. Mantener actualizadas las partidas presupuestarias por departamento, mes y año para proyectar con precisión el flujo de efectivo multi-año en Tesorería [10].
+  </div>
+
+</body>
+</html>

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [12] Contabilidad Central & Pólizas</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 1: Starter (Núcleo Operativo Básico) • Área 4: Administración y Finanzas</div>
+    <div class="cover-title">Módulo [12] — NyTEX Contabilidad Central & Pólizas</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Motor Automático de Pólizas Contables, Balanza de Comprobación en Tiempo Real, Catálogo de Cuentas Agrupador, Libros de IVA Legales y Cumplimiento Tributario
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 1: Starter (Núcleo Operativo Básico)<br/>
+      • <strong>Circuito Operativo:</strong> Record-to-Report (R2R)<br/>
+      • <strong>Entidades Principales:</strong> Pólizas Contables (Diario, Ingreso, Egreso), Catálogo de Cuentas, Balanza de Comprobación, Libros de IVA y Cierres Fiscales<br/>
+      • <strong>Rutas de Acceso:</strong> /app/contabilidad, /app/circuito-fase1<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [10] Tesorería (Integración Bidireccional Real): Sincronización automática de cuentas bancarias bajo 1101-* (Corriente 1101-01-xx, Ahorros 1101-03-xx, Plazo Fijo 1101-04-xx y Caja 1101-05-xx), recepción de Pólizas de Diario por Traspasos entre Cuentas y actualización inversa en Tesorería cuando una Póliza Manual afecta cuentas bancarias vinculadas.<br/>• [1] Ventas: Generación automática de pólizas de ingresos, IVA débito y costo de venta.<br/>• [4] Compras: Generación automática de pólizas de compras, gastos y retenciones fiscales.<br/>• [8] CxC: Pólizas de ingreso por cobranza y traslado de IVA devengado a cobrado.<br/>• [9] CxP: Pólizas de egreso por pagos a proveedores y cancelación de pasivos.<br/>• [3] Inventario: Contabilización periódica de ajustes por merma y variación de existencias.<br/>• [18] BI y Reportes: Generación de Estados Financieros bajo Normas IFRS / NIIF.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [12] como Núcleo de la Verdad Contable</li><li>2. El Motor de Pólizas Automáticas e Integración Real con Tesorería [10]</li><li>3. Estructura de Pantallas, Catálogo Maestro de Cuentas y Control Fiscal</li><li>4. Procedimiento Operativo N° 1: Alta de Cuentas Auxiliares Bancarias (1101-*) y Sincronización Bidireccional con Tesorería [10]</li><li>5. Procedimiento Operativo N° 2: Auditoría de Pólizas Contables, Traspasos entre Cuentas y Pólizas Manuales</li><li>6. Procedimiento Operativo N° 3: Consulta y Exportación de la Balanza de Comprobación Cuadrada</li><li>7. Procedimiento Operativo N° 4: Generación de Libros Legales Digitales de IVA (Compras y Ventas)</li><li>8. Procedimiento Operativo N° 5: Declaración Mensual de IVA (F-07), Pago a Cuenta (F-14) y Candado Fiscal</li><li>9. Matriz de Integración Integral con Tesorería [10] y Todos los Módulos Transaccionales</li><li>10. Gobernanza Contable, Inmutabilidad Criptográfica de Asientos y Auditoría Fiscal</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [12]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX CONTABILIDAD CENTRAL & PÓLIZAS</strong><br/>
+    El Módulo [12] NyTEX Contabilidad Central & Pólizas es el cerebro normativo y fiscal de la empresa. A diferencia de los sistemas tradicionales donde los contadores deben digitar manualmente cada factura y recibo, NyTEX cuenta con un motor transaccional que contabiliza en tiempo real cada evento ocurrido en Ventas, Compras, Inventarios, CxC, CxP y Tesorería.<br/><br/>Garantiza que la Balanza de Comprobación siempre esté cuadrada al centavo y que los libros legales y declaraciones fiscales se generen de manera digital con sello de inmutabilidad.
+  </div>
+  <p>El módulo transforma transacciones operativas en lenguaje contable estandarizado. Cada vez que se factura en Ventas [1], se compra en [4] o se cobra en [8], el sistema genera instantáneamente la póliza con partida doble perfecta (Cargos = Abonos).<br/><br/>Asimismo, incluye la localización fiscal completa con cálculo automatizado de declaraciones de impuestos (IVA, Pago a Cuenta, Retenciones) y aplicación de candados fiscales mensuales que impiden modificaciones extemporáneas en periodos ya declarados.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [12]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    Operar sin el módulo de Contabilidad Central ocasiona:<br/>1. Ceguera financiera: La dirección desconoce las utilidades y márgenes reales hasta semanas después de cerrado el mes.<br/>2. Retrasos y multas tributarias graves por errores o desfases en las declaraciones de impuestos.<br/>3. Cargas laborales extenuantes para el equipo contable capturando pólizas manuales en hojas de cálculo externas.<br/>4. Vulnerabilidad en auditorías fiscales externas por falta de trazabilidad entre pólizas y documentos origen.
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>En el circuito Record-to-Report (R2R), la Contabilidad Central es el receptor universal. Consolida todos los flujos operativos del ERP en libros oficiales y entrega los balances para la toma de decisiones estratégicas de la Dirección.</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------+
+|                     CIRCUITO OPERATIVO RECORD-TO-REPORT (R2R)                           |
++-----------------------------------------------------------------------------------------+
+|  OPERACIÓN ERP ➔ [12] MOTOR DE PÓLIZAS ➔ [12] BALANZA CUADRADA ➔ [12] LIBROS & CIERRE   |
+|   - Ventas, Compras, Stock    - Asiento Partida Doble    - Débitos = Créditos   - Libros IVA    |
+|   - Tesorería, Cobranzas      - Reglas de Cuentas        - Auditoría en Vivo    - Candado Fiscal|
++-----------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La pantalla central de Contabilidad (/app/contabilidad) está organizada en cuatro componentes principales:</p>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.1 Cabecera de Acciones Contables</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Botones de gestión:</strong> [+ Nueva Cuenta Auxiliar], [+ Nueva Póliza Manual], Monitor Financiero Central y acceso directo a [Ir a Tesorería [10]].</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.2 Tarjetas de Control de Cuadre y Cumplimiento</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Indicadores en vivo:</strong> Total Débitos ($), Total Créditos ($), Diferencia de Cuadre ($0.00), Estado del Período Fiscal (Abierto/Cerrado) e Indicadores de Impuestos.</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.3 Pestañas Operativas y Fiscales</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Navegación contable:</strong> [Pólizas Contables / Libro Diario], [Balanza de Comprobación], [Estados Financieros NIIF], [Libros de IVA], [Declaraciones Fiscales F-07/F-14], [Retenciones F-910], [📥 Buzón DTE Automático (Correo IMAP)] y [Cuentas & Auxiliares].</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.4 Buzón Fiscal Automático DTE & Ciclo Contable Zero-Touch</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;">Recepción automática de DTE-03 (CCF), DTE-01 (Consumidor Final), DTE-14 (Sujeto Excluido) y DTE-05 (Nota de Crédito) directamente desde el correo receptor IMAP corporativo (Gmail, Outlook, Yahoo o servidor personalizado configurable desde la UI con el botón [⚙️ Configurar Correo Receptor] o desde la tarjeta [1. Correo Proveedor]), Webhook o carga directa de JSON.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;">Validación fiscal, detección automática de duplicados/cuarentena, clasificación de cuenta de gasto/costo, provisión en CxP [9] y emisión de póliza contable cuadrada sin digitación manual.</li>
+  </ul>
+  <h2 style="margin-top: 14px; margin-bottom: 6px; font-size: 11pt; color: #006EAD; border-bottom: 1px solid #E2E8F0; padding-bottom: 3px;">3.5 Catálogo Maestro Integrado con Tesorería [10]</h2>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Trazabilidad bancaria:</strong> cada cuenta bajo 1101-* despliega un badge interactivo [🏦 Corriente / Ahorros / Plazo Fijo / Caja • BCO-XXX] que certifica su sincronización en vivo con Tesorería.</li>
+  </ul>
+  <table>
+    <thead><tr><th>Indicador Contable</th><th>Valor / Estatus</th><th>Importancia Normativa</th></tr></thead>
+    <tbody><tr><td>Diferencia de Cuadre</td><td>$0.00 (Centavos exactos)</td><td>Garantía matemática de partida doble en todas las pólizas del sistema</td></tr><tr><td>Pólizas Automáticas vs Manuales</td><td>> 95% Automáticas</td><td>Medición de automatización contable y reducción de captura manual</td></tr><tr><td>Estatus de Cierre Fiscal</td><td>Candado Fiscal Aplicado</td><td>Seguridad contra alteraciones en periodos tributarios declarados</td></tr><tr><td>Conciliación Débito/Crédito IVA</td><td>Cuadrado con Libros Legales</td><td>Prevención de discrepancias ante la autoridad tributaria</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Integración Bidireccional Contabilidad [12] ↔ Tesorería [10]: Alta de Cuentas 1101-* y Pólizas Manuales</h2>
+            <div class="callout callout-info">
+              <strong>SINCRONIZACIÓN REAL DE DOBLE VÍA (CONTABILIDAD ↔ TESORERÍA)</strong><br/>
+              1) Cualquier cuenta auxiliar bajo 1101-* creada en Contabilidad se sincroniza automáticamente como Cuenta Bancaria en Tesorería [10] (Corriente, Ahorros, Plazo Fijo o Caja). 2) Las cuentas auxiliares 1101-* existentes se sincronizan automáticamente al iniciar el servidor. 3) Toda Póliza Manual que afecte una cuenta bancaria vinculada actualiza al instante el saldo y el Libro Mayor de Bancos en Tesorería.
+            </div>
+            <p>Garantiza que el Catálogo de Cuentas (rubro 1101 Efectivo y Equivalentes) y los saldos bancarios de Tesorería permanezcan siempre conciliados al centavo sin capturas duplicadas:<br/>• Estructura estándar bajo 1101: 1101-01-xx (Cuenta Corriente), 1101-03-xx (Cuenta de Ahorros), 1101-04-xx (Depósito a Plazo Fijo) y 1101-05-xx (Cajas y Fondos Autorizados, incluyendo BCO-CAJA-03 clasificada en categoría Caja en la pestaña de Bancos).<br/>• Fondos Autorizados y Cajas desde Tesorería [10]: el botón [➕ Nuevo Fondo Autorizado] crea automáticamente la subcuenta auxiliar 1101-05-xx (con enlace visible 📖 1101-05-xx en cada tarjeta de caja), descuenta el banco de fondeo y genera la Póliza de Diario de constitución; el botón [✏️ Editar Fondo] genera la Póliza de Diario de ampliación/reintegro y registro en bitácora de auditoría; y [Reponer Fondo] muestra un modal con cálculo exacto del monto a reponer y selector de cuenta bancaria dispersora.<br/>• Subcuentas Auxiliares Automáticas de Proveedores (2101-01-xx) y Clientes (1105-01-xx): cada Socio de Negocio cuenta con su propia subcuenta auxiliar en el Catálogo Contable [12]; al registrar un pago a proveedor o cobro de cliente en Tesorería [10] seleccionando el tercero, la póliza amarra automáticamente el DEBE (2101-01-xx) o HABER (1105-01-xx) con el nombre del proveedor/cliente y amortiza la factura CxP/CxC vinculada.<br/>• Traspasos entre Cuentas ejecutados en Tesorería se reciben automáticamente como Pólizas de Diario cuadradas (Debe: cuenta destino / Haber: cuenta origen) sin afectar ingresos ni gastos.</p><ol class='step-list'><li>En /app/contabilidad, hacer clic en el botón [+ Nueva Cuenta Auxiliar] (en la cabecera o en la pestaña Catálogo).</li><li>Seleccionar la cuenta padre en 'Cuenta de Mayor / Padre Asociada (Autocompleta el código)': al elegir 1101-01 (Corriente), 1101-03 (Ahorros), 1101-04 (Plazo Fijo) o 1101-05 (Caja), el sistema autocompleta automáticamente el siguiente código jerárquico disponible (ej. 1101-01-03, 1101-03-01, 1101-04-01 o 1101-05-04), establece el nivel en 'Cuenta Auxiliar' y despliega de inmediato el recuadro azul '🏦 Integración Automática con Tesorería [10]' con la casilla '☑ Sincronizar' marcada.</li><li>Ingresar el Nombre Oficial de la Cuenta (ej. Banco Agrícola - Cuenta de Ahorros). Si cambias el Tipo de Cuenta Bancaria dentro del recuadro azul (Corriente, Ahorros, Plazo Fijo o Caja), el código y la cuenta padre se actualizan automáticamente.</li><li>Capturar opcionalmente el Número de Cuenta, Saldo Inicial ($ USD) y (en Ahorros o Plazo Fijo) Tasa Anual (%) y Plazo en Días.</li><li>Hacer clic en [💾 Guardar Cuenta en Catálogo]. Quedará registrada con su badge [🏦 Banco • BCO-XXX], su póliza de apertura si lleva saldo inicial, y disponible de inmediato en Tesorería [10] para depósitos, retiros y traspasos.</li><li>Al registrar una [+ Nueva Póliza Manual] que cargue o abone cualquier cuenta bancaria vinculada (1101-*), el sistema actualiza automáticamente el saldo en Tesorería y registra el movimiento correspondiente en el Libro Mayor de Bancos.</li></ol><h2>5. Procedimiento Operativo N° 2: Auditoría y Filtrado de Pólizas Contables en Tiempo Real</h2>
+            <div class="callout callout-info">
+              <strong>TRAZABILIDAD TOTAL AL DOCUMENTO ORIGEN</strong><br/>
+              Cada póliza automática contiene un enlace directo al documento que la generó (Factura, Pago, Recepción, Ajuste).
+            </div>
+            <p>El contador audita los asientos generados por la operación diaria para comprobar cuentas y montos.</p><ol class='step-list'><li>Ingresar a /app/contabilidad en la pestaña [Pólizas Contables].</li><li>Filtrar por rango de fechas, tipo de póliza (Diario, Ingreso, Egreso) o módulo origen.</li><li>Hacer clic en el folio de la póliza (ej: POL-2026-00412) para ver el detalle de cuentas cargadas y abonadas.</li><li>Verificar que la sumatoria de cargos sea exactamente igual a la sumatoria de abonos.</li><li>Hacer clic en [Ver Documento Origen] para auditar la factura o cobro vinculado.</li></ol><h2>6. Procedimiento Operativo N° 3: Generación y Consulta de la Balanza de Comprobación</h2>
+            <div class="callout callout-info">
+              <strong>BALANZA CUADRADA EN VIVO</strong><br/>
+              La balanza se calcula en tiempo real; no requiere esperar al fin de mes para conocer saldos de cuentas de balance y resultados.
+            </div>
+            <p>Se emite la balanza con saldos iniciales, movimientos del mes (debe y haber) y saldos finales.</p><ol class='step-list'><li>Seleccionar la pestaña [Balanza de Comprobación].</li><li>Elegir el ejercicio fiscal (año) y el periodo mensual a consultar.</li><li>Seleccionar el nivel de detalle de cuentas (Nivel Mayor, Nivel Subcuenta o Nivel Auxiliar).</li><li>Comprobar al pie de la tabla que las sumas de Debe y Haber coincidan exactamente con diferencia $0.00.</li><li>Presionar [Descargar Balanza PDF] o [Exportar Excel] para firma de contador y auditor externo.</li></ol><h2>7. Procedimiento Operativo N° 4: Declaraciones Fiscales y Aplicación del Candado Mensual</h2><p>Cierre definitivo de los periodos fiscales declarados ante la autoridad tributaria:<br/>• Generación automática de Libros de IVA (Ventas a Contribuyente, Consumidor Final y Compras).<br/>• Cálculo de formularios oficiales (F-07 IVA, F-14 Renta y Pago a Cuenta).<br/>• Aplicación del Candado Fiscal Criptográfico que sella el periodo para evitar manipulaciones.</p><ol class='step-list'><li>Ir a la pestaña [Declaraciones Fiscales].</li><li>Revisar los importes consolidados de Débito Fiscal, Crédito Fiscal y Remanente.</li><li>Generar los archivos legales TXT / CSV para carga en la plataforma de la autoridad fiscal.</li><li>Una vez presentada la declaración, hacer clic en [🔒 APLICAR CANDADO FISCAL].</li><li>El periodo queda blindado; ninguna transacción previa a esa fecha podrá ser editada ni eliminada.</li></ol><h2>8. Procedimiento Operativo N° 5: Buzón Fiscal Automático DTE desde Correo Electrónico (IMAP Zero-Touch)</h2>
+            <div class="callout callout-info">
+              <strong>CONTABILIZACIÓN AUTOMÁTICA ZERO-TOUCH DE FACTURAS DTE</strong><br/>
+              Conecta el correo receptor corporativo (Gmail, Outlook, Yahoo o IMAP personalizado) desde la propia pantalla de Contabilidad para leer adjuntos JSON DTE, validar NIT/sello, evitar duplicados, provisionar en CxP [9] y emitir la póliza contable automáticamente.
+            </div>
+            <p>Automatiza la recepción, clasificación y contabilización de facturas electrónicas (DTE-03, DTE-01, DTE-14, DTE-05) enviadas por proveedores al correo electrónico corporativo:</p><ol class='step-list'><li>Ingresar a /app/contabilidad y abrir la pestaña [📥 Buzón DTE Automático].</li><li>Hacer clic en [⚙️ Configurar Correo Receptor] (o en la tarjeta [1. Correo Proveedor]) para abrir el modal centrado de configuración IMAP.</li><li>Elegir el proveedor de correo (Gmail, Outlook, Yahoo o Personalizado), ingresar la cuenta receptora, contraseña de aplicación, NIT de la empresa e intervalo de sincronización automática.</li><li>Presionar [🔍 Probar Conexión IMAP] para verificar acceso en vivo y luego [💾 Guardar Configuración].</li><li>Monitorear los DTE recibidos (Contabilizados automáticamente, en Cuarentena o Duplicados), revisar la póliza generada en [12] y la factura provisionada en CxP [9].</li></ol>
+
+  <h1>9. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [12] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>[12] Contabilidad</td><td>Alta de Cuenta Auxiliar 1101-*</td><td>[10] Tesorería</td><td>Crea automáticamente la Cuenta Bancaria (Corriente, Ahorros, Plazo Fijo o Caja) lista para operar.</td></tr><tr><td>[12] Contabilidad</td><td>Póliza Manual sobre Cuenta 1101-*</td><td>[10] Tesorería</td><td>Actualiza en vivo el saldo disponible de la cuenta bancaria y registra el movimiento en el Libro Mayor de Bancos.</td></tr><tr><td>[10] Tesorería</td><td>Alta de Cuenta / ⇄ Traspaso entre Cuentas</td><td>[12] Contabilidad</td><td>Crea subcuenta 1101-xx-xx y emite Póliza de Diario cuadrada (Debe cuenta destino / Haber cuenta origen) sin afectar resultados.</td></tr><tr><td>[1] Ventas</td><td>Facturación DTE</td><td>[12] Contabilidad</td><td>Póliza de Venta: Cargo Clientes, Abono Ventas e IVA Débito.</td></tr><tr><td>[4] Compras</td><td>3-Way Match</td><td>[12] Contabilidad</td><td>Póliza de Compra: Cargo Inventario/Gasto e IVA Crédito, Abono Proveedores.</td></tr><tr><td>[8] CxC / [9] CxP</td><td>Cobro Cartera / Pago Proveedor</td><td>[12] Contabilidad</td><td>Póliza de Ingreso o Egreso afectando la subcuenta bancaria real vinculada en Tesorería.</td></tr></tbody>
+  </table>
+
+  <h1>10. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>La contabilidad es inmutable. Los asientos contables no se pueden borrar ni editar una vez generados; cualquier corrección exige una póliza de reclasificación o contra-asiento formalmente justificada. Los candados fiscales son irreversibles.</p>
+  <table>
+    <thead><tr><th>Rol Contable</th><th>Permisos Operativos</th><th>Restricciones de Gobernanza</th></tr></thead>
+    <tbody><tr><td>Auxiliar Contable</td><td>Consultar Pólizas, Capturar Asientos Borrador</td><td>No puede aplicar candados ni modificar catálogo.</td></tr><tr><td>Contador General</td><td>Crear Pólizas Manuales, Generar Libros IVA</td><td>Responsable técnico de la presentación de declaraciones.</td></tr><tr><td>Auditor Fiscal</td><td>Acceso Total a Balanzas y Trazabilidad</td><td>Permiso de sólo lectura con certificación de auditoría.</td></tr><tr><td>Director de Finanzas</td><td>Autorizar Cierres Anuales y Políticas Contables</td><td>Facultad exclusiva para reabrir periodos bajo protocolo formal.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Partida doble obligatoria: El sistema impedirá físicamente guardar cualquier póliza manual con diferencia mayor a $0.00.<br/>2. Inmutabilidad de periodos cerrados: Un periodo con candado fiscal jamás aceptará movimientos extemporáneos.<br/>3. Conciliación diaria: Las cuentas puente de bancos y clientes deben conciliarse diariamente contra sus módulos auxiliares.
+  </div>
+
+</body>
+</html>
