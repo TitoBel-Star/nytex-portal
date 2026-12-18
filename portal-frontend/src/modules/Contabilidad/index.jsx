@@ -118,6 +118,7 @@ export default function Contabilidad() {
           totalPagar: declaraciones.f07.totalPagarF07,
           debitoFiscal: declaraciones.f07.debitoFiscal13,
           creditoFiscal: declaraciones.f07.creditoFiscal13,
+          percepciones: declaraciones.f07.percepcionIva1Pct || 0,
           retenciones: declaraciones.f07.retencionIva1Pct
         })
       });
@@ -384,11 +385,11 @@ export default function Contabilidad() {
     let filename = `Libro_IVA_${tipo}_Octubre_2026.csv`;
 
     if (tipo === 'Compras' && librosIva?.libroCompras) {
-      rows.push(['#', 'Fecha', 'Tipo DTE', 'No. Comprobante', 'UUID', 'NRC Proveedor', 'NIT Proveedor', 'Proveedor', 'Compras Gravadas', 'Credito Fiscal (13%)', 'Retencion 1%', 'Total Compra']);
+      rows.push(['#', 'Fecha', 'Tipo DTE', 'No. Comprobante', 'UUID', 'NRC Proveedor', 'NIT Proveedor', 'Proveedor', 'Compras Gravadas', 'Credito Fiscal (13%)', 'IVA Percibido 1%', 'Retencion 1%', 'Total Compra']);
       librosIva.libroCompras.forEach(c => {
         rows.push([
           c.numero, c.fecha, c.dteTipo, c.dteNumero, c.uuid, c.nrcProveedor, c.nitProveedor,
-          `"${c.proveedor.replace(/"/g, '""')}"`, c.comprasGravadas, c.creditoFiscal, c.ivaRetenido1Pct, c.totalCompra
+          `"${c.proveedor.replace(/"/g, '""')}"`, c.comprasGravadas, c.creditoFiscal, c.ivaPercibido1Pct || 0, c.ivaRetenido1Pct, c.totalCompra
         ]);
       });
     } else if (tipo === 'VentasCCF' && librosIva?.libroVentasCCF) {
@@ -1159,9 +1160,15 @@ export default function Contabilidad() {
                           ${e.totalDebit.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                         </td>
                         <td className="px-6 py-4 text-center">
-                          <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-                            ✓ {e.status}
-                          </span>
+                          {Math.abs((e.totalDebit || 0) - (e.totalCredit || 0)) < 0.01 ? (
+                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                              ✓ {e.status || 'Cuadrada'}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                              ⚠️ Descuadrada (Δ ${Math.abs((e.totalDebit || 0) - (e.totalCredit || 0)).toFixed(2)})
+                            </span>
+                          )}
                         </td>
                         <td className="px-6 py-4 text-right">
                           <button
@@ -2874,6 +2881,10 @@ export default function Contabilidad() {
                       <span>(-) Crédito Fiscal IVA Soportado (13%):</span>
                       <span className="font-mono font-bold">${(declaraciones?.f07?.creditoFiscal13 || 0).toLocaleString()} USD</span>
                     </div>
+                    <div className="flex justify-between py-1 border-b border-gray-100 text-cyan-700 font-semibold">
+                      <span>(-) Percepción IVA 1% Acreditable (Art. 163 C.T.):</span>
+                      <span className="font-mono font-bold">${(declaraciones?.f07?.percepcionIva1Pct || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD</span>
+                    </div>
                     <div className="flex justify-between py-1 border-b border-gray-100 text-amber-700 font-semibold">
                       <span>(+) Retención IVA 1% a Proveedores (DTE-07):</span>
                       <span className="font-mono font-bold">${(declaraciones?.f07?.retencionIva1Pct || 0).toLocaleString()} USD</span>
@@ -3155,6 +3166,7 @@ export default function Contabilidad() {
                         <th className="p-3">Proveedor</th>
                         <th className="p-3 text-right">Compras Gravadas</th>
                         <th className="p-3 text-right">Crédito Fiscal (13%)</th>
+                        <th className="p-3 text-right">Percepción 1%</th>
                         <th className="p-3 text-right">Retención 1%</th>
                         <th className="p-3 text-right">Total Compra</th>
                       </tr>
@@ -3171,6 +3183,7 @@ export default function Contabilidad() {
                           <td className="p-3 font-sans font-semibold text-gray-900">{c.proveedor}</td>
                           <td className="p-3 text-right">${c.comprasGravadas.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
                           <td className="p-3 text-right text-emerald-700 font-bold">${c.creditoFiscal.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
+                          <td className="p-3 text-right text-cyan-700 font-bold">${(c.ivaPercibido1Pct || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
                           <td className="p-3 text-right text-amber-700">${c.ivaRetenido1Pct.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
                           <td className="p-3 text-right font-bold text-gray-900">${c.totalCompra.toLocaleString('es-MX', { minimumFractionDigits: 2 })}</td>
                         </tr>
@@ -3473,8 +3486,42 @@ export default function Contabilidad() {
                 </table>
               </div>
 
-              <div className="flex justify-between items-center pt-3 border-t">
-                <span className="text-xs text-emerald-600 font-bold">✓ Partida Doble Verificada (Cuadre 0.00)</span>
+              <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t">
+                {(() => {
+                  const entryDiff = Math.abs((selectedEntry.totalDebit || 0) - (selectedEntry.totalCredit || 0));
+                  const isEntryBalanced = entryDiff < 0.01;
+                  return isEntryBalanced ? (
+                    <span className="text-xs text-emerald-600 font-bold">✓ Partida Doble Verificada (Cuadre $0.00)</span>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs text-rose-700 font-bold bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">
+                        ⚠️ Descuadre Detectado: Diferencia de ${entryDiff.toFixed(2)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const r = await fetch('/api/contabilidad/buzon-dte/repair-unbalanced', { method: 'POST' });
+                            const d = await r.json();
+                            if (r.ok) {
+                              setNotif({ type: 'success', msg: d.message });
+                              await fetchData();
+                              const freshRes = await fetch('/api/contabilidad/entries');
+                              const freshList = await freshRes.json();
+                              const updated = Array.isArray(freshList) ? freshList.find(x => x.entryCode === selectedEntry.entryCode) : null;
+                              if (updated) setSelectedEntry(updated);
+                            }
+                          } catch (err) {
+                            setNotif({ type: 'error', msg: err.message });
+                          }
+                        }}
+                        className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-xs transition"
+                      >
+                        🔧 Recalcular y Cuadrar Póliza DTE
+                      </button>
+                    </div>
+                  );
+                })()}
                 <button
                   onClick={() => setSelectedEntry(null)}
                   className="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-lg"

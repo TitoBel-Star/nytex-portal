@@ -250,6 +250,8 @@ const AccountPayable = sequelize.define('AccountPayable', {
   dueDate: { type: DataTypes.STRING },
   subtotal: { type: DataTypes.FLOAT, defaultValue: 0 },
   tax: { type: DataTypes.FLOAT, defaultValue: 0 },
+  perceptionIva: { type: DataTypes.FLOAT, defaultValue: 0 }, // IVA Percibido 1% (Art. 163 C.T. El Salvador)
+  otherTaxes: { type: DataTypes.FLOAT, defaultValue: 0 }, // Otros Tributos DTE (FOVIAL, COTRANS, etc.)
   retentionType: { type: DataTypes.STRING, defaultValue: 'Ninguna' },
   retentionAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
   totalAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
@@ -623,6 +625,9 @@ const InboundDteInvoice = sequelize.define('InboundDteInvoice', {
   conditionOperacion: { type: DataTypes.STRING, defaultValue: 'Crédito' }, // 'Contado', 'Crédito'
   subtotal: { type: DataTypes.FLOAT, defaultValue: 0 },
   ivaAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  perceptionIva: { type: DataTypes.FLOAT, defaultValue: 0 }, // IVA Percibido 1% (Art. 163 C.T. El Salvador)
+  otherTaxes: { type: DataTypes.FLOAT, defaultValue: 0 }, // Otros Tributos DTE (FOVIAL, COTRANS, etc.)
+  totalNoGravado: { type: DataTypes.FLOAT, defaultValue: 0 }, // Cargos No Gravados incluidos en totalPagar
   retentionIva: { type: DataTypes.FLOAT, defaultValue: 0 },
   retentionRenta: { type: DataTypes.FLOAT, defaultValue: 0 },
   totalAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
@@ -5239,8 +5244,8 @@ app.get('/api/contabilidad/declaraciones', async (req, res) => {
     const ventasGravadasCCF = orders.filter(o => o.status !== 'Cancelada').reduce((s, o) => s + (o.subtotal || 0), 0);
     const debitoFiscal13 = Math.round(ventasGravadasCCF * 0.13 * 100) / 100;
     
-    // Solo DTE-03 (Crédito Fiscal) otorga Crédito Fiscal IVA; DTE-01 (Consumidor Final) y DTE-14 (Sujeto Excluido) NO acreditan IVA
-    const payablesCCF = payables.filter(p => !p.dteType || p.dteType === 'DTE-03');
+    // Solo DTE-03 (Crédito Fiscal) y DTE-06 (ND) otorgan Crédito Fiscal IVA; DTE-05 (NC) lo revierte; DTE-01 y DTE-14 NO acreditan IVA
+    const payablesCCF = payables.filter(p => !p.dteType || p.dteType === 'DTE-03' || p.dteType === 'DTE-06');
     const payablesNC = payables.filter(p => p.dteType === 'DTE-05');
     const comprasGravadas = Math.round((
       payablesCCF.reduce((s, p) => s + (p.subtotal || 0), 0) -
@@ -5250,16 +5255,22 @@ app.get('/api/contabilidad/declaraciones', async (req, res) => {
       payablesCCF.reduce((s, p) => s + (p.tax || Math.round((p.subtotal || 0) * 0.13 * 100) / 100), 0) -
       payablesNC.reduce((s, p) => s + (p.tax || Math.round((p.subtotal || 0) * 0.13 * 100) / 100), 0)
     ) * 100) / 100;
+
+    // Percepción de IVA 1% sufrida en compras a Grandes Contribuyentes (Art. 163 C.T. — acreditable a favor en F-07)
+    const percepcionIva1Pct = Math.round((
+      payablesCCF.reduce((s, p) => s + (p.perceptionIva || 0), 0) -
+      payablesNC.reduce((s, p) => s + (p.perceptionIva || 0), 0)
+    ) * 100) / 100;
     
     // Retención de IVA 1% a proveedores (DTE-07)
     const retencionIva1Pct = Math.round(
-      payables.filter(p => p.retentionType !== 'Renta 10%').reduce((s, p) => s + (p.retentionAmount || 0), 0) * 100
+      payables.filter(p => p.retentionType !== 'Renta 10%').reduce((s, p) => s + ((p.dteType === 'DTE-05' ? -1 : 1) * (p.retentionAmount || 0)), 0) * 100
     ) / 100;
     
-    const saldoNetoIva = debitoFiscal13 - creditoFiscal13;
+    const saldoNetoIva = Math.round((debitoFiscal13 - creditoFiscal13 - percepcionIva1Pct) * 100) / 100;
     const impuestoIvaPagar = saldoNetoIva > 0 ? saldoNetoIva : 0;
     const remanenteIvaFavor = saldoNetoIva < 0 ? Math.abs(saldoNetoIva) : 0;
-    const totalPagarF07 = Math.round((impuestoIvaPagar + retencionIva1Pct) * 100) / 100;
+    const totalPagarF07 = Math.round((impuestoIvaPagar + Math.max(0, retencionIva1Pct)) * 100) / 100;
 
     // 2. Cálculos para F-14 (Pago a Cuenta y Retenciones de Renta)
     const ingresosBrutos = ventasGravadasCCF;
@@ -5296,6 +5307,7 @@ app.get('/api/contabilidad/declaraciones', async (req, res) => {
         debitoFiscal13,
         comprasGravadas,
         creditoFiscal13,
+        percepcionIva1Pct,
         retencionIva1Pct,
         saldoNetoIva,
         impuestoIvaPagar,
@@ -5345,20 +5357,45 @@ app.get('/api/contabilidad/declaraciones', async (req, res) => {
 // Liquidar y Contabilizar Formulario F-07
 app.post('/api/contabilidad/liquidar-f07', async (req, res) => {
   try {
-    const { totalPagar, debitoFiscal, creditoFiscal, retenciones } = req.body;
-    
-    // Generar la Póliza de Liquidación de IVA
+    const debito = roundMoney2(req.body.debitoFiscal ?? 0);
+    const credito = roundMoney2(req.body.creditoFiscal ?? 0);
+    const percepciones = roundMoney2(req.body.percepciones ?? 0);
+    const retenciones = roundMoney2(Math.max(0, req.body.retenciones ?? 0));
+    const saldoNeto = roundMoney2(debito - credito - percepciones);
+    const impuestoPagar = saldoNeto > 0 ? saldoNeto : 0;
+    const remanente = saldoNeto < 0 ? Math.abs(saldoNeto) : 0;
+    const totalPagar = roundMoney2(impuestoPagar + retenciones);
+
+    const f07Lines = [];
+    if (debito > 0) {
+      f07Lines.push({ accountCode: '2106-01', accountName: 'Débito Fiscal IVA (Cancelación mensual)', debit: debito, credit: 0 });
+    }
+    if (retenciones > 0) {
+      f07Lines.push({ accountCode: '2106-05', accountName: 'IVA Retenido 1% por Enterar (Liquidación F-07)', debit: retenciones, credit: 0 });
+    }
+    if (remanente > 0) {
+      f07Lines.push({ accountCode: '1108-03', accountName: 'Remanente de Crédito Fiscal IVA a Favor', debit: remanente, credit: 0 });
+    }
+    if (credito > 0) {
+      f07Lines.push({ accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (Acreditamiento compras)', debit: 0, credit: credito });
+    }
+    if (percepciones > 0) {
+      f07Lines.push({ accountCode: '1108-02', accountName: 'IVA Percibido 1% Acreditable (Acreditamiento F-07 - Art. 163 C.T.)', debit: 0, credit: percepciones });
+    }
+    if (percepciones < 0) {
+      f07Lines.push({ accountCode: '1108-02', accountName: 'IVA Percibido 1% (Reversión Neta NC - Art. 163 C.T.)', debit: Math.abs(percepciones), credit: 0 });
+    }
+    if (totalPagar > 0) {
+      f07Lines.push({ accountCode: '2106-10', accountName: 'Impuesto IVA F-07 por Pagar Líquido al MH', debit: 0, credit: totalPagar });
+    }
+
+    // Generar la Póliza de Liquidación de IVA (cuadre exacto $0.00)
     const entry = await createAutoJournalEntry({
       type: 'Diario',
       concept: `Liquidación Mensual de IVA (Formulario F-07) - Período Octubre 2026`,
       originModule: 'Contabilidad Fiscal',
       originReference: 'F-07-2026-10',
-      lines: [
-        { accountCode: '2106-01', accountName: 'Débito Fiscal IVA (Cancelación mensual)', debit: parseFloat(debitoFiscal) || 3965.00, credit: 0 },
-        { accountCode: '1106-01', accountName: 'Crédito Fiscal IVA (Acreditamiento compras)', debit: 0, credit: parseFloat(creditoFiscal) || 2825.00 },
-        { accountCode: '2106-05', accountName: 'IVA Retenido 1% por Enterar (DTE-07)', debit: 0, credit: parseFloat(retenciones) || 150.00 },
-        { accountCode: '2106-10', accountName: 'Impuesto IVA por Pagar Líquido al MH', debit: 0, credit: parseFloat(totalPagar) || 990.00 }
-      ]
+      lines: f07Lines
     });
 
     res.json({
@@ -5405,13 +5442,16 @@ app.get('/api/contabilidad/libros-iva', async (req, res) => {
     const payables = await AccountPayable.findAll();
     const orders = await SaleOrder.findAll();
 
-    // 1. Libro de Compras (DTE-03 Crédito Fiscal, DTE-05 NC y DTE-14 Sujeto Excluido; DTE-01 Consumidor Final sin Crédito Fiscal)
+    // 1. Libro de Compras (DTE-03 Crédito Fiscal, DTE-05 NC, DTE-06 ND y DTE-14 Sujeto Excluido; DTE-01 Consumidor Final sin Crédito Fiscal)
     const libroCompras = payables.map((p, idx) => {
       const dteTipo = p.dteType || 'DTE-03';
-      const grantsIva = dteTipo === 'DTE-03' || dteTipo === 'DTE-05';
+      const grantsIva = dteTipo === 'DTE-03' || dteTipo === 'DTE-05' || dteTipo === 'DTE-06';
       const sign = dteTipo === 'DTE-05' ? -1 : 1;
       const creditoFiscalVal = grantsIva
         ? Math.round((p.tax || Math.round((p.subtotal || 0) * 0.13 * 100) / 100) * sign * 100) / 100
+        : 0;
+      const ivaPercibido1Pct = grantsIva
+        ? Math.round((p.perceptionIva || 0) * sign * 100) / 100
         : 0;
       return {
         numero: idx + 1,
@@ -5426,7 +5466,8 @@ app.get('/api/contabilidad/libros-iva', async (req, res) => {
         comprasExentas: dteTipo === 'DTE-01' || dteTipo === 'DTE-14' ? (p.totalAmount || 0) : 0,
         comprasGravadas: grantsIva ? Math.round((p.subtotal || 0) * sign * 100) / 100 : 0,
         creditoFiscal: creditoFiscalVal,
-        ivaRetenido1Pct: p.retentionType === 'Renta 10%' ? 0 : (p.retentionAmount || 0),
+        ivaPercibido1Pct,
+        ivaRetenido1Pct: p.retentionType === 'Renta 10%' ? 0 : Math.round((p.retentionAmount || 0) * sign * 100) / 100,
         totalCompra: Math.round((p.totalAmount || 0) * sign * 100) / 100
       };
     });
@@ -5709,8 +5750,13 @@ function normalizeDteTypeCode(rawType) {
   if (s === '01' || s === 'DTE-01' || s === 'FCF' || s.includes('CONSUMIDOR')) return 'DTE-01';
   if (s === '03' || s === 'DTE-03' || s === 'CCF' || s.includes('CREDITO') || s.includes('CRÉDITO')) return 'DTE-03';
   if (s === '05' || s === 'DTE-05' || s === 'NC' || s.includes('NOTA DE CR')) return 'DTE-05';
+  if (s === '06' || s === 'DTE-06' || s === 'ND' || s.includes('NOTA DE D')) return 'DTE-06';
   if (s === '14' || s === 'DTE-14' || s === 'FSE' || s.includes('EXCLUIDO')) return 'DTE-14';
   return 'DTE-03';
+}
+
+function roundMoney2(n) {
+  return Math.round(((parseFloat(n) || 0) + Number.EPSILON) * 100) / 100;
 }
 
 // Parser Universal: Soporta JSON Oficial del Ministerio de Hacienda (El Salvador) y payloads normalizados / OCR
@@ -5725,33 +5771,83 @@ function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
     const cuerpo = Array.isArray(p.cuerpoDocumento) ? p.cuerpoDocumento : [];
     const dteType = normalizeDteTypeCode(idf.tipoDte);
 
-    // Extraer IVA desde resumen.totalIva o desde resumen.tributos (código '20' = IVA 13%)
+    // Extraer IVA (código '20') y Otros Tributos (FOVIAL D1, COTRANS C8, Turismo 59, Ad-Valorem, etc.) desde resumen.tributos
     let ivaFromTributos = 0;
+    let otherTaxes = 0;
+    const otherTributosLabels = [];
     if (Array.isArray(resumen.tributos)) {
-      const ivaTrib = resumen.tributos.find(t => String(t.codigo) === '20');
-      if (ivaTrib) ivaFromTributos = parseFloat(ivaTrib.valor) || 0;
+      for (const trib of resumen.tributos) {
+        const val = parseFloat(trib?.valor) || 0;
+        if (String(trib?.codigo) === '20') {
+          ivaFromTributos += val;
+        } else if (val > 0) {
+          otherTaxes += val;
+          otherTributosLabels.push(String(trib?.descripcion || trib?.codigo || 'Otro Tributo').trim());
+        }
+      }
     }
+    ivaFromTributos = roundMoney2(ivaFromTributos);
+    otherTaxes = roundMoney2(otherTaxes);
+    const otherTaxesLabel = otherTributosLabels.join(', ');
 
-    const totalGravada = parseFloat(resumen.totalGravada ?? resumen.totalCompra ?? resumen.subTotalVentas ?? 0) || 0;
-    const totalExenta = parseFloat(resumen.totalExenta ?? resumen.totalNoSuj ?? 0) || 0;
-    const rawTotalPagar = parseFloat(resumen.totalPagar ?? resumen.montoTotalOperacion ?? 0) || 0;
-    const retentionIva = parseFloat(resumen.ivaRete1 ?? 0) || 0;
-    const retentionRenta = parseFloat(resumen.reteRenta ?? 0) || 0;
+    const totalGravada = parseFloat(resumen.totalGravada ?? resumen.totalCompra ?? 0) || 0;
+    const totalExenta = parseFloat(resumen.totalExenta ?? 0) || 0;
+    const totalNoSuj = parseFloat(resumen.totalNoSuj ?? 0) || 0;
+    const descuBase = (parseFloat(resumen.descuGravada ?? 0) || 0)
+      + (parseFloat(resumen.descuExenta ?? 0) || 0)
+      + (parseFloat(resumen.descuNoSuj ?? 0) || 0);
+    const totalNoGravado = roundMoney2(parseFloat(resumen.totalNoGravado ?? 0) || 0);
 
-    let subtotal = Math.round((totalGravada + totalExenta) * 100) / 100;
-    let ivaAmount = Math.round((parseFloat(resumen.totalIva ?? 0) || ivaFromTributos) * 100) / 100;
+    // IVA Percibido 1% (Art. 163 C.T.), IVA Retenido 1% (Art. 162 C.T.) y Retención Renta (Art. 156 C.T.)
+    const perceptionIva = roundMoney2(parseFloat(resumen.ivaPerci1 ?? resumen.ivaPerci ?? resumen.ivaPercibido ?? resumen.percepcionIva ?? 0) || 0);
+    const retentionIva = roundMoney2(parseFloat(resumen.ivaRete1 ?? 0) || 0);
+    const retentionRenta = roundMoney2(parseFloat(resumen.reteRenta ?? 0) || 0);
+
+    const hasTotalPagar = resumen.totalPagar !== undefined && resumen.totalPagar !== null && parseFloat(resumen.totalPagar) > 0;
+    const rawTotalPagar = hasTotalPagar
+      ? parseFloat(resumen.totalPagar)
+      : (parseFloat(resumen.montoTotalOperacion ?? 0) || 0);
+    const montoTotalOperacion = parseFloat(resumen.montoTotalOperacion ?? 0) || 0;
+
+    // Base neta antes de impuestos: suma de gravada + exenta + no sujeta menos descuentos globales
+    const rawBaseSum = totalGravada + totalExenta + totalNoSuj - descuBase;
+    const fallbackSubVentas = parseFloat(resumen.subTotalVentas ?? 0) || 0;
+    let subtotal = roundMoney2(rawBaseSum > 0 ? rawBaseSum : fallbackSubVentas);
+    let ivaAmount = roundMoney2(parseFloat(resumen.totalIva ?? 0) || ivaFromTributos);
 
     if (dteType === 'DTE-01') {
       // En Consumidor Final (DTE-01), el IVA ya viene incluido dentro del precio y NO otorga crédito fiscal
-      ivaAmount = parseFloat(resumen.totalIva || 0) || Math.round((rawTotalPagar - rawTotalPagar / 1.13) * 100) / 100;
-      subtotal = Math.round((rawTotalPagar - ivaAmount) * 100) / 100;
-    } else if (dteType === 'DTE-03' && ivaAmount === 0 && subtotal > 0 && rawTotalPagar > subtotal) {
-      ivaAmount = Math.round((rawTotalPagar - subtotal + retentionIva) * 100) / 100;
+      ivaAmount = parseFloat(resumen.totalIva || 0) || roundMoney2(rawTotalPagar - rawTotalPagar / 1.13);
+      subtotal = roundMoney2(rawTotalPagar - ivaAmount);
+    } else if (dteType === 'DTE-14') {
+      ivaAmount = 0;
+    } else if ((dteType === 'DTE-03' || dteType === 'DTE-05' || dteType === 'DTE-06') && ivaAmount === 0 && subtotal > 0 && rawTotalPagar > subtotal) {
+      const inferredIva = roundMoney2(rawTotalPagar - subtotal - perceptionIva - otherTaxes - totalNoGravado + retentionIva + retentionRenta);
+      if (inferredIva > 0) ivaAmount = inferredIva;
     }
 
-    const totalAmount = rawTotalPagar > 0
-      ? Math.round(rawTotalPagar * 100) / 100
-      : Math.round((subtotal + (dteType === 'DTE-03' || dteType === 'DTE-05' ? ivaAmount : 0) - retentionIva - retentionRenta) * 100) / 100;
+    // Cálculo esperado de Total a Pagar / Neto del Documento según esquema MH El Salvador
+    const expectedNet = (dteType === 'DTE-03' || dteType === 'DTE-05' || dteType === 'DTE-06')
+      ? roundMoney2(subtotal + ivaAmount + perceptionIva + otherTaxes + totalNoGravado - retentionIva - retentionRenta)
+      : dteType === 'DTE-14'
+        ? roundMoney2(subtotal - retentionRenta)
+        : roundMoney2(rawTotalPagar > 0 ? rawTotalPagar : (subtotal + ivaAmount + otherTaxes + totalNoGravado - retentionIva - retentionRenta));
+
+    let totalAmount;
+    if (hasTotalPagar) {
+      totalAmount = roundMoney2(rawTotalPagar);
+    } else if ((dteType === 'DTE-05' || dteType === 'DTE-06') && montoTotalOperacion > 0) {
+      // En DTE-05 (fe-nc-v3) algunos emisores incluyen ivaPerci1/ivaRete1 en montoTotalOperacion y otros lo excluyen
+      if (Math.abs(montoTotalOperacion - expectedNet) <= 0.02) {
+        totalAmount = roundMoney2(montoTotalOperacion);
+      } else if (Math.abs((montoTotalOperacion + perceptionIva - retentionIva - retentionRenta) - expectedNet) <= 0.02) {
+        totalAmount = expectedNet;
+      } else {
+        totalAmount = roundMoney2(montoTotalOperacion);
+      }
+    } else {
+      totalAmount = rawTotalPagar > 0 ? roundMoney2(rawTotalPagar) : expectedNet;
+    }
 
     const condCode = Number(resumen.condicionOperacion || 2);
     const conditionOperacion = condCode === 1 ? 'Contado' : 'Crédito';
@@ -5769,6 +5865,10 @@ function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
       conditionOperacion,
       subtotal,
       ivaAmount,
+      perceptionIva,
+      otherTaxes,
+      otherTaxesLabel,
+      totalNoGravado,
       retentionIva,
       retentionRenta,
       totalAmount,
@@ -5792,29 +5892,32 @@ function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
   const rawTotal = parseFloat(p.totalAmount ?? p.total ?? 0) || 0;
   let subtotal = parseFloat(p.subtotal ?? 0) || 0;
   let ivaAmount = parseFloat(p.ivaAmount ?? p.taxIva ?? p.tax ?? 0) || 0;
+  const perceptionIva = roundMoney2(parseFloat(p.perceptionIva ?? p.ivaPerci1 ?? p.ivaPercibido ?? 0) || 0);
+  const otherTaxes = roundMoney2(parseFloat(p.otherTaxes ?? 0) || 0);
+  const totalNoGravado = roundMoney2(parseFloat(p.totalNoGravado ?? 0) || 0);
   const retentionIva = parseFloat(p.retentionIva ?? 0) || 0;
   let retentionRenta = parseFloat(p.retentionRenta ?? 0) || 0;
 
   if (dteType === 'DTE-01') {
     if (rawTotal > 0 && subtotal === 0) {
-      subtotal = Math.round((rawTotal / 1.13) * 100) / 100;
-      ivaAmount = Math.round((rawTotal - subtotal) * 100) / 100;
+      subtotal = roundMoney2(rawTotal / 1.13);
+      ivaAmount = roundMoney2(rawTotal - subtotal);
     }
   } else if (dteType === 'DTE-14') {
     ivaAmount = 0;
     if (subtotal === 0 && rawTotal > 0) subtotal = rawTotal;
-    if (retentionRenta === 0 && subtotal > 0) retentionRenta = Math.round(subtotal * 0.10 * 100) / 100;
+    if (retentionRenta === 0 && subtotal > 0) retentionRenta = roundMoney2(subtotal * 0.10);
   } else {
-    if (subtotal > 0 && ivaAmount === 0) ivaAmount = Math.round(subtotal * 0.13 * 100) / 100;
+    if (subtotal > 0 && ivaAmount === 0) ivaAmount = roundMoney2(subtotal * 0.13);
     if (subtotal === 0 && rawTotal > 0) {
-      subtotal = Math.round((rawTotal / 1.13) * 100) / 100;
-      ivaAmount = Math.round((rawTotal - subtotal) * 100) / 100;
+      subtotal = roundMoney2((rawTotal - perceptionIva - otherTaxes - totalNoGravado + retentionIva + retentionRenta) / 1.13);
+      ivaAmount = roundMoney2(rawTotal - subtotal - perceptionIva - otherTaxes - totalNoGravado + retentionIva + retentionRenta);
     }
   }
 
   const totalAmount = rawTotal > 0
-    ? Math.round(rawTotal * 100) / 100
-    : Math.round((subtotal + (dteType === 'DTE-03' || dteType === 'DTE-05' ? ivaAmount : 0)) * 100) / 100;
+    ? roundMoney2(rawTotal)
+    : roundMoney2(subtotal + ((dteType === 'DTE-03' || dteType === 'DTE-05' || dteType === 'DTE-06') ? (ivaAmount + perceptionIva + otherTaxes + totalNoGravado - retentionIva - retentionRenta) : -retentionRenta));
 
   return {
     dteType,
@@ -5827,10 +5930,14 @@ function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
     receptorNit: p.receptorNit || null,
     issueDate: String(p.issueDate || new Date().toISOString().split('T')[0]).trim(),
     conditionOperacion: p.conditionOperacion || 'Crédito',
-    subtotal: Math.round(subtotal * 100) / 100,
-    ivaAmount: Math.round(ivaAmount * 100) / 100,
-    retentionIva: Math.round(retentionIva * 100) / 100,
-    retentionRenta: Math.round(retentionRenta * 100) / 100,
+    subtotal: roundMoney2(subtotal),
+    ivaAmount: roundMoney2(ivaAmount),
+    perceptionIva,
+    otherTaxes,
+    otherTaxesLabel: p.otherTaxesLabel || '',
+    totalNoGravado,
+    retentionIva: roundMoney2(retentionIva),
+    retentionRenta: roundMoney2(retentionRenta),
     totalAmount,
     items: Array.isArray(p.items) ? p.items : [{ description: p.concept || 'Suministro / Servicio Facturado', quantity: 1, unitPrice: subtotal || totalAmount, total: subtotal || totalAmount }],
     senderEmail: meta.senderEmail || p.senderEmail || 'facturacion@proveedor.com',
@@ -5908,6 +6015,142 @@ async function classifyDteExpense({ vendorNit, vendorName, items = [], dteType =
   };
 }
 
+// Constructor único y estricto de líneas de Partida Doble para DTE El Salvador (DTE-03, DTE-05, DTE-06, DTE-01, DTE-14)
+function buildDteJournalLines({
+  parsed,
+  targetAccountCode,
+  targetAccountName,
+  costCenter,
+  settlementAccCode,
+  settlementAccName,
+  cxpAccCode,
+  cxpAccName
+}) {
+  const subtotal = roundMoney2(parsed.subtotal);
+  const ivaAmount = roundMoney2(parsed.ivaAmount);
+  const perceptionIva = roundMoney2(parsed.perceptionIva);
+  const otherTaxes = roundMoney2(parsed.otherTaxes);
+  const totalNoGravado = roundMoney2(parsed.totalNoGravado);
+  const retentionIva = roundMoney2(parsed.retentionIva);
+  const retentionRenta = roundMoney2(parsed.retentionRenta);
+  const totalAmount = roundMoney2(parsed.totalAmount);
+  const otherTaxesDesc = parsed.otherTaxesLabel
+    ? `Otros Tributos DTE (${parsed.otherTaxesLabel})`
+    : 'Otros Tributos e Impuestos Especiales DTE';
+
+  let lines = [];
+  let concept = '';
+  let netPayable = totalAmount;
+
+  if (parsed.dteType === 'DTE-03' || parsed.dteType === 'DTE-06') {
+    const docLabel = parsed.dteType === 'DTE-06' ? 'Nota de Débito (DTE-06)' : 'CCF (DTE-03)';
+    const grossDebits = roundMoney2(subtotal + ivaAmount + perceptionIva + otherTaxes + totalNoGravado);
+    const withholdings = roundMoney2(retentionIva + retentionRenta);
+    const expectedNet = roundMoney2(grossDebits - withholdings);
+    const roundingDiff = roundMoney2(totalAmount - expectedNet);
+    netPayable = Math.abs(roundingDiff) <= 0.02 ? totalAmount : expectedNet;
+
+    if (subtotal > 0) {
+      lines.push({ accountCode: targetAccountCode, accountName: `${targetAccountName} [${costCenter}]`, debit: subtotal, credit: 0 });
+    }
+    if (ivaAmount > 0) {
+      lines.push({ accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (13%)', debit: ivaAmount, credit: 0 });
+    }
+    if (perceptionIva > 0) {
+      lines.push({ accountCode: '1108-02', accountName: 'IVA Percibido 1% Acreditable (Art. 163 C.T.)', debit: perceptionIva, credit: 0 });
+    }
+    if (otherTaxes > 0) {
+      lines.push({ accountCode: '6102-06', accountName: otherTaxesDesc, debit: otherTaxes, credit: 0 });
+    }
+    if (totalNoGravado > 0) {
+      lines.push({ accountCode: '6102-01', accountName: `Cargos No Gravados DTE [${costCenter}]`, debit: totalNoGravado, credit: 0 });
+    }
+    if (retentionIva > 0) {
+      lines.push({ accountCode: '2106-05', accountName: 'IVA Retenido 1% por Enterar (DTE-07)', debit: 0, credit: retentionIva });
+    }
+    if (retentionRenta > 0) {
+      lines.push({ accountCode: '2106-08', accountName: 'Retenciones Renta por Enterar (DTE)', debit: 0, credit: retentionRenta });
+    }
+    lines.push({ accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: netPayable });
+
+    if (Math.abs(roundingDiff) > 0 && Math.abs(roundingDiff) <= 0.02) {
+      if (roundingDiff > 0) {
+        lines.push({ accountCode: '6102-09', accountName: 'Ajuste por Redondeo Fiscal DTE', debit: roundingDiff, credit: 0 });
+      } else {
+        lines.push({ accountCode: '4102-09', accountName: 'Diferencia por Redondeo Fiscal DTE', debit: 0, credit: Math.abs(roundingDiff) });
+      }
+    }
+    concept = `Auto-Contabilización ${docLabel} ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+  } else if (parsed.dteType === 'DTE-01') {
+    // Factura Consumidor Final (B2C): NO otorga Crédito Fiscal IVA — 100% al Gasto/Costo contra CxP/Bancos
+    const grossExpense = roundMoney2(totalAmount + retentionIva + retentionRenta);
+    netPayable = totalAmount;
+    lines.push({
+      accountCode: targetAccountCode,
+      accountName: `${targetAccountName} [Consumidor Final - Sin Crédito IVA | ${costCenter}]`,
+      debit: grossExpense,
+      credit: 0
+    });
+    if (retentionIva > 0) {
+      lines.push({ accountCode: '2106-05', accountName: 'IVA Retenido 1% por Enterar (DTE-07)', debit: 0, credit: retentionIva });
+    }
+    if (retentionRenta > 0) {
+      lines.push({ accountCode: '2106-08', accountName: 'Retenciones Renta por Enterar (DTE)', debit: 0, credit: retentionRenta });
+    }
+    lines.push({ accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: netPayable });
+    concept = `Auto-Contabilización Consumidor Final (DTE-01) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+  } else if (parsed.dteType === 'DTE-14') {
+    // Factura de Sujeto Excluido: 100% al Gasto, Retención 10% Renta (Art. 156) y neto a CxP/Bancos
+    netPayable = roundMoney2(subtotal - retentionRenta);
+    lines.push({ accountCode: targetAccountCode, accountName: `${targetAccountName} [Sujeto Excluido | ${costCenter}]`, debit: subtotal, credit: 0 });
+    if (retentionRenta > 0) {
+      lines.push({ accountCode: '2106-08', accountName: 'Retenciones Renta 10% Servicios (DTE-14)', debit: 0, credit: retentionRenta });
+    }
+    lines.push({ accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: netPayable });
+    concept = `Auto-Contabilización Sujeto Excluido (DTE-14) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+  } else if (parsed.dteType === 'DTE-05') {
+    // Nota de Crédito de Proveedor: Disminuye CxP (DEBE) y revierte Costo/Gasto + IVA 13% + IVA Percibido 1% + Otros Tributos (HABER)
+    const grossCredits = roundMoney2(subtotal + ivaAmount + perceptionIva + otherTaxes + totalNoGravado);
+    const withholdings = roundMoney2(retentionIva + retentionRenta);
+    const expectedNet = roundMoney2(grossCredits - withholdings);
+    const roundingDiff = roundMoney2(totalAmount - expectedNet);
+    netPayable = Math.abs(roundingDiff) <= 0.02 ? totalAmount : expectedNet;
+
+    lines.push({ accountCode: cxpAccCode, accountName: cxpAccName, debit: netPayable, credit: 0 });
+    if (retentionIva > 0) {
+      lines.push({ accountCode: '2106-05', accountName: 'IVA Retenido 1% por Enterar (Reversión NC)', debit: retentionIva, credit: 0 });
+    }
+    if (retentionRenta > 0) {
+      lines.push({ accountCode: '2106-08', accountName: 'Retenciones Renta (Reversión NC)', debit: retentionRenta, credit: 0 });
+    }
+    if (subtotal > 0) {
+      lines.push({ accountCode: targetAccountCode, accountName: `Devolución / Rebaja - ${targetAccountName}`, debit: 0, credit: subtotal });
+    }
+    if (ivaAmount > 0) {
+      lines.push({ accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (Reversión NC 13%)', debit: 0, credit: ivaAmount });
+    }
+    if (perceptionIva > 0) {
+      lines.push({ accountCode: '1108-02', accountName: 'IVA Percibido 1% Acreditable (Reversión NC - Art. 163 C.T.)', debit: 0, credit: perceptionIva });
+    }
+    if (otherTaxes > 0) {
+      lines.push({ accountCode: '6102-06', accountName: `${otherTaxesDesc} (Reversión NC)`, debit: 0, credit: otherTaxes });
+    }
+    if (totalNoGravado > 0) {
+      lines.push({ accountCode: '6102-01', accountName: 'Cargos No Gravados (Reversión NC)', debit: 0, credit: totalNoGravado });
+    }
+    if (Math.abs(roundingDiff) > 0 && Math.abs(roundingDiff) <= 0.02) {
+      if (roundingDiff > 0) {
+        lines.push({ accountCode: '4102-09', accountName: 'Diferencia por Redondeo Fiscal DTE', debit: 0, credit: roundingDiff });
+      } else {
+        lines.push({ accountCode: '6102-09', accountName: 'Ajuste por Redondeo Fiscal DTE', debit: Math.abs(roundingDiff), credit: 0 });
+      }
+    }
+    concept = `Auto-Contabilización Nota de Crédito (DTE-05) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
+  }
+
+  return { lines, concept, netPayable };
+}
+
 // Motor Central de Contabilización Automática Zero-Touch (Ingesta + Validaciones + CxP + Partida Doble)
 async function processInboundDteDocument(rawPayload, meta = {}) {
   const parsed = parseOfficialElSalvadorDteJson(rawPayload, meta);
@@ -5957,10 +6200,13 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
           conditionOperacion: parsed.conditionOperacion,
           subtotal: parsed.subtotal,
           ivaAmount: parsed.ivaAmount,
+          perceptionIva: parsed.perceptionIva,
+          otherTaxes: parsed.otherTaxes,
+          totalNoGravado: parsed.totalNoGravado,
           retentionIva: parsed.retentionIva,
           retentionRenta: parsed.retentionRenta,
           totalAmount: parsed.totalAmount,
-          grantsIvaCredit: parsed.dteType === 'DTE-03',
+          grantsIvaCredit: parsed.dteType === 'DTE-03' || parsed.dteType === 'DTE-05' || parsed.dteType === 'DTE-06',
           status: 'Duplicada',
           quarantineReason: `Bloqueo anti-duplicidad: El Código de Generación (${parsed.codigoGeneracion}) o Folio (${parsed.numeroControl}) ya fue contabilizado previamente.`,
           receivedAt: new Date().toISOString(),
@@ -5978,9 +6224,9 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
     const targetAccountCode = overrideAccountCode || classification.accountCode;
     const targetAccountName = overrideAccountName || classification.accountName;
     const costCenter = overrideCostCenter || classification.costCenter;
-    const grantsIvaCredit = parsed.dteType === 'DTE-03' || parsed.dteType === 'DTE-05';
+    const grantsIvaCredit = parsed.dteType === 'DTE-03' || parsed.dteType === 'DTE-05' || parsed.dteType === 'DTE-06';
 
-    // 3. Validaciones Fiscales Preventivas (Sello de Recepción MH, Cuadre Aritmético, Monto > 0)
+    // 3. Validaciones Fiscales Preventivas (Sello de Recepción MH, Cuadre Aritmético Estricto, Monto > 0)
     const quarantineErrors = [];
     if (!parsed.selloRecepcion || String(parsed.selloRecepcion).trim().length < 6) {
       quarantineErrors.push('Falta Sello de Recepción válido del Ministerio de Hacienda (MH).');
@@ -5988,8 +6234,16 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
     if (parsed.totalAmount <= 0) {
       quarantineErrors.push('El monto total del documento debe ser mayor a $0.00.');
     }
-    if (parsed.dteType === 'DTE-03' && Math.abs((parsed.subtotal + parsed.ivaAmount - parsed.retentionIva) - parsed.totalAmount) > 0.05 && Math.abs((parsed.subtotal + parsed.ivaAmount) - parsed.totalAmount) > 0.05) {
-      quarantineErrors.push(`Descuadre aritmético detectado en DTE-03 (Subtotal $${parsed.subtotal} + IVA $${parsed.ivaAmount} vs Total $${parsed.totalAmount}).`);
+    if (parsed.dteType === 'DTE-03' || parsed.dteType === 'DTE-05' || parsed.dteType === 'DTE-06') {
+      const expectedNet = roundMoney2(
+        parsed.subtotal + parsed.ivaAmount + parsed.perceptionIva + parsed.otherTaxes + parsed.totalNoGravado
+        - parsed.retentionIva - parsed.retentionRenta
+      );
+      if (Math.abs(expectedNet - parsed.totalAmount) > 0.02) {
+        quarantineErrors.push(
+          `Descuadre aritmético detectado en ${parsed.dteType} (Subtotal $${parsed.subtotal.toFixed(2)} + IVA $${parsed.ivaAmount.toFixed(2)} + Perc. 1% $${parsed.perceptionIva.toFixed(2)} + Otros Trib. $${parsed.otherTaxes.toFixed(2)} - Ret. $${roundMoney2(parsed.retentionIva + parsed.retentionRenta).toFixed(2)} = $${expectedNet.toFixed(2)} vs Total $${parsed.totalAmount.toFixed(2)}).`
+        );
+      }
     }
 
     if (quarantineErrors.length > 0 && !forceApprove) {
@@ -6012,6 +6266,9 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
         conditionOperacion: parsed.conditionOperacion,
         subtotal: parsed.subtotal,
         ivaAmount: parsed.ivaAmount,
+        perceptionIva: parsed.perceptionIva,
+        otherTaxes: parsed.otherTaxes,
+        totalNoGravado: parsed.totalNoGravado,
         retentionIva: parsed.retentionIva,
         retentionRenta: parsed.retentionRenta,
         totalAmount: parsed.totalAmount,
@@ -6066,7 +6323,7 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
     const cxpAccCode = partnerSubaccount ? partnerSubaccount.code : '2101-01';
     const cxpAccName = partnerSubaccount ? partnerSubaccount.name : 'Proveedores Nacionales (CxP)';
 
-    // Garantizar que la cuenta de gasto/inventario destino exista en AccountCatalog
+    // Garantizar que las cuentas contables requeridas existan en AccountCatalog
     const inferredType = targetAccountCode.startsWith('1') ? 'Activo' : targetAccountCode.startsWith('5') ? 'Costos' : 'Gastos';
     await AccountCatalog.findOrCreate({
       where: { code: targetAccountCode },
@@ -6082,8 +6339,40 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
       },
       transaction: t
     });
+    if (parsed.perceptionIva > 0) {
+      await AccountCatalog.findOrCreate({
+        where: { code: '1108-02' },
+        defaults: {
+          code: '1108-02',
+          name: 'IVA Percibido 1% Acreditable (Art. 163 C.T.)',
+          level: 'Subcuenta',
+          accountType: 'Activo',
+          nature: 'Deudora',
+          parentCode: '1108',
+          description: 'Anticipo de IVA 1% percibido por Grandes Contribuyentes en compras (acreditable en F-07 El Salvador).',
+          status: 'Activa'
+        },
+        transaction: t
+      });
+    }
+    if (parsed.otherTaxes > 0) {
+      await AccountCatalog.findOrCreate({
+        where: { code: '6102-06' },
+        defaults: {
+          code: '6102-06',
+          name: 'Otros Tributos e Impuestos Especiales DTE (FOVIAL / COTRANS / Otros)',
+          level: 'Subcuenta',
+          accountType: 'Gastos',
+          nature: 'Deudora',
+          parentCode: '6102',
+          description: 'Contribuciones especiales e impuestos específicos incluidos en DTE (FOVIAL, COTRANS, Turismo, etc.).',
+          status: 'Activa'
+        },
+        transaction: t
+      });
+    }
 
-    // 5. Cálculo de Vencimiento y Registro Automático en Cuentas por Pagar [9]
+    // 5. Cálculo de Vencimiento, Partida Doble Cuadrada y Registro Automático en Cuentas por Pagar [9]
     const creditDays = parsed.conditionOperacion === 'Contado' ? 0 : 30;
     const dueObj = new Date(parsed.issueDate || Date.now());
     dueObj.setDate(dueObj.getDate() + creditDays);
@@ -6101,11 +6390,18 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
       retentionAmount = parsed.retentionIva;
     }
 
-    const netPayable = parsed.dteType === 'DTE-14'
-      ? Math.round((parsed.subtotal - parsed.retentionRenta) * 100) / 100
-      : parsed.dteType === 'DTE-03'
-        ? Math.round((parsed.subtotal + parsed.ivaAmount - parsed.retentionIva) * 100) / 100
-        : parsed.totalAmount;
+    const settlementAccCode = isContado ? '1101-01' : cxpAccCode;
+    const settlementAccName = isContado ? 'Bancos - Cuenta Operativa Principal (Pago Contado)' : cxpAccName;
+    const { lines, concept, netPayable } = buildDteJournalLines({
+      parsed,
+      targetAccountCode,
+      targetAccountName,
+      costCenter,
+      settlementAccCode,
+      settlementAccName,
+      cxpAccCode,
+      cxpAccName
+    });
 
     const bill = await AccountPayable.create({
       billCode,
@@ -6120,6 +6416,8 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
       dueDate,
       subtotal: parsed.dteType === 'DTE-01' ? parsed.totalAmount : parsed.subtotal,
       tax: grantsIvaCredit ? parsed.ivaAmount : 0,
+      perceptionIva: grantsIvaCredit ? parsed.perceptionIva : 0,
+      otherTaxes: parsed.otherTaxes || 0,
       retentionType,
       retentionAmount,
       totalAmount: parsed.totalAmount,
@@ -6131,49 +6429,6 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
     }, { transaction: t });
 
     // 6. Generación Automática de la Partida Contable (Partida Doble Cuadrada al Centavo)
-    const settlementAccCode = isContado ? '1101-01' : cxpAccCode;
-    const settlementAccName = isContado ? 'Bancos - Cuenta Operativa Principal (Pago Contado)' : cxpAccName;
-    let lines = [];
-    let concept = '';
-
-    if (parsed.dteType === 'DTE-03') {
-      // Comprobante de Crédito Fiscal (B2B): Desglosa Costo/Gasto + 13% IVA Crédito Fiscal + Retención 1% vs CxP/Bancos
-      lines = [
-        { accountCode: targetAccountCode, accountName: `${targetAccountName} [${costCenter}]`, debit: parsed.subtotal, credit: 0 },
-        { accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (13%)', debit: parsed.ivaAmount, credit: 0 }
-      ];
-      if (parsed.retentionIva > 0) {
-        lines.push({ accountCode: '2106-05', accountName: 'IVA Retenido 1% por Enterar (DTE-07)', debit: 0, credit: parsed.retentionIva });
-      }
-      lines.push({ accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: netPayable });
-      concept = `Auto-Contabilización CCF (DTE-03) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
-    } else if (parsed.dteType === 'DTE-01') {
-      // Factura Consumidor Final (B2C): NO otorga Crédito Fiscal IVA — 100% al Gasto/Costo contra CxP/Bancos
-      lines = [
-        { accountCode: targetAccountCode, accountName: `${targetAccountName} [Consumidor Final - Sin Crédito IVA | ${costCenter}]`, debit: parsed.totalAmount, credit: 0 },
-        { accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: parsed.totalAmount }
-      ];
-      concept = `Auto-Contabilización Consumidor Final (DTE-01) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
-    } else if (parsed.dteType === 'DTE-14') {
-      // Factura de Sujeto Excluido: 100% al Gasto, Retención 10% Renta (Art. 156) y neto a CxP/Bancos
-      lines = [
-        { accountCode: targetAccountCode, accountName: `${targetAccountName} [Sujeto Excluido | ${costCenter}]`, debit: parsed.subtotal, credit: 0 }
-      ];
-      if (parsed.retentionRenta > 0) {
-        lines.push({ accountCode: '2106-08', accountName: 'Retenciones Renta 10% Servicios (DTE-14)', debit: 0, credit: parsed.retentionRenta });
-      }
-      lines.push({ accountCode: settlementAccCode, accountName: settlementAccName, debit: 0, credit: netPayable });
-      concept = `Auto-Contabilización Sujeto Excluido (DTE-14) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
-    } else if (parsed.dteType === 'DTE-05') {
-      // Nota de Crédito de Proveedor: Disminuye CxP y revierte Costo/Gasto + Crédito Fiscal IVA
-      lines = [
-        { accountCode: cxpAccCode, accountName: cxpAccName, debit: parsed.totalAmount, credit: 0 },
-        { accountCode: targetAccountCode, accountName: `Devolución / Rebaja - ${targetAccountName}`, debit: 0, credit: parsed.subtotal },
-        { accountCode: '1108-01', accountName: 'IVA Acreditable / Crédito Fiscal (Reversión NC 13%)', debit: 0, credit: parsed.ivaAmount }
-      ];
-      concept = `Auto-Contabilización Nota de Crédito (DTE-05) ${parsed.numeroControl} - ${parsed.vendorName} [${parsed.channel}]`;
-    }
-
     const journalEntry = await createAutoJournalEntry({
       type: isContado ? 'Egreso' : 'Diario',
       concept,
@@ -6191,6 +6446,9 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
       await inboundRecord.update({
         status: 'Contabilizada',
         quarantineReason: null,
+        perceptionIva: parsed.perceptionIva,
+        otherTaxes: parsed.otherTaxes,
+        totalNoGravado: parsed.totalNoGravado,
         targetAccountCode,
         targetAccountName,
         costCenter,
@@ -6220,6 +6478,9 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
         conditionOperacion: parsed.conditionOperacion,
         subtotal: parsed.subtotal,
         ivaAmount: parsed.ivaAmount,
+        perceptionIva: parsed.perceptionIva,
+        otherTaxes: parsed.otherTaxes,
+        totalNoGravado: parsed.totalNoGravado,
         retentionIva: parsed.retentionIva,
         retentionRenta: parsed.retentionRenta,
         totalAmount: parsed.totalAmount,
@@ -6265,6 +6526,160 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
     await t.rollback();
     throw err;
   }
+}
+
+// Auto-reparación idempotente de pólizas DTE previas descuadradas (ej. por IVA Percibido 1% Art. 163 C.T. u Otros Tributos)
+async function repairUnbalancedDteEntries() {
+  const repaired = [];
+  try {
+    const invoices = await InboundDteInvoice.findAll({
+      where: { status: 'Contabilizada', journalEntryCode: { [Op.ne]: null } }
+    });
+
+    for (const inv of invoices) {
+      const je = await JournalEntry.findOne({ where: { entryCode: inv.journalEntryCode } });
+      if (!je) continue;
+
+      const raw = inv.rawPayload && typeof inv.rawPayload === 'object' && Object.keys(inv.rawPayload).length > 0
+        ? inv.rawPayload
+        : {
+            dteType: inv.dteType,
+            codigoGeneracion: inv.codigoGeneracion,
+            numeroControl: inv.numeroControl,
+            selloRecepcion: inv.selloRecepcion,
+            vendorNit: inv.vendorNit,
+            vendorNrc: inv.vendorNrc,
+            vendorName: inv.vendorName,
+            issueDate: inv.issueDate,
+            conditionOperacion: inv.conditionOperacion,
+            subtotal: inv.subtotal,
+            ivaAmount: inv.ivaAmount,
+            perceptionIva: inv.perceptionIva || 0,
+            otherTaxes: inv.otherTaxes || 0,
+            totalNoGravado: inv.totalNoGravado || 0,
+            retentionIva: inv.retentionIva || 0,
+            retentionRenta: inv.retentionRenta || 0,
+            totalAmount: inv.totalAmount
+          };
+
+      const parsed = parseOfficialElSalvadorDteJson(raw, {
+        channel: inv.channel,
+        senderEmail: inv.senderEmail,
+        emailSubject: inv.emailSubject,
+        attachmentName: inv.attachmentName
+      });
+
+      const isUnbalanced = Math.abs((je.totalDebit || 0) - (je.totalCredit || 0)) >= 0.005;
+      const missingTaxData =
+        Math.abs((inv.perceptionIva || 0) - (parsed.perceptionIva || 0)) >= 0.005 ||
+        Math.abs((inv.otherTaxes || 0) - (parsed.otherTaxes || 0)) >= 0.005;
+
+      if (!isUnbalanced && !missingTaxData) continue;
+
+      const existingLines = Array.isArray(je.lines) ? je.lines : [];
+      const existingCxpLine = existingLines.find(l => String(l.accountCode || '').startsWith('2101-'));
+      const existingBankLine = existingLines.find(l => String(l.accountCode || '').startsWith('1101-'));
+      const isContado = inv.conditionOperacion === 'Contado' && Boolean(existingBankLine);
+
+      const cxpAccCode = existingCxpLine?.accountCode || '2101-01';
+      const cxpAccName = existingCxpLine?.accountName || `Proveedor: ${inv.vendorName}`;
+      const settlementAccCode = isContado ? (existingBankLine?.accountCode || '1101-01') : cxpAccCode;
+      const settlementAccName = isContado ? (existingBankLine?.accountName || 'Bancos - Cuenta Operativa Principal (Pago Contado)') : cxpAccName;
+
+      if (parsed.perceptionIva > 0) {
+        await AccountCatalog.findOrCreate({
+          where: { code: '1108-02' },
+          defaults: {
+            code: '1108-02',
+            name: 'IVA Percibido 1% Acreditable (Art. 163 C.T.)',
+            level: 'Subcuenta',
+            accountType: 'Activo',
+            nature: 'Deudora',
+            parentCode: '1108',
+            description: 'Anticipo de IVA 1% percibido por Grandes Contribuyentes en compras (acreditable en F-07 El Salvador).',
+            status: 'Activa'
+          }
+        });
+      }
+      if (parsed.otherTaxes > 0) {
+        await AccountCatalog.findOrCreate({
+          where: { code: '6102-06' },
+          defaults: {
+            code: '6102-06',
+            name: 'Otros Tributos e Impuestos Especiales DTE (FOVIAL / COTRANS / Otros)',
+            level: 'Subcuenta',
+            accountType: 'Gastos',
+            nature: 'Deudora',
+            parentCode: '6102',
+            description: 'Contribuciones especiales e impuestos específicos incluidos en DTE.',
+            status: 'Activa'
+          }
+        });
+      }
+
+      const { lines, netPayable } = buildDteJournalLines({
+        parsed,
+        targetAccountCode: inv.targetAccountCode || '6102-01',
+        targetAccountName: inv.targetAccountName || 'Gastos Administrativos / Financieros Generales',
+        costCenter: inv.costCenter || 'CC-100 Administración General',
+        settlementAccCode,
+        settlementAccName,
+        cxpAccCode,
+        cxpAccName
+      });
+
+      const newDebit = roundMoney2(lines.reduce((s, l) => s + (parseFloat(l.debit) || 0), 0));
+      const newCredit = roundMoney2(lines.reduce((s, l) => s + (parseFloat(l.credit) || 0), 0));
+
+      await je.update({
+        lines,
+        totalDebit: newDebit,
+        totalCredit: newCredit,
+        status: Math.abs(newDebit - newCredit) < 0.01 ? 'Cuadrada' : 'Descuadrada'
+      });
+
+      await inv.update({
+        subtotal: parsed.subtotal,
+        ivaAmount: parsed.ivaAmount,
+        perceptionIva: parsed.perceptionIva,
+        otherTaxes: parsed.otherTaxes,
+        totalNoGravado: parsed.totalNoGravado,
+        totalAmount: parsed.totalAmount
+      });
+
+      if (inv.billCode) {
+        const bill = await AccountPayable.findOne({ where: { billCode: inv.billCode } });
+        if (bill) {
+          const grantsIva = parsed.dteType === 'DTE-03' || parsed.dteType === 'DTE-05' || parsed.dteType === 'DTE-06';
+          await bill.update({
+            subtotal: parsed.dteType === 'DTE-01' ? parsed.totalAmount : parsed.subtotal,
+            tax: grantsIva ? parsed.ivaAmount : 0,
+            perceptionIva: grantsIva ? parsed.perceptionIva : 0,
+            otherTaxes: parsed.otherTaxes || 0,
+            totalAmount: parsed.totalAmount,
+            balance: bill.status === 'Liquidada' ? 0 : netPayable
+          });
+        }
+      }
+
+      repaired.push({
+        entryCode: je.entryCode,
+        numeroControl: inv.numeroControl,
+        dteType: inv.dteType,
+        perceptionIva: parsed.perceptionIva,
+        otherTaxes: parsed.otherTaxes,
+        totalDebit: newDebit,
+        totalCredit: newCredit
+      });
+    }
+
+    if (repaired.length > 0) {
+      console.log(`✅ [BUZÓN DTE] Auto-reparadas ${repaired.length} pólizas con cuadre exacto $0.00:`, repaired.map(r => r.entryCode).join(', '));
+    }
+  } catch (err) {
+    console.log('⚠️ Error en auto-reparación de pólizas DTE:', err.message);
+  }
+  return repaired;
 }
 
 // Worker IMAP Real para el Buzón de Facturas de Proveedores (DTE JSON / PDF)
@@ -6624,16 +7039,16 @@ app.post('/api/contabilidad/buzon-dte/simulate', async (req, res) => {
       dte03_materia_prima: {
         meta: {
           channel: 'Correo IMAP',
-          senderEmail: 'dte@hilaturasdelcentro.com.sv',
-          emailSubject: `DTE-03 Comprobante de Crédito Fiscal #${randSeq} - Hilaturas del Centro S.A.`,
+          senderEmail: 'dte@distribuidoraindustrial.com.sv',
+          emailSubject: `DTE-03 Comprobante de Crédito Fiscal #${randSeq} - Distribuidora Industrial de El Salvador S.A.`,
           attachmentName: `${genUuid}.json`
         },
         payload: {
           identificacion: { version: 3, ambiente: '01', tipoDte: '03', numeroControl: `DTE-03-M001P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
-          emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Hilaturas & Fibras del Centro S.A. de C.V.', correo: 'dte@hilaturasdelcentro.com.sv' },
+          emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Distribuidora Industrial de El Salvador S.A. de C.V.', correo: 'dte@distribuidoraindustrial.com.sv' },
           receptor: { nit: getDteImapConfig().companyNit, nombre: 'NyTEX Corporation S.A. de C.V.' },
           cuerpoDocumento: [
-            { numItem: 1, descripcion: 'Hilo Poliéster 150D Alta Tenacidad (Materia Prima Textil)', cantidad: 200, precioUni: 12.50, ventaGravada: 2500.00 }
+            { numItem: 1, descripcion: 'Materia Prima Industrial Grado A - Lote Estándar', cantidad: 200, precioUni: 12.50, ventaGravada: 2500.00 }
           ],
           resumen: { totalGravada: 2500.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 325.00 }], ivaRete1: 25.00, totalPagar: 2800.00, condicionOperacion: 2 },
           responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
@@ -6695,17 +7110,17 @@ app.post('/api/contabilidad/buzon-dte/simulate', async (req, res) => {
       dte05_nota_credito: {
         meta: {
           channel: 'Correo IMAP',
-          senderEmail: 'dte@hilaturasdelcentro.com.sv',
-          emailSubject: `DTE-05 Nota de Crédito por Devolución Parcial #${randSeq}`,
+          senderEmail: 'dte@distribuidoraindustrial.com.sv',
+          emailSubject: `DTE-05 Nota de Crédito por Devolución Parcial (con IVA Percibido 1%) #${randSeq}`,
           attachmentName: `NC_${randSeq}.json`
         },
         payload: {
           identificacion: { version: 3, ambiente: '01', tipoDte: '05', numeroControl: `DTE-05-M001P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
-          emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Hilaturas & Fibras del Centro S.A. de C.V.', correo: 'dte@hilaturasdelcentro.com.sv' },
+          emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Distribuidora Industrial de El Salvador S.A. de C.V.', correo: 'dte@distribuidoraindustrial.com.sv' },
           cuerpoDocumento: [
-            { numItem: 1, descripcion: 'Devolución de 20 bobinas de Hilo Poliéster 150D con defecto de lote', cantidad: 20, precioUni: 12.50, ventaGravada: 250.00 }
+            { numItem: 1, descripcion: 'Devolución parcial de 20 unidades de Materia Prima Industrial Grado A', cantidad: 20, precioUni: 12.50, ventaGravada: 250.00 }
           ],
-          resumen: { totalGravada: 250.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 32.50 }], totalPagar: 282.50, condicionOperacion: 2 },
+          resumen: { totalGravada: 250.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 32.50 }], ivaPerci1: 2.50, montoTotalOperacion: 285.00, condicionOperacion: 2 },
           responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
         }
       },
@@ -6736,6 +7151,23 @@ app.post('/api/contabilidad/buzon-dte/simulate', async (req, res) => {
   }
 });
 
+// Endpoint 5.B: Reparar y cuadrar pólizas DTE previas descuadradas (ej. IVA Percibido 1% / Otros Tributos)
+app.post('/api/contabilidad/buzon-dte/repair-unbalanced', async (req, res) => {
+  try {
+    const repaired = await repairUnbalancedDteEntries();
+    res.json({
+      success: true,
+      repairedCount: repaired.length,
+      repaired,
+      message: repaired.length > 0
+        ? `✅ Se repararon y cuadraron ${repaired.length} póliza(s) DTE (${repaired.map(r => r.entryCode).join(', ')}).`
+        : '✓ Todas las pólizas DTE ya se encuentran cuadradas al centavo ($0.00).'
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Endpoint 6: Aprobar y Contabilizar una Factura en Cuarentena (1 clic)
 app.post('/api/contabilidad/buzon-dte/:id/approve', async (req, res) => {
   try {
@@ -6757,6 +7189,9 @@ app.post('/api/contabilidad/buzon-dte/:id/approve', async (req, res) => {
       conditionOperacion: rec.conditionOperacion,
       subtotal: rec.subtotal,
       ivaAmount: rec.ivaAmount,
+      perceptionIva: rec.perceptionIva || 0,
+      otherTaxes: rec.otherTaxes || 0,
+      totalNoGravado: rec.totalNoGravado || 0,
       retentionIva: rec.retentionIva,
       retentionRenta: rec.retentionRenta,
       totalAmount: rec.totalAmount,
@@ -11395,11 +11830,20 @@ async function startServer() {
       if (!cols.includes('uuid')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN uuid VARCHAR(255)");
       if (!cols.includes('subtotal')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN subtotal FLOAT DEFAULT 0");
       if (!cols.includes('tax')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN tax FLOAT DEFAULT 0");
+      if (!cols.includes('perceptionIva')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN perceptionIva FLOAT DEFAULT 0");
+      if (!cols.includes('otherTaxes')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN otherTaxes FLOAT DEFAULT 0");
       if (!cols.includes('retentionType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionType VARCHAR(255) DEFAULT 'Ninguna'");
       if (!cols.includes('retentionAmount')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionAmount FLOAT DEFAULT 0");
       if (!cols.includes('creditDays')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN creditDays INTEGER DEFAULT 30");
       if (!cols.includes('dteType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN dteType VARCHAR(255) DEFAULT 'DTE-03'");
       if (!cols.includes('sourceChannel')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN sourceChannel VARCHAR(255) DEFAULT 'Compras / Manual'");
+
+      const inbDteCols = (await sequelize.query("PRAGMA table_info(InboundDteInvoices)"))[0].map(c => c.name);
+      if (inbDteCols.length > 0) {
+        if (!inbDteCols.includes('perceptionIva')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN perceptionIva FLOAT DEFAULT 0");
+        if (!inbDteCols.includes('otherTaxes')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN otherTaxes FLOAT DEFAULT 0");
+        if (!inbDteCols.includes('totalNoGravado')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN totalNoGravado FLOAT DEFAULT 0");
+      }
 
       const crmInCols = (await sequelize.query("PRAGMA table_info(CrmInboundEmails)"))[0].map(c => c.name);
       if (!crmInCols.includes('isDismissed')) await sequelize.query("ALTER TABLE CrmInboundEmails ADD COLUMN isDismissed TINYINT(1) DEFAULT 0");
@@ -11524,17 +11968,25 @@ async function startServer() {
       // Garantizar subcuentas de Tesorería (Corriente, Ahorros, Plazo Fijo, Caja) siempre presentes
       await ensureTreasurySubaccounts();
 
-      // Garantizar subcuentas de clasificación automática de compras/gastos (Buzón DTE)
+      // Garantizar subcuentas de clasificación automática de compras/gastos e impuestos DTE El Salvador
       const autoDteAccounts = [
+        { code: '1108-02', name: 'IVA Percibido 1% Acreditable (Art. 163 C.T.)', level: 'Subcuenta', accountType: 'Activo', nature: 'Deudora', parentCode: '1108', description: 'Anticipo de IVA 1% percibido por Grandes Contribuyentes en compras (acreditable en F-07 El Salvador).' },
+        { code: '1108-03', name: 'Remanente de Crédito Fiscal IVA a Favor', level: 'Subcuenta', accountType: 'Activo', nature: 'Deudora', parentCode: '1108', description: 'Saldo de Crédito Fiscal IVA a favor para arrastrar al período siguiente en F-07.' },
+        { code: '4102-09', name: 'Diferencia por Redondeo Fiscal DTE', level: 'Subcuenta', accountType: 'Ingresos', nature: 'Acreedora', parentCode: '4102', description: 'Diferencias menores de redondeo ($0.01-$0.02) en documentos DTE.' },
         { code: '6102-02', name: 'Servicios Básicos (Energía, Agua, Internet, Telecom)', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Gastos recurrentes de energía, agua, telefonía e internet.' },
         { code: '6102-03', name: 'Honorarios y Servicios Profesionales / Mantenimiento', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Servicios profesionales, asesorías y mantenimiento técnico (incl. DTE-14).' },
         { code: '6102-04', name: 'Papelería, Útiles y Suministros de Oficina', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Compras de oficina y consumibles administrativos (incl. Consumidor Final).' },
+        { code: '6102-06', name: 'Otros Tributos e Impuestos Especiales DTE (FOVIAL / COTRANS / Otros)', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Contribuciones especiales e impuestos específicos incluidos en DTE (FOVIAL, COTRANS, Turismo, etc.).' },
+        { code: '6102-09', name: 'Ajuste por Redondeo Fiscal DTE', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6102', description: 'Ajustes menores de redondeo ($0.01-$0.02) en documentos DTE.' },
         { code: '6201', name: 'Gastos de Ventas y Distribución', level: 'Mayor', accountType: 'Gastos', nature: 'Deudora', parentCode: null, description: 'Gastos comerciales, mercadeo y fletes de entrega a clientes.' },
         { code: '6201-01', name: 'Fletes de Distribución, Publicidad y Logística de Ventas', level: 'Subcuenta', accountType: 'Gastos', nature: 'Deudora', parentCode: '6201', description: 'Fletes de salida, publicidad y comisiones comerciales.' }
       ];
       for (const acc of autoDteAccounts) {
         await AccountCatalog.findOrCreate({ where: { code: acc.code }, defaults: { ...acc, status: 'Activa' } });
       }
+
+      // Reparar automáticamente cualquier póliza DTE previa descuadrada (ej. IVA Percibido 1% / Otros Tributos)
+      await repairUnbalancedDteEntries();
 
       // Seed Reglas Automáticas de Clasificación Contable (Costo Inventariable vs. Gasto Operacional)
       const rulesCount = await AccountingAutoRule.count();

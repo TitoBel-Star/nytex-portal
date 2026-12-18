@@ -361,6 +361,7 @@ export default function BuzonDtePanel({
       case 'DTE-01': return 'bg-amber-100 text-amber-900 border-amber-300';
       case 'DTE-14': return 'bg-purple-100 text-purple-800 border-purple-200';
       case 'DTE-05': return 'bg-rose-100 text-rose-800 border-rose-200';
+      case 'DTE-06': return 'bg-orange-100 text-orange-800 border-orange-200';
       default: return 'bg-gray-100 text-gray-800 border-gray-200';
     }
   };
@@ -371,6 +372,7 @@ export default function BuzonDtePanel({
       case 'DTE-01': return 'DTE-01 Consumidor Final';
       case 'DTE-14': return 'DTE-14 Sujeto Excluido';
       case 'DTE-05': return 'DTE-05 Nota de Crédito';
+      case 'DTE-06': return 'DTE-06 Nota de Débito';
       default: return dteType;
     }
   };
@@ -678,6 +680,12 @@ export default function BuzonDtePanel({
                           <div className="text-emerald-700 font-bold">IVA 13%: ${(inv.ivaAmount || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</div>
                         ) : (
                           <div className="text-amber-700 text-[10px]">Sin Crédito IVA</div>
+                        )}
+                        {inv.perceptionIva > 0 && (
+                          <div className="text-cyan-700 text-[10px] font-bold">IVA Perc. 1% (Art. 163): +${Number(inv.perceptionIva).toFixed(2)}</div>
+                        )}
+                        {inv.otherTaxes > 0 && (
+                          <div className="text-indigo-700 text-[10px] font-bold">Otros Trib. DTE: +${Number(inv.otherTaxes).toFixed(2)}</div>
                         )}
                         {inv.retentionIva > 0 && (
                           <div className="text-rose-700 text-[10px]">Ret. IVA 1%: -${inv.retentionIva.toFixed(2)}</div>
