@@ -1737,10 +1737,11 @@ async function syncImapInbox({ knownEmails = [], knownSubjects = [] } = {}) {
       host: cfg.host,
       port: cfg.port,
       secure: cfg.secure,
-      auth: { user: cfg.user, pass: cfg.pass },
+      auth: { user: cfg.user, pass: normalizeImapPassword(cfg.host, cfg.pass) },
       logger: false,
       socketTimeout: 25000
     });
+    client.on('error', () => {});
 
     await client.connect();
     const lock = await client.getMailboxLock(cfg.mailbox);
@@ -5814,6 +5815,45 @@ async function getEffectiveDteImapConfig() {
   return envCfg;
 }
 
+// Normalizar Contraseña de Aplicación de Google (Gmail muestra "xxxx xxxx xxxx xxxx" con espacios visuales, pero IMAP requiere los 16 caracteres continuos)
+function normalizeImapPassword(host, pass) {
+  const raw = String(pass || '').trim();
+  if (!raw) return '';
+  if (String(host || '').toLowerCase().includes('gmail') && /^[a-z0-9]{4}(\s+[a-z0-9]{4}){3}$/i.test(raw)) {
+    return raw.replace(/\s+/g, '');
+  }
+  return raw;
+}
+
+// Extraer diagnóstico real de ImapFlow (ImapFlow pone "Command failed" en err.message y el motivo real en err.responseText / err.response / err.serverResponseCode)
+function formatImapError(err, cfg = {}) {
+  const respText = String(
+    err?.responseText ||
+    (typeof err?.response === 'string' ? err.response : '') ||
+    ''
+  ).trim();
+  const code = String(err?.serverResponseCode || err?.code || '').trim();
+  const combined = `${err?.message || ''} ${code} ${respText}`.trim();
+
+  if (
+    err?.authenticationFailed ||
+    /AUTHENTICATIONFAILED|Invalid credentials|Application-specific password|WebLoginRequired|LOGIN failed|Username and Password not accepted/i.test(combined)
+  ) {
+    const detail = respText || code || 'Invalid credentials';
+    return `Credenciales IMAP rechazadas por ${cfg.host || 'el servidor'} para ${cfg.user || 'el correo'} (${detail}). Verifique que la Contraseña de Aplicación de 16 caracteres en Render (IMAP_PASS) o en "Configurar Correo Receptor" esté vigente y no haya sido revocada.`;
+  }
+  if (/NONEXISTENT|Unknown Mailbox|doesn't exist|TRYCREATE/i.test(combined)) {
+    return `La carpeta IMAP "${cfg.mailbox || 'INBOX'}" no existe en ${cfg.user || 'el buzón'} (${respText || code}). Use "INBOX".`;
+  }
+  if (/Too many simultaneous connections|OVERQUOTA|throttled|rate limit/i.test(combined)) {
+    return `El servidor de correo limitó temporalmente las conexiones simultáneas (${respText || code}). Espere unos segundos e intente nuevamente.`;
+  }
+  if (respText) {
+    return `${err?.message || 'Error IMAP'}: ${respText}`;
+  }
+  return err?.message || 'Error desconocido de conexión IMAP.';
+}
+
 async function scheduleDteImapPoller({ runInitialSync = false } = {}) {
   if (dteImapPollTimer) {
     clearInterval(dteImapPollTimer);
@@ -5830,7 +5870,7 @@ async function scheduleDteImapPoller({ runInitialSync = false } = {}) {
       dteImapInitialSyncTimer = setTimeout(() => {
         dteImapInitialSyncTimer = null;
         syncDteImapInbox().catch(() => {});
-      }, 10000);
+      }, 25000);
     }
     dteImapPollTimer = setInterval(() => {
       syncDteImapInbox().catch(() => {});
@@ -7120,10 +7160,11 @@ async function syncDteImapInbox() {
       host: cfg.host,
       port: cfg.port,
       secure: cfg.secure,
-      auth: { user: cfg.user, pass: cfg.pass },
+      auth: { user: cfg.user, pass: normalizeImapPassword(cfg.host, cfg.pass) },
       logger: false,
       socketTimeout: 25000
     });
+    client.on('error', () => {});
 
     await client.connect();
     const lock = await client.getMailboxLock(cfg.mailbox);
@@ -7134,7 +7175,13 @@ async function syncDteImapInbox() {
       const recentUids = (uids || []).slice(-30);
 
       for (const uid of recentUids) {
-        const msg = await client.fetchOne(uid, { source: true, uid: true }, { uid: true });
+        let msg = null;
+        try {
+          msg = await client.fetchOne(uid, { source: true, uid: true }, { uid: true });
+        } catch (fetchErr) {
+          console.log('[DTE IMAP] Correo omitido al descargar UID', uid, formatImapError(fetchErr, cfg));
+          continue;
+        }
         if (!msg || !msg.source) continue;
         checkedCount += 1;
 
@@ -7213,8 +7260,10 @@ async function syncDteImapInbox() {
       message: `Sincronización IMAP completada: ${checkedCount} correos revisados, ${processedCount} facturas contabilizadas, ${quarantinedCount} en cuarentena, ${duplicateCount} duplicadas.`
     };
   } catch (err) {
-    dteImapSyncState.lastError = err.message;
-    return { success: false, configured: true, error: err.message };
+    const detailedErr = formatImapError(err, cfg);
+    console.log('❌ [DTE IMAP] Error de sincronización:', detailedErr);
+    dteImapSyncState.lastError = detailedErr;
+    return { success: false, configured: true, error: detailedErr };
   } finally {
     dteImapSyncState.isRunning = false;
     if (client) {
@@ -7338,6 +7387,9 @@ app.post('/api/contabilidad/buzon-dte/config', async (req, res) => {
 // Endpoint 1.C: Probar Conexión IMAP Real contra el Correo Configurado
 app.post('/api/contabilidad/buzon-dte/test-connection', async (req, res) => {
   let client = null;
+  let resolvedHost = '';
+  let resolvedUser = '';
+  let resolvedMailbox = 'INBOX';
   try {
     const saved = await getEffectiveDteImapConfig();
     const body = req.body || {};
@@ -7347,6 +7399,9 @@ app.post('/api/contabilidad/buzon-dte/test-connection', async (req, res) => {
     const user = String(body.emailAddress || saved.user || '').trim();
     const pass = (body.imapPass && String(body.imapPass).trim()) ? String(body.imapPass).trim() : saved.pass;
     const mailbox = String(body.mailbox || saved.mailbox || 'INBOX').trim();
+    resolvedHost = host;
+    resolvedUser = user;
+    resolvedMailbox = mailbox;
 
     if (!host || !user || !pass) {
       return res.status(400).json({
@@ -7360,10 +7415,11 @@ app.post('/api/contabilidad/buzon-dte/test-connection', async (req, res) => {
       host,
       port,
       secure,
-      auth: { user, pass },
+      auth: { user, pass: normalizeImapPassword(host, pass) },
       logger: false,
       socketTimeout: 15000
     });
+    client.on('error', () => {});
 
     await client.connect();
     const status = await client.status(mailbox, { messages: true, unseen: true });
@@ -7377,10 +7433,7 @@ app.post('/api/contabilidad/buzon-dte/test-connection', async (req, res) => {
 
     res.json({ success: true, message: msg, messages: status.messages ?? 0, unseen: status.unseen ?? 0 });
   } catch (err) {
-    let hint = err.message;
-    if (/AUTHENTICATIONFAILED|Invalid credentials|Application-specific password|LOGIN failed/i.test(err.message || '')) {
-      hint = 'Credenciales rechazadas por el proveedor de correo. En Gmail o Microsoft 365 debe generar una "Contraseña de Aplicación" de 16 caracteres (no su contraseña normal) y habilitar el acceso IMAP.';
-    }
+    const hint = formatImapError(err, { host: resolvedHost, user: resolvedUser, mailbox: resolvedMailbox });
     await DteMailConfig.update(
       { lastTestedAt: new Date().toISOString(), lastTestStatus: 'ERROR', lastTestMessage: hint },
       { where: { configKey: 'DEFAULT' } }
