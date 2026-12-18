@@ -670,6 +670,8 @@ const InboundDteInvoice = sequelize.define('InboundDteInvoice', {
   quarantineReason: { type: DataTypes.STRING, allowNull: true },
   billCode: { type: DataTypes.STRING, allowNull: true },
   journalEntryCode: { type: DataTypes.STRING, allowNull: true },
+  kardexStatus: { type: DataTypes.STRING, defaultValue: 'No Aplica' }, // 'No Aplica', 'Pendiente Bodega', 'Aplicado a Kardex', 'Omitido'
+  kardexReceptionCode: { type: DataTypes.STRING, allowNull: true },
   autoReplySent: { type: DataTypes.BOOLEAN, defaultValue: false },
   receivedAt: { type: DataTypes.STRING },
   items: { type: DataTypes.JSON, defaultValue: [] },
@@ -706,6 +708,50 @@ const DteMailConfig = sequelize.define('DteMailConfig', {
   lastTestedAt: { type: DataTypes.STRING, allowNull: true },
   lastTestStatus: { type: DataTypes.STRING, allowNull: true }, // 'OK' | 'ERROR'
   lastTestMessage: { type: DataTypes.STRING, allowNull: true }
+});
+
+// [4.DTE-A] Tabla de Homologación Aprendida: Código Proveedor DTE -> SKU Interno + Factor de Conversión
+const VendorSkuMapping = sequelize.define('VendorSkuMapping', {
+  vendorNit: { type: DataTypes.STRING, allowNull: false },
+  vendorName: { type: DataTypes.STRING, defaultValue: '' },
+  vendorSku: { type: DataTypes.STRING, allowNull: false },
+  vendorDescription: { type: DataTypes.STRING, defaultValue: '' },
+  inventoryItemId: { type: DataTypes.INTEGER, allowNull: false },
+  internalSku: { type: DataTypes.STRING, allowNull: false },
+  internalName: { type: DataTypes.STRING, defaultValue: '' },
+  conversionFactor: { type: DataTypes.FLOAT, defaultValue: 1 },
+  vendorUnitLabel: { type: DataTypes.STRING, defaultValue: 'Unidad' },
+  internalUnit: { type: DataTypes.STRING, defaultValue: 'unidades' },
+  defaultWarehouse: { type: DataTypes.STRING, defaultValue: 'Almacén General Central' },
+  timesUsed: { type: DataTypes.INTEGER, defaultValue: 1 },
+  lastUnitCost: { type: DataTypes.FLOAT, defaultValue: 0 },
+  lastUsedAt: { type: DataTypes.STRING, allowNull: true }
+});
+
+// [4.DTE-B] Bandeja de Recepción y Confirmación de Bodega (Buzón DTE -> Homologación SKU -> Kardex con CPP)
+const DteKardexReception = sequelize.define('DteKardexReception', {
+  receptionCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  inboundDteId: { type: DataTypes.INTEGER, unique: true, allowNull: false },
+  inboundCode: { type: DataTypes.STRING, allowNull: false },
+  dteType: { type: DataTypes.STRING, defaultValue: 'DTE-03' },
+  numeroControl: { type: DataTypes.STRING, allowNull: false },
+  codigoGeneracion: { type: DataTypes.STRING, allowNull: false },
+  vendorNit: { type: DataTypes.STRING, allowNull: false },
+  vendorName: { type: DataTypes.STRING, allowNull: false },
+  issueDate: { type: DataTypes.STRING, allowNull: false },
+  targetAccountCode: { type: DataTypes.STRING, defaultValue: '1105-01' },
+  classificationCategory: { type: DataTypes.STRING, defaultValue: 'Inventario / Costo Mercadería' },
+  documentAction: { type: DataTypes.STRING, defaultValue: 'ENTRADA_COMPRA' }, // 'ENTRADA_COMPRA' | 'SALIDA_DEVOLUCION' | 'AJUSTE_COSTO'
+  status: { type: DataTypes.STRING, defaultValue: 'Pendiente Bodega' }, // 'Pendiente Bodega' | 'Aplicado a Kardex' | 'Omitido'
+  warehouse: { type: DataTypes.STRING, defaultValue: 'Almacén General Central' },
+  items: { type: DataTypes.JSON, defaultValue: [] },
+  totalBilledAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  totalKardexUnits: { type: DataTypes.FLOAT, defaultValue: 0 },
+  totalAppliedCost: { type: DataTypes.FLOAT, defaultValue: 0 },
+  confirmedBy: { type: DataTypes.STRING, allowNull: true },
+  confirmedAt: { type: DataTypes.STRING, allowNull: true },
+  notes: { type: DataTypes.TEXT, defaultValue: '' },
+  movementsCreated: { type: DataTypes.JSON, defaultValue: [] }
 });
 
 // =========================================================================
@@ -5806,6 +5852,83 @@ function roundMoney2(n) {
   return Math.round(((parseFloat(n) || 0) + Number.EPSILON) * 100) / 100;
 }
 
+function roundMoney4(n) {
+  return Math.round(((parseFloat(n) || 0) + Number.EPSILON) * 10000) / 10000;
+}
+
+// Catálogo CAT-014 (Unidades de Medida oficiales MH El Salvador)
+const MH_UNIT_LABELS = {
+  1: 'Metro', 2: 'Yarda', 6: 'Milímetro', 9: 'Kilómetro cuadrado', 10: 'Hectárea',
+  13: 'Metro cuadrado', 15: 'Vara cuadrada', 18: 'Metro cúbico', 20: 'Barril',
+  22: 'Galón', 23: 'Litro', 24: 'Botella', 26: 'Mililitro', 30: 'Tonelada',
+  32: 'Quintal', 33: 'Arroba', 34: 'Kilogramo', 36: 'Libra', 37: 'Onza troy',
+  38: 'Onza', 39: 'Gramo', 40: 'Miligramo', 42: 'Megawatt', 43: 'Kilowatt',
+  44: 'Watt', 45: 'Megavoltio-amperio', 46: 'Kilovoltio-amperio', 47: 'Voltio-amperio',
+  49: 'Gigawatt-hora', 50: 'Megawatt-hora', 51: 'Kilowatt-hora', 52: 'Watt-hora',
+  53: 'Kilovoltio', 54: 'Voltio', 55: 'Millar', 56: 'Medio millar', 57: 'Ciento',
+  58: 'Docena', 59: 'Unidad', 99: 'Otra'
+};
+
+function resolveMhUnitLabel(uniMedida, fallback = 'Unidad') {
+  if (uniMedida === undefined || uniMedida === null || uniMedida === '') return fallback;
+  const num = Number(uniMedida);
+  if (!Number.isNaN(num) && MH_UNIT_LABELS[num]) return MH_UNIT_LABELS[num];
+  return String(uniMedida).trim() || fallback;
+}
+
+function normalizeVendorSkuKey(vendorSku, description) {
+  const cleanCode = String(vendorSku || '').trim().toUpperCase();
+  if (cleanCode) return cleanCode;
+  const slug = String(description || 'ARTICULO')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  return `DESC:${slug || 'ITEM'}`;
+}
+
+function suggestInternalSkuFromLine(vendorSku, description, idx = 1) {
+  const cleanCode = String(vendorSku || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9-]+/g, '')
+    .slice(0, 18);
+  if (cleanCode) return `SKU-${cleanCode}`;
+  const slug = String(description || 'PROD')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 14);
+  return `SKU-${slug || 'DTE'}-${String(idx).padStart(2, '0')}`;
+}
+
+function detectSuggestedConversionFactor(description = '', unitLabel = '') {
+  const text = String(description || '');
+  const u = String(unitLabel || '').toLowerCase();
+  if (u.includes('docena')) return { factor: 12, hint: 'Unidad Docena (×12)' };
+  if (u.includes('ciento')) return { factor: 100, hint: 'Unidad Ciento (×100)' };
+  if (u.includes('millar')) return { factor: 1000, hint: 'Unidad Millar (×1000)' };
+
+  const patterns = [
+    { re: /\bF[-\s]?(\d{1,3})\b/i, label: 'empaque F-' },
+    { re: /\b(?:FARDO|CAJA|PACK|PAQ|BULTO|DISPLAY|DP|BLISTER|PAQUETE)\s*(?:DE|X|\/|-)?\s*(\d{1,3})\b/i, label: 'empaque ×' },
+    { re: /\b(?:X|POR)\s?(\d{1,3})\s*(?:UND|UDS|UNIDADES|BOLSAS|BOTELLAS|LATAS|SOBRES|PZS|PAQ)?\b/i, label: 'múltiplo ×' }
+  ];
+  for (const p of patterns) {
+    const m = text.match(p.re);
+    if (m) {
+      const val = parseInt(m[1], 10);
+      if (val >= 2 && val <= 500) {
+        return { factor: val, hint: `Sugerido por ${p.label}${val} en descripción` };
+      }
+    }
+  }
+  return { factor: 1, hint: '' };
+}
+
 // Parser Universal: Soporta JSON Oficial del Ministerio de Hacienda (El Salvador) y payloads normalizados / OCR
 function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
   const p = typeof rawPayload === 'string' ? JSON.parse(rawPayload) : (rawPayload || {});
@@ -5919,12 +6042,29 @@ function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
       retentionIva,
       retentionRenta,
       totalAmount,
-      items: cuerpo.map(it => ({
-        description: String(it.descripcion || 'Artículo / Servicio'),
-        quantity: parseFloat(it.cantidad) || 1,
-        unitPrice: parseFloat(it.precioUni) || 0,
-        total: parseFloat(it.ventaGravada ?? it.compra ?? it.ventaExenta ?? 0) || 0
-      })),
+      items: cuerpo.map((it, idx) => {
+        const quantity = parseFloat(it.cantidad) || 1;
+        const unitPrice = parseFloat(it.precioUni) || 0;
+        const discount = parseFloat(it.montoDescu) || 0;
+        const grav = parseFloat(it.ventaGravada ?? it.compra ?? 0) || 0;
+        const exen = parseFloat(it.ventaExenta ?? 0) || 0;
+        const nosuj = parseFloat(it.ventaNoSuj ?? 0) || 0;
+        const sumTotal = roundMoney2(grav + exen + nosuj);
+        const total = sumTotal > 0 ? sumTotal : roundMoney2(Math.max(0, quantity * unitPrice - discount));
+        const uniMedida = it.uniMedida ?? null;
+        return {
+          lineNo: Number(it.numItem || idx + 1),
+          vendorSku: String(it.codigo || '').trim(),
+          tipoItem: Number(it.tipoItem || 1),
+          uniMedida,
+          unitLabel: resolveMhUnitLabel(uniMedida, 'Unidad'),
+          description: String(it.descripcion || 'Artículo / Servicio').trim(),
+          quantity,
+          unitPrice,
+          discount,
+          total
+        };
+      }),
       senderEmail: meta.senderEmail || emisor.correo || 'facturacion@proveedor.com',
       emailSubject: meta.emailSubject || `Envío DTE ${idf.numeroControl || ''}`,
       attachmentName: meta.attachmentName || `${idf.codigoGeneracion || 'DTE'}.json`,
@@ -5986,7 +6126,38 @@ function parseOfficialElSalvadorDteJson(rawPayload = {}, meta = {}) {
     retentionIva: roundMoney2(retentionIva),
     retentionRenta: roundMoney2(retentionRenta),
     totalAmount,
-    items: Array.isArray(p.items) ? p.items : [{ description: p.concept || 'Suministro / Servicio Facturado', quantity: 1, unitPrice: subtotal || totalAmount, total: subtotal || totalAmount }],
+    items: Array.isArray(p.items)
+      ? p.items.map((it, idx) => {
+          const quantity = parseFloat(it.quantity ?? it.cantidad) || 1;
+          const unitPrice = parseFloat(it.unitPrice ?? it.precioUni) || 0;
+          const discount = parseFloat(it.discount ?? it.montoDescu) || 0;
+          const total = parseFloat(it.total ?? it.ventaGravada ?? it.compra) || roundMoney2(Math.max(0, quantity * unitPrice - discount));
+          const uniMedida = it.uniMedida ?? null;
+          return {
+            lineNo: Number(it.lineNo || it.numItem || idx + 1),
+            vendorSku: String(it.vendorSku || it.codigo || '').trim(),
+            tipoItem: Number(it.tipoItem || 1),
+            uniMedida,
+            unitLabel: it.unitLabel || resolveMhUnitLabel(uniMedida, 'Unidad'),
+            description: String(it.description || it.descripcion || 'Artículo / Servicio').trim(),
+            quantity,
+            unitPrice,
+            discount,
+            total
+          };
+        })
+      : [{
+          lineNo: 1,
+          vendorSku: '',
+          tipoItem: 1,
+          uniMedida: 59,
+          unitLabel: 'Unidad',
+          description: p.concept || 'Suministro / Servicio Facturado',
+          quantity: 1,
+          unitPrice: subtotal || totalAmount,
+          discount: 0,
+          total: subtotal || totalAmount
+        }],
     senderEmail: meta.senderEmail || p.senderEmail || 'facturacion@proveedor.com',
     emailSubject: meta.emailSubject || p.emailSubject || `Envío Factura ${p.numeroControl || p.invoiceNumber || dteType}`,
     attachmentName: meta.attachmentName || p.attachmentName || `${dteType}_adjunto.json`,
@@ -6196,6 +6367,187 @@ function buildDteJournalLines({
   }
 
   return { lines, concept, netPayable };
+}
+
+// =========================================================================
+// [4.DTE] MOTOR DE HOMOLOGACIÓN DE SKUs & RECEPCIÓN DE BODEGA -> KARDEX (CPP)
+// =========================================================================
+async function createOrGetDteKardexReception(inboundRecord, parsedDoc = null, { transaction = null, forceCreate = false } = {}) {
+  if (!inboundRecord || !inboundRecord.id) return null;
+
+  const existing = await DteKardexReception.findOne({
+    where: { inboundDteId: inboundRecord.id },
+    transaction
+  });
+  if (existing) {
+    if (inboundRecord.kardexReceptionCode !== existing.receptionCode || inboundRecord.kardexStatus === 'No Aplica') {
+      await inboundRecord.update({
+        kardexStatus: existing.status,
+        kardexReceptionCode: existing.receptionCode
+      }, { transaction });
+    }
+    return existing;
+  }
+
+  const parsed = parsedDoc || parseOfficialElSalvadorDteJson(
+    (inboundRecord.rawPayload && Object.keys(inboundRecord.rawPayload).length > 0) ? inboundRecord.rawPayload : inboundRecord.toJSON(),
+    { channel: inboundRecord.channel, senderEmail: inboundRecord.senderEmail }
+  );
+
+  const vendorNit = String(inboundRecord.vendorNit || parsed.vendorNit || '').trim();
+  const targetAccountCode = String(inboundRecord.targetAccountCode || '6102-01');
+  const classificationCategory = String(inboundRecord.classificationCategory || '');
+  const matchedRuleName = String(inboundRecord.matchedRuleName || '');
+
+  const rawItems = Array.isArray(parsed.items) && parsed.items.length > 0
+    ? parsed.items
+    : (Array.isArray(inboundRecord.items) && inboundRecord.items.length > 0
+      ? inboundRecord.items
+      : [{
+          lineNo: 1,
+          vendorSku: '',
+          tipoItem: 1,
+          unitLabel: 'Unidad',
+          description: inboundRecord.emailSubject || `Mercadería ${inboundRecord.numeroControl}`,
+          quantity: 1,
+          unitPrice: inboundRecord.dteType === 'DTE-01' ? inboundRecord.totalAmount : inboundRecord.subtotal,
+          discount: 0,
+          total: inboundRecord.dteType === 'DTE-01' ? inboundRecord.totalAmount : inboundRecord.subtotal
+        }]);
+
+  const [vendorMappings, allInventoryItems] = await Promise.all([
+    VendorSkuMapping.findAll({ where: { vendorNit }, transaction }),
+    InventoryItem.findAll({ transaction })
+  ]);
+
+  const invById = new Map(allInventoryItems.map(i => [i.id, i]));
+  const invBySku = new Map(allInventoryItems.map(i => [String(i.sku || '').trim().toUpperCase(), i]));
+  const mapByVendorSku = new Map(vendorMappings.map(m => [String(m.vendorSku || '').trim().toUpperCase(), m]));
+
+  let matchedMappingsCount = 0;
+  let hasExplicitGoodsWithCode = false;
+
+  const preparedLines = rawItems.map((it, idx) => {
+    const lineNo = Number(it.lineNo || it.numItem || idx + 1);
+    const vendorSkuRaw = String(it.vendorSku || it.codigo || '').trim();
+    const vendorDescription = String(it.description || it.descripcion || 'Artículo').trim();
+    const vendorSkuKey = normalizeVendorSkuKey(vendorSkuRaw, vendorDescription);
+    const tipoItem = Number(it.tipoItem || 1);
+    const billedUnitLabel = it.unitLabel || resolveMhUnitLabel(it.uniMedida, 'Unidad');
+    const billedQty = Math.max(0.0001, parseFloat(it.quantity ?? it.cantidad) || 1);
+    const billedUnitPrice = parseFloat(it.unitPrice ?? it.precioUni) || 0;
+    const rawLineTotal = parseFloat(it.total ?? it.ventaGravada ?? it.compra) || 0;
+    const billedNetLineTotal = roundMoney2(rawLineTotal > 0 ? rawLineTotal : (billedQty * billedUnitPrice));
+
+    if (vendorSkuRaw && tipoItem !== 2) {
+      hasExplicitGoodsWithCode = true;
+    }
+
+    const learned = mapByVendorSku.get(vendorSkuKey) || (vendorSkuRaw ? mapByVendorSku.get(vendorSkuRaw.toUpperCase()) : null);
+    let matchedInv = learned ? invById.get(learned.inventoryItemId) : null;
+    if (!matchedInv && vendorSkuRaw) {
+      matchedInv = invBySku.get(vendorSkuRaw.toUpperCase()) || null;
+    }
+
+    const { factor: suggestedFactor, hint: suggestedFactorHint } = detectSuggestedConversionFactor(vendorDescription, billedUnitLabel);
+    const conversionFactor = learned ? Math.max(0.0001, parseFloat(learned.conversionFactor) || 1) : suggestedFactor;
+
+    if (learned && matchedInv) {
+      matchedMappingsCount += 1;
+    }
+
+    const kardexQty = roundMoney4(billedQty * conversionFactor);
+    const kardexUnitCost = kardexQty > 0 ? roundMoney4(billedNetLineTotal / kardexQty) : 0;
+
+    return {
+      lineNo,
+      vendorSku: vendorSkuRaw,
+      vendorSkuKey,
+      vendorDescription,
+      tipoItem,
+      billedQty,
+      receivedBilledQty: billedQty,
+      billedUnitLabel,
+      billedUnitPrice: roundMoney4(billedUnitPrice),
+      billedNetLineTotal,
+      mapped: Boolean(matchedInv),
+      mappingId: learned ? learned.id : null,
+      mappingSource: learned && matchedInv ? 'learned' : (matchedInv ? 'sku_match' : 'unmapped'),
+      inventoryItemId: matchedInv ? matchedInv.id : null,
+      internalSku: matchedInv ? matchedInv.sku : '',
+      internalName: matchedInv ? matchedInv.name : '',
+      internalUnit: matchedInv ? matchedInv.unit : (conversionFactor > 1 ? 'unidades' : 'unidades'),
+      conversionFactor,
+      suggestedFactor,
+      suggestedFactorHint,
+      kardexQty,
+      kardexUnitCost,
+      saveMapping: true,
+      createNewSku: false,
+      newSkuCode: suggestInternalSkuFromLine(vendorSkuRaw, vendorDescription, idx + 1),
+      newSkuName: vendorDescription.slice(0, 90),
+      newSkuCategory: 'Inventario para Vender',
+      newSkuUnit: conversionFactor > 1 ? 'unidades' : (billedUnitLabel.toLowerCase() === 'otra' ? 'unidades' : billedUnitLabel.toLowerCase()),
+      warehouse: (learned && learned.defaultWarehouse) || (matchedInv && matchedInv.warehouse) || 'Almacén General Central',
+      skipLine: tipoItem === 2
+    };
+  });
+
+  const isInventoryAccount = targetAccountCode.startsWith('1105') || /inventario|mercader|materia prima|producto/i.test(classificationCategory);
+  const isGenericFallbackOnGoodsDte =
+    (inboundRecord.dteType === 'DTE-03' || inboundRecord.dteType === 'DTE-05' || inboundRecord.dteType === 'DTE-06') &&
+    hasExplicitGoodsWithCode &&
+    matchedRuleName === 'Regla por Defecto Contable';
+
+  const shouldQueue = forceCreate || isInventoryAccount || matchedMappingsCount > 0 || isGenericFallbackOnGoodsDte;
+
+  if (!shouldQueue) {
+    return null;
+  }
+
+  const dteType = inboundRecord.dteType || parsed.dteType || 'DTE-03';
+  const defaultAction = dteType === 'DTE-05'
+    ? 'SALIDA_DEVOLUCION'
+    : (dteType === 'DTE-06' ? 'AJUSTE_COSTO' : 'ENTRADA_COMPRA');
+
+  const countRec = await DteKardexReception.count({ transaction });
+  const receptionCode = `REC-DTE-${new Date().getFullYear()}-${String(countRec + 1).padStart(4, '0')}-${Math.floor(Math.random() * 90 + 10)}`;
+
+  const totalKardexUnits = roundMoney4(
+    preparedLines.filter(l => !l.skipLine).reduce((s, l) => s + (parseFloat(l.kardexQty) || 0), 0)
+  );
+  const totalBilledAmount = roundMoney2(
+    preparedLines.filter(l => !l.skipLine).reduce((s, l) => s + (parseFloat(l.billedNetLineTotal) || 0), 0)
+  );
+
+  const reception = await DteKardexReception.create({
+    receptionCode,
+    inboundDteId: inboundRecord.id,
+    inboundCode: inboundRecord.inboundCode,
+    dteType,
+    numeroControl: inboundRecord.numeroControl,
+    codigoGeneracion: inboundRecord.codigoGeneracion,
+    vendorNit,
+    vendorName: inboundRecord.vendorName,
+    issueDate: inboundRecord.issueDate,
+    targetAccountCode,
+    classificationCategory,
+    documentAction: defaultAction,
+    status: 'Pendiente Bodega',
+    warehouse: preparedLines[0]?.warehouse || 'Almacén General Central',
+    items: preparedLines,
+    totalBilledAmount,
+    totalKardexUnits,
+    totalAppliedCost: 0,
+    notes: ''
+  }, { transaction });
+
+  await inboundRecord.update({
+    kardexStatus: 'Pendiente Bodega',
+    kardexReceptionCode: receptionCode
+  }, { transaction });
+
+  return reception;
 }
 
 // Motor Central de Contabilización Automática Zero-Touch (Ingesta + Validaciones + CxP + Partida Doble)
@@ -6548,13 +6900,16 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
       }, { transaction: t });
     }
 
+    // 8. Encolar automáticamente Recepción de Bodega para Confirmación de Kardex (si es DTE inventariable o homologado)
+    const kardexReception = await createOrGetDteKardexReception(inboundRecord, parsed, { transaction: t, forceCreate: false });
+
     await AuditLog.create({
       timestamp: new Date().toISOString(),
       action: 'AUTO_DTE_CONTABILIZADO',
       module: 'Contabilidad',
       user: 'Motor Zero-Touch DTE (IMAP/Webhook)',
       ipAddress: '127.0.0.1',
-      details: `${parsed.dteType} ${parsed.numeroControl} de ${parsed.vendorName} ($${parsed.totalAmount.toFixed(2)}) contabilizado automáticamente en cuenta ${targetAccountCode}. Póliza ${journalEntry.entryCode} | CxP ${billCode}.`,
+      details: `${parsed.dteType} ${parsed.numeroControl} de ${parsed.vendorName} ($${parsed.totalAmount.toFixed(2)}) contabilizado automáticamente en cuenta ${targetAccountCode}. Póliza ${journalEntry.entryCode} | CxP ${billCode}${kardexReception ? ` | Recepción Bodega ${kardexReception.receptionCode} (Pendiente confirmación Kardex)` : ''}.`,
       severity: 'INFO'
     }, { transaction: t });
 
@@ -6567,7 +6922,10 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
       inbound: inboundRecord,
       bill,
       journalEntry,
-      message: `✅ ${parsed.dteType} (${parsed.numeroControl}) contabilizado automáticamente sin captura manual. Póliza ${journalEntry.entryCode} y CxP ${billCode} generados.`
+      kardexReception,
+      message: kardexReception
+        ? `✅ ${parsed.dteType} (${parsed.numeroControl}) contabilizado (Póliza ${journalEntry.entryCode} + CxP ${billCode}). 📦 Recepción ${kardexReception.receptionCode} enviada a Bodega para confirmar ingreso al Kardex.`
+        : `✅ ${parsed.dteType} (${parsed.numeroControl}) contabilizado automáticamente sin captura manual. Póliza ${journalEntry.entryCode} y CxP ${billCode} generados.`
     };
   } catch (err) {
     await t.rollback();
@@ -6868,10 +7226,12 @@ async function syncDteImapInbox() {
 // Endpoint 1: Obtener estado completo del Buzón DTE Automático, facturas procesadas y reglas
 app.get('/api/contabilidad/buzon-dte', async (req, res) => {
   try {
-    const [invoices, rules, effectiveCfg] = await Promise.all([
+    const [invoices, rules, effectiveCfg, kardexReceptions, skuMappingsCount] = await Promise.all([
       InboundDteInvoice.findAll({ order: [['id', 'DESC']] }),
       AccountingAutoRule.findAll({ order: [['priority', 'ASC'], ['id', 'ASC']] }),
-      getEffectiveDteImapConfig()
+      getEffectiveDteImapConfig(),
+      DteKardexReception.findAll({ order: [['id', 'DESC']] }),
+      VendorSkuMapping.count()
     ]);
 
     const contabilizadas = invoices.filter(i => i.status === 'Contabilizada');
@@ -6880,6 +7240,8 @@ app.get('/api/contabilidad/buzon-dte', async (req, res) => {
     const totalContabilizado = Math.round(contabilizadas.reduce((s, i) => s + (i.totalAmount || 0), 0) * 100) / 100;
     const totalIvaAcreditable = Math.round(contabilizadas.filter(i => i.grantsIvaCredit).reduce((s, i) => s + (i.ivaAmount || 0), 0) * 100) / 100;
     const totalConsumidorFinal = Math.round(contabilizadas.filter(i => i.dteType === 'DTE-01').reduce((s, i) => s + (i.totalAmount || 0), 0) * 100) / 100;
+    const kardexPendingCount = kardexReceptions.filter(r => r.status === 'Pendiente Bodega').length;
+    const kardexAppliedCount = kardexReceptions.filter(r => r.status === 'Aplicado a Kardex').length;
 
     res.json({
       config: {
@@ -6895,7 +7257,10 @@ app.get('/api/contabilidad/buzon-dte', async (req, res) => {
         totalContabilizado,
         totalIvaAcreditable,
         totalConsumidorFinal,
-        tasaAutomatizacion: invoices.length > 0 ? Math.round((contabilizadas.length / invoices.length) * 100) : 100
+        tasaAutomatizacion: invoices.length > 0 ? Math.round((contabilizadas.length / invoices.length) * 100) : 100,
+        kardexPendingCount,
+        kardexAppliedCount,
+        skuMappingsCount
       },
       invoices,
       rules
@@ -7095,9 +7460,27 @@ app.post('/api/contabilidad/buzon-dte/simulate', async (req, res) => {
           emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Distribuidora Industrial de El Salvador S.A. de C.V.', correo: 'dte@distribuidoraindustrial.com.sv' },
           receptor: { nit: getDteImapConfig().companyNit, nombre: 'NyTEX Corporation S.A. de C.V.' },
           cuerpoDocumento: [
-            { numItem: 1, descripcion: 'Materia Prima Industrial Grado A - Lote Estándar', cantidad: 200, precioUni: 12.50, ventaGravada: 2500.00 }
+            { numItem: 1, tipoItem: 1, codigo: 'MP-IND-001', uniMedida: 34, descripcion: 'Materia Prima Industrial Grado A - Lote Estándar', cantidad: 200, precioUni: 12.50, ventaGravada: 2500.00 }
           ],
           resumen: { totalGravada: 2500.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 325.00 }], ivaRete1: 25.00, totalPagar: 2800.00, condicionOperacion: 2 },
+          responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
+        }
+      },
+      dte03_mercaderia_empaque: {
+        meta: {
+          channel: 'Correo IMAP',
+          senderEmail: 'dte@mercosal.com.sv',
+          emailSubject: `DTE-03 CCF Mercadería Fardos F-4 (con IVA Percibido 1%) #${randSeq} - MERCOSAL`,
+          attachmentName: `MERCOSAL_${randSeq}.json`
+        },
+        payload: {
+          identificacion: { version: 3, ambiente: '01', tipoDte: '03', numeroControl: `DTE-03-M001P002-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
+          emisor: { nit: '0614-110692-101-0', nrc: '88214-5', nombre: 'MERCANTIL DE COMERCIO DE EL SALVADOR, S.A.', correo: 'dte@mercosal.com.sv' },
+          receptor: { nit: getDteImapConfig().companyNit, nombre: 'NyTEX Corporation S.A. de C.V.' },
+          cuerpoDocumento: [
+            { numItem: 1, tipoItem: 1, codigo: '212040O01', uniMedida: 99, descripcion: '2.5 K.DETERGENTE ULTRAKLIN F. EXTREMA F-4', cantidad: 10, precioUni: 10.06, ventaGravada: 100.60 }
+          ],
+          resumen: { totalGravada: 100.60, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 13.08 }], ivaPerci1: 1.01, totalPagar: 114.69, condicionOperacion: 2 },
           responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
         }
       },
@@ -7165,7 +7548,7 @@ app.post('/api/contabilidad/buzon-dte/simulate', async (req, res) => {
           identificacion: { version: 3, ambiente: '01', tipoDte: '05', numeroControl: `DTE-05-M001P001-000000000${randSeq}`, codigoGeneracion: genUuid, fecEmi: today },
           emisor: { nit: '0614-180495-102-4', nrc: '142890-2', nombre: 'Distribuidora Industrial de El Salvador S.A. de C.V.', correo: 'dte@distribuidoraindustrial.com.sv' },
           cuerpoDocumento: [
-            { numItem: 1, descripcion: 'Devolución parcial de 20 unidades de Materia Prima Industrial Grado A', cantidad: 20, precioUni: 12.50, ventaGravada: 250.00 }
+            { numItem: 1, tipoItem: 1, codigo: 'MP-IND-001', uniMedida: 34, descripcion: 'Devolución parcial de 20 unidades de Materia Prima Industrial Grado A', cantidad: 20, precioUni: 12.50, ventaGravada: 250.00 }
           ],
           resumen: { totalGravada: 250.00, tributos: [{ codigo: '20', descripcion: 'IVA 13%', valor: 32.50 }], ivaPerci1: 2.50, montoTotalOperacion: 285.00, condicionOperacion: 2 },
           responseMH: { selloRecibido: sello, estado: 'PROCESADO' }
@@ -7309,6 +7692,498 @@ app.delete('/api/contabilidad/buzon-dte/rules/:id', async (req, res) => {
     const deleted = await AccountingAutoRule.destroy({ where: { id: req.params.id } });
     if (!deleted) return res.status(404).json({ error: 'Regla no encontrada.' });
     res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// =========================================================================
+// [4.DTE] ENDPOINTS: HOMOLOGACIÓN DE SKUs & CONFIRMACIÓN DE BODEGA -> KARDEX
+// =========================================================================
+
+// 1. Listar Recepciones DTE de Bodega, Homologaciones Aprendidas y Catálogo de SKUs
+app.get('/api/inventario/dte-receptions', async (req, res) => {
+  try {
+    const [receptionsRaw, mappings, inventoryItems] = await Promise.all([
+      DteKardexReception.findAll({ order: [['id', 'DESC']] }),
+      VendorSkuMapping.findAll({ order: [['updatedAt', 'DESC']] }),
+      InventoryItem.findAll({ order: [['sku', 'ASC']] })
+    ]);
+
+    const invById = new Map(inventoryItems.map(i => [i.id, i]));
+    const mappingByVendorAndSku = new Map(
+      mappings.map(m => [`${String(m.vendorNit || '').trim()}::${String(m.vendorSku || '').trim().toUpperCase()}`, m])
+    );
+
+    // Enriquecer en vivo las recepciones pendientes con homologaciones recién aprendidas y stock/CPP actual
+    const receptions = receptionsRaw.map(rec => {
+      const json = rec.toJSON();
+      if (json.status === 'Pendiente Bodega' && Array.isArray(json.items)) {
+        json.items = json.items.map(line => {
+          const vKey = `${String(json.vendorNit || '').trim()}::${String(line.vendorSkuKey || normalizeVendorSkuKey(line.vendorSku, line.vendorDescription)).toUpperCase()}`;
+          const learned = mappingByVendorAndSku.get(vKey);
+          let inv = line.inventoryItemId ? invById.get(Number(line.inventoryItemId)) : null;
+
+          let nextLine = { ...line };
+          if (!inv && learned && invById.get(learned.inventoryItemId)) {
+            inv = invById.get(learned.inventoryItemId);
+            const factor = Math.max(0.0001, parseFloat(learned.conversionFactor) || 1);
+            const rQty = parseFloat(nextLine.receivedBilledQty ?? nextLine.billedQty) || 1;
+            const kQty = roundMoney4(rQty * factor);
+            nextLine = {
+              ...nextLine,
+              mapped: true,
+              mappingId: learned.id,
+              mappingSource: 'learned',
+              inventoryItemId: inv.id,
+              internalSku: inv.sku,
+              internalName: inv.name,
+              internalUnit: inv.unit,
+              conversionFactor: factor,
+              kardexQty: kQty,
+              kardexUnitCost: kQty > 0 ? roundMoney4((parseFloat(nextLine.billedNetLineTotal) || 0) / kQty) : 0,
+              warehouse: learned.defaultWarehouse || inv.warehouse || nextLine.warehouse
+            };
+          } else if (inv) {
+            nextLine = {
+              ...nextLine,
+              mapped: true,
+              internalSku: inv.sku,
+              internalName: inv.name,
+              internalUnit: inv.unit,
+              currentStock: inv.stock,
+              currentUnitCost: inv.unitCost
+            };
+          }
+
+          if (inv) {
+            nextLine.currentStock = inv.stock;
+            nextLine.currentUnitCost = inv.unitCost;
+          }
+          return nextLine;
+        });
+      }
+      return json;
+    });
+
+    const pendingCount = receptions.filter(r => r.status === 'Pendiente Bodega').length;
+    const appliedCount = receptions.filter(r => r.status === 'Aplicado a Kardex').length;
+    const omittedCount = receptions.filter(r => r.status === 'Omitido').length;
+    const totalUnitsApplied = roundMoney2(
+      receptions.filter(r => r.status === 'Aplicado a Kardex').reduce((s, r) => s + (parseFloat(r.totalKardexUnits) || 0), 0)
+    );
+
+    res.json({
+      receptions,
+      mappings,
+      inventoryItems,
+      metrics: {
+        totalReceptions: receptions.length,
+        pendingCount,
+        appliedCount,
+        omittedCount,
+        mappingsCount: mappings.length,
+        totalUnitsApplied
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 2. Enviar manualmente cualquier DTE Contabilizado a la Bandeja de Bodega (idempotente)
+app.post('/api/inventario/dte-receptions/from-inbound/:inboundId', async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const inbound = await InboundDteInvoice.findByPk(req.params.inboundId, { transaction: t });
+    if (!inbound) {
+      await t.rollback();
+      return res.status(404).json({ error: 'Factura DTE no encontrada en el buzón.' });
+    }
+    if (inbound.status !== 'Contabilizada') {
+      await t.rollback();
+      return res.status(400).json({ error: 'Solo los DTE en estado Contabilizada pueden enviarse a Confirmación de Bodega.' });
+    }
+
+    const reception = await createOrGetDteKardexReception(inbound, null, { transaction: t, forceCreate: true });
+    await t.commit();
+
+    res.status(201).json({
+      success: true,
+      reception,
+      message: `📦 Recepción de bodega ${reception.receptionCode} lista para homologación y confirmación de Kardex.`
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// 3. Confirmar Recepción Física en Bodega -> Aprender Homologación SKU -> Actualizar Kardex con Costo Promedio Ponderado (CPP)
+app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const reception = await DteKardexReception.findByPk(req.params.id, { transaction: t });
+    if (!reception) {
+      await t.rollback();
+      return res.status(404).json({ error: 'Recepción de bodega no encontrada.' });
+    }
+    if (reception.status === 'Aplicado a Kardex') {
+      await t.rollback();
+      return res.status(400).json({ error: `La recepción ${reception.receptionCode} ya fue aplicada al Kardex el ${reception.confirmedAt || 'previamente'}.` });
+    }
+
+    const body = req.body || {};
+    const documentAction = ['ENTRADA_COMPRA', 'SALIDA_DEVOLUCION', 'AJUSTE_COSTO'].includes(body.documentAction)
+      ? body.documentAction
+      : (reception.documentAction || 'ENTRADA_COMPRA');
+    const confirmedBy = String(body.confirmedBy || 'Jefe de Bodega').trim() || 'Jefe de Bodega';
+    const warehouseDefault = String(body.warehouse || reception.warehouse || 'Almacén General Central').trim();
+    const notes = String(body.notes || '').trim();
+    const submittedLines = Array.isArray(body.items) && body.items.length > 0
+      ? body.items
+      : (Array.isArray(reception.items) ? reception.items : []);
+
+    if (submittedLines.length === 0) {
+      await t.rollback();
+      return res.status(400).json({ error: 'No hay líneas de artículos para aplicar al Kardex.' });
+    }
+
+    const activeLines = submittedLines.filter(l => !l.skipLine);
+    if (activeLines.length === 0) {
+      await t.rollback();
+      return res.status(400).json({ error: 'Todas las líneas están omitidas. Si este DTE no es inventariable, use el botón "Omitir / No Inventariable".' });
+    }
+
+    const itemCache = new Map();
+    const getOrLoadItem = async (id) => {
+      const key = Number(id);
+      if (itemCache.has(key)) return itemCache.get(key);
+      const found = await InventoryItem.findByPk(key, { transaction: t });
+      if (found) itemCache.set(key, found);
+      return found;
+    };
+
+    const appliedLines = [];
+    const movementsCreated = [];
+    let totalKardexUnits = 0;
+    let totalAppliedCost = 0;
+    let mappingsLearnedCount = 0;
+
+    for (let idx = 0; idx < submittedLines.length; idx++) {
+      const rawLine = submittedLines[idx];
+      if (rawLine.skipLine) {
+        appliedLines.push({ ...rawLine, applied: false });
+        continue;
+      }
+
+      const billedQty = Math.max(0.0001, parseFloat(rawLine.billedQty) || 1);
+      const receivedBilledQty = Math.max(0, parseFloat(rawLine.receivedBilledQty ?? rawLine.billedQty) || 0);
+      const conversionFactor = Math.max(0.0001, parseFloat(rawLine.conversionFactor) || 1);
+      const billedNetLineTotal = roundMoney2(parseFloat(rawLine.billedNetLineTotal) || (billedQty * (parseFloat(rawLine.billedUnitPrice) || 0)));
+      const lineWarehouse = String(rawLine.warehouse || warehouseDefault || 'Almacén General Central').trim();
+
+      if (documentAction !== 'AJUSTE_COSTO' && receivedBilledQty <= 0) {
+        await t.rollback();
+        return res.status(400).json({ error: `La cantidad recibida en la línea #${rawLine.lineNo || idx + 1} (${rawLine.vendorDescription}) debe ser mayor a 0, o marque "Omitir línea".` });
+      }
+
+      // Resolver SKU existente o crear SKU nuevo al vuelo
+      let item = null;
+      if (rawLine.createNewSku) {
+        const cleanNewSku = String(rawLine.newSkuCode || suggestInternalSkuFromLine(rawLine.vendorSku, rawLine.vendorDescription, idx + 1))
+          .trim()
+          .toUpperCase();
+        const cleanNewName = String(rawLine.newSkuName || rawLine.vendorDescription || 'Producto DTE').trim();
+        if (!cleanNewSku || !cleanNewName) {
+          await t.rollback();
+          return res.status(400).json({ error: `Complete el SKU y Nombre para crear el artículo nuevo en la línea #${idx + 1}.` });
+        }
+        item = await InventoryItem.findOne({ where: { sku: cleanNewSku }, transaction: t });
+        if (!item) {
+          item = await InventoryItem.create({
+            sku: cleanNewSku,
+            name: cleanNewName,
+            category: rawLine.newSkuCategory || 'Inventario para Vender',
+            stock: 0,
+            reserved: 0,
+            minStock: parseFloat(rawLine.newSkuMinStock) || 10,
+            unit: String(rawLine.newSkuUnit || 'unidades').trim() || 'unidades',
+            unitCost: 0,
+            warehouse: lineWarehouse,
+            location: String(rawLine.newSkuLocation || 'Recepción DTE').trim(),
+            status: 'Agotado'
+          }, { transaction: t });
+        }
+        itemCache.set(item.id, item);
+      } else {
+        if (!rawLine.inventoryItemId) {
+          await t.rollback();
+          return res.status(400).json({
+            error: `Falta homologar la línea #${rawLine.lineNo || idx + 1} ("${rawLine.vendorDescription}"). Seleccione un SKU interno o active "+ Crear SKU nuevo".`
+          });
+        }
+        item = await getOrLoadItem(rawLine.inventoryItemId);
+        if (!item) {
+          await t.rollback();
+          return res.status(404).json({ error: `El SKU interno seleccionado en la línea #${idx + 1} no existe en el catálogo.` });
+        }
+      }
+
+      // Cálculo proporcional al volumen físico recibido + factor de conversión
+      const ratio = billedQty > 0 ? (receivedBilledQty / billedQty) : 1;
+      const effectiveLineCost = documentAction === 'AJUSTE_COSTO'
+        ? billedNetLineTotal
+        : roundMoney2(billedNetLineTotal * ratio);
+      const kardexQty = documentAction === 'AJUSTE_COSTO'
+        ? 0
+        : roundMoney4(receivedBilledQty * conversionFactor);
+      const incomingUnitCost = kardexQty > 0
+        ? roundMoney4(effectiveLineCost / kardexQty)
+        : 0;
+
+      const prevStock = roundMoney4(parseFloat(item.stock) || 0);
+      const prevUnitCost = roundMoney4(parseFloat(item.unitCost) || 0);
+      let newStock = prevStock;
+      let newAvgCost = prevUnitCost;
+      let movType = 'ENTRADA_DTE';
+      let movReason = '';
+
+      if (documentAction === 'ENTRADA_COMPRA') {
+        newStock = roundMoney4(prevStock + kardexQty);
+        if (prevStock <= 0) {
+          newAvgCost = incomingUnitCost;
+        } else {
+          const totalVal = (prevStock * prevUnitCost) + (kardexQty * incomingUnitCost);
+          newAvgCost = newStock > 0 ? roundMoney4(totalVal / newStock) : prevUnitCost;
+        }
+        movType = 'ENTRADA_DTE';
+        movReason = `Ingreso DTE ${reception.dteType} (${reception.vendorName}) | ${receivedBilledQty} ${rawLine.billedUnitLabel || 'u'} × ${conversionFactor} = +${kardexQty} ${item.unit} @ $${incomingUnitCost.toFixed(4)} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}`;
+      } else if (documentAction === 'SALIDA_DEVOLUCION') {
+        if (prevStock < kardexQty) {
+          await t.rollback();
+          return res.status(400).json({
+            error: `Stock insuficiente en ${item.sku} (${item.name}) para devolución física: disponible ${prevStock} ${item.unit}, requerido ${kardexQty} ${item.unit}. Si esta Nota de Crédito es solo descuento de precio, seleccione "Solo Descuento / Ajuste de Costo".`
+          });
+        }
+        newStock = roundMoney4(Math.max(0, prevStock - kardexQty));
+        if (newStock > 0) {
+          const remVal = Math.max(0, (prevStock * prevUnitCost) - effectiveLineCost);
+          newAvgCost = roundMoney4(remVal / newStock);
+        } else {
+          newAvgCost = prevUnitCost;
+        }
+        movType = 'SALIDA_NC_DTE';
+        movReason = `Devolución física ${reception.dteType} (${reception.vendorName}) | ${receivedBilledQty} ${rawLine.billedUnitLabel || 'u'} × ${conversionFactor} = -${kardexQty} ${item.unit} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}`;
+      } else {
+        // AJUSTE_COSTO (Nota de Crédito por descuento o Nota de Débito por recargo de precio, sin mover unidades físicas)
+        newStock = prevStock;
+        const isDebitIncrease = reception.dteType === 'DTE-06';
+        const deltaVal = isDebitIncrease ? effectiveLineCost : -effectiveLineCost;
+        if (prevStock > 0) {
+          const adjVal = Math.max(0, (prevStock * prevUnitCost) + deltaVal);
+          newAvgCost = roundMoney4(adjVal / prevStock);
+        } else {
+          newAvgCost = prevUnitCost;
+        }
+        movType = 'AJUSTE_COSTO_DTE';
+        movReason = `Ajuste de costo ${reception.dteType} (${isDebitIncrease ? '+' : '-'}$${effectiveLineCost.toFixed(2)}) sin movimiento físico | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}`;
+      }
+
+      item.stock = newStock;
+      item.unitCost = newAvgCost;
+      item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
+      await item.save({ transaction: t });
+
+      const movement = await InventoryMovement.create({
+        itemId: item.id,
+        sku: item.sku,
+        type: movType,
+        quantity: kardexQty,
+        previousStock: prevStock,
+        newStock,
+        unitCost: documentAction === 'AJUSTE_COSTO' ? newAvgCost : incomingUnitCost,
+        reason: notes ? `${movReason} | Obs: ${notes}` : movReason,
+        reference: reception.numeroControl,
+        user: confirmedBy
+      }, { transaction: t });
+
+      // Guardar / actualizar homologación aprendida (NIT Proveedor + Código Proveedor -> SKU Interno + Factor)
+      if (rawLine.saveMapping !== false) {
+        const vendorSkuKey = normalizeVendorSkuKey(rawLine.vendorSku, rawLine.vendorDescription);
+        const existingMap = await VendorSkuMapping.findOne({
+          where: { vendorNit: reception.vendorNit, vendorSku: vendorSkuKey },
+          transaction: t
+        });
+        const mapPayload = {
+          vendorNit: reception.vendorNit,
+          vendorName: reception.vendorName,
+          vendorSku: vendorSkuKey,
+          vendorDescription: String(rawLine.vendorDescription || '').slice(0, 200),
+          inventoryItemId: item.id,
+          internalSku: item.sku,
+          internalName: item.name,
+          conversionFactor,
+          vendorUnitLabel: rawLine.billedUnitLabel || 'Unidad',
+          internalUnit: item.unit || 'unidades',
+          defaultWarehouse: lineWarehouse,
+          lastUnitCost: incomingUnitCost || newAvgCost,
+          lastUsedAt: new Date().toISOString()
+        };
+        if (existingMap) {
+          await existingMap.update({
+            ...mapPayload,
+            timesUsed: (existingMap.timesUsed || 0) + 1
+          }, { transaction: t });
+        } else {
+          await VendorSkuMapping.create({
+            ...mapPayload,
+            timesUsed: 1
+          }, { transaction: t });
+        }
+        mappingsLearnedCount += 1;
+      }
+
+      totalKardexUnits = roundMoney4(totalKardexUnits + kardexQty);
+      totalAppliedCost = roundMoney2(totalAppliedCost + effectiveLineCost);
+
+      const summaryMov = {
+        movementId: movement.id,
+        itemId: item.id,
+        sku: item.sku,
+        name: item.name,
+        unit: item.unit,
+        type: movType,
+        billedQty: receivedBilledQty,
+        conversionFactor,
+        kardexQty,
+        incomingUnitCost,
+        prevStock,
+        newStock,
+        prevUnitCost,
+        newAvgUnitCost: newAvgCost,
+        lineCost: effectiveLineCost
+      };
+      movementsCreated.push(summaryMov);
+      appliedLines.push({
+        ...rawLine,
+        applied: true,
+        inventoryItemId: item.id,
+        internalSku: item.sku,
+        internalName: item.name,
+        internalUnit: item.unit,
+        receivedBilledQty,
+        conversionFactor,
+        kardexQty,
+        kardexUnitCost: incomingUnitCost,
+        prevStock,
+        newStock,
+        prevUnitCost,
+        newAvgUnitCost: newAvgCost
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    await reception.update({
+      documentAction,
+      status: 'Aplicado a Kardex',
+      warehouse: warehouseDefault,
+      items: appliedLines,
+      totalKardexUnits,
+      totalAppliedCost,
+      confirmedBy,
+      confirmedAt: nowIso,
+      notes,
+      movementsCreated
+    }, { transaction: t });
+
+    await InboundDteInvoice.update(
+      { kardexStatus: 'Aplicado a Kardex', kardexReceptionCode: reception.receptionCode },
+      { where: { id: reception.inboundDteId }, transaction: t }
+    );
+
+    await AuditLog.create({
+      timestamp: nowIso,
+      action: 'KARDEX_DTE_CONFIRMADO',
+      module: 'Inventario',
+      user: confirmedBy,
+      ipAddress: '127.0.0.1',
+      details: `Recepción ${reception.receptionCode} (${reception.dteType} ${reception.numeroControl} - ${reception.vendorName}) confirmada por bodega (${documentAction}): ${movementsCreated.length} SKU(s) actualizados en Kardex, ${totalKardexUnits} unidades, $${totalAppliedCost.toFixed(2)} aplicados, ${mappingsLearnedCount} homologación(es) guardada(s).`,
+      severity: 'INFO'
+    }, { transaction: t });
+
+    await t.commit();
+
+    res.json({
+      success: true,
+      reception,
+      movementsCreated,
+      mappingsLearnedCount,
+      message: `✅ Kardex actualizado (${reception.receptionCode}): ${movementsCreated.length} artículo(s) procesados con Costo Promedio Ponderado (${totalKardexUnits} uds | $${totalAppliedCost.toFixed(2)}). ${mappingsLearnedCount} homologación(es) aprendidas para futuras compras.`
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// 4. Omitir Recepción DTE (ej. ya se recibió por Orden de Compra o es gasto no inventariable)
+app.post('/api/inventario/dte-receptions/:id/omit', async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const reception = await DteKardexReception.findByPk(req.params.id, { transaction: t });
+    if (!reception) {
+      await t.rollback();
+      return res.status(404).json({ error: 'Recepción de bodega no encontrada.' });
+    }
+    if (reception.status === 'Aplicado a Kardex') {
+      await t.rollback();
+      return res.status(400).json({ error: 'Esta recepción ya fue aplicada al Kardex y no puede omitirse.' });
+    }
+
+    const reason = String(req.body?.reason || 'Omitido por Bodega (No inventariable o ya ingresado vía Orden de Compra).').trim();
+    const user = String(req.body?.user || 'Jefe de Bodega').trim();
+
+    await reception.update({
+      status: 'Omitido',
+      confirmedBy: user,
+      confirmedAt: new Date().toISOString(),
+      notes: reason
+    }, { transaction: t });
+
+    await InboundDteInvoice.update(
+      { kardexStatus: 'Omitido', kardexReceptionCode: reception.receptionCode },
+      { where: { id: reception.inboundDteId }, transaction: t }
+    );
+
+    await t.commit();
+    res.json({
+      success: true,
+      reception,
+      message: `Recepción ${reception.receptionCode} marcada como Omitida (sin afectar el Kardex).`
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 5. Listar Homologaciones Aprendidas Proveedor -> SKU Interno
+app.get('/api/inventario/sku-mappings', async (req, res) => {
+  try {
+    const mappings = await VendorSkuMapping.findAll({ order: [['updatedAt', 'DESC']] });
+    res.json(mappings);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// 6. Eliminar una Homologación Aprendida (para re-mapear en la próxima compra)
+app.delete('/api/inventario/sku-mappings/:id', async (req, res) => {
+  try {
+    const deleted = await VendorSkuMapping.destroy({ where: { id: req.params.id } });
+    if (!deleted) return res.status(404).json({ error: 'Homologación no encontrada.' });
+    res.json({ success: true, message: 'Homologación eliminada correctamente.' });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -11890,6 +12765,8 @@ async function startServer() {
         if (!inbDteCols.includes('perceptionIva')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN perceptionIva FLOAT DEFAULT 0");
         if (!inbDteCols.includes('otherTaxes')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN otherTaxes FLOAT DEFAULT 0");
         if (!inbDteCols.includes('totalNoGravado')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN totalNoGravado FLOAT DEFAULT 0");
+        if (!inbDteCols.includes('kardexStatus')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN kardexStatus VARCHAR(255) DEFAULT 'No Aplica'");
+        if (!inbDteCols.includes('kardexReceptionCode')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN kardexReceptionCode VARCHAR(255)");
       }
 
       const crmInCols = (await sequelize.query("PRAGMA table_info(CrmInboundEmails)"))[0].map(c => c.name);

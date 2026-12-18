@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import DteKardexReceptionPanel from '../../components/DteKardexReceptionPanel';
 
 const EMAIL_PROVIDER_PRESETS = {
   gmail: { label: 'Gmail / Google Workspace', host: 'imap.gmail.com', port: 993, secure: true },
@@ -15,7 +16,8 @@ export default function BuzonDtePanel({
   onSelectEntry,
   onNotify
 }) {
-  const [subTab, setSubTab] = useState('Bandeja'); // 'Bandeja' | 'Reglas' | 'Configuracion'
+  const [subTab, setSubTab] = useState('Bandeja'); // 'Bandeja' | 'BodegaKardex' | 'Reglas' | 'Configuracion'
+  const [focusKardexCode, setFocusKardexCode] = useState(null);
   const [showConfigModal, setShowConfigModal] = useState(false);
   const configSectionRef = useRef(null);
   const [statusFilter, setStatusFilter] = useState('Todas'); // 'Todas' | 'Contabilizada' | 'Cuarentena' | 'Duplicada'
@@ -355,6 +357,35 @@ export default function BuzonDtePanel({
     }
   };
 
+  const handleOpenOrSendToBodega = async (inv) => {
+    if (inv.kardexReceptionCode && inv.kardexStatus === 'Pendiente Bodega') {
+      setFocusKardexCode(inv.kardexReceptionCode);
+      setSubTab('BodegaKardex');
+      return;
+    }
+    setBusyAction(`bodega_${inv.id}`);
+    try {
+      const res = await fetch(`/api/inventario/dte-receptions/from-inbound/${inv.id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const data = await res.json();
+      if (res.ok && data.reception) {
+        onNotify?.({ type: 'success', msg: data.message });
+        await onRefresh?.();
+        setFocusKardexCode(data.reception.receptionCode);
+        setSubTab('BodegaKardex');
+        window.dispatchEvent(new Event('nytex:data-sync'));
+      } else {
+        onNotify?.({ type: 'error', msg: data.error || 'No se pudo enviar a confirmación de bodega.' });
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const getDteBadge = (dteType) => {
     switch (dteType) {
       case 'DTE-03': return 'bg-indigo-100 text-indigo-800 border-indigo-200';
@@ -460,7 +491,7 @@ export default function BuzonDtePanel({
             { step: '2. Validación Fiscal', desc: 'Anti-duplicidad UUID, Sello MH y cuadre aritmético' },
             { step: '3. Motor Reglas IA', desc: 'Separa Inventario vs. Gasto + Centro de Costos' },
             { step: '4. Partida & CxP', desc: 'DTE-03 acredita 13% IVA; DTE-01 sin crédito fiscal' },
-            { step: '5. Cierre Fiscal', desc: 'Actualiza Balanza, F-07, F-14, F-910 y Tesorería' }
+            { step: '5. Bodega & Cierre', desc: 'Homologación SKU → Kardex (CPP) + F-07, F-14 y Balanza' }
           ].map((s, idx) => (
             <div
               key={idx}
@@ -523,6 +554,11 @@ export default function BuzonDtePanel({
         <div className="flex flex-wrap gap-2">
           {[
             { id: 'Bandeja', label: `📬 Bandeja de Correos & Pólizas (${invoices.length})` },
+            {
+              id: 'BodegaKardex',
+              label: `📦 Bodega & Kardex${(metrics.kardexPendingCount || 0) > 0 ? ` (${metrics.kardexPendingCount} pend.)` : ''}`,
+              highlight: (metrics.kardexPendingCount || 0) > 0
+            },
             { id: 'Reglas', label: `🧠 Motor de Reglas Costo vs. Gasto (${rules.length})` },
             { id: 'Configuracion', label: '⚙️ Conexión Correo IMAP, Webhook & Ciclo Completo' }
           ].map(t => (
@@ -532,7 +568,9 @@ export default function BuzonDtePanel({
               className={`px-3.5 py-2 text-xs font-bold rounded-lg transition ${
                 subTab === t.id
                   ? 'bg-indigo-700 text-white shadow-sm'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  : t.highlight
+                    ? 'bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200 animate-pulse'
+                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
             >
               {t.label}
@@ -582,6 +620,13 @@ export default function BuzonDtePanel({
                 className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
               >
                 {busyAction === 'dte03_materia_prima' ? '⏳ Procesando...' : '📦 Recibir DTE-03 (CCF Materia Prima + Ret. 1%)'}
+              </button>
+              <button
+                onClick={() => handleSimulate('dte03_mercaderia_empaque', 'DTE-03 Mercadería F-4 MERCOSAL')}
+                disabled={Boolean(busyAction)}
+                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+              >
+                {busyAction === 'dte03_mercaderia_empaque' ? '⏳ Procesando...' : '🧴 Recibir DTE-03 Mercadería F-4 (Factor ×4 + Perc. 1%)'}
               </button>
               <button
                 onClick={() => handleSimulate('dte01_consumidor_final', 'DTE-01 Consumidor Final')}
@@ -758,6 +803,37 @@ export default function BuzonDtePanel({
                         {inv.autoReplySent && inv.status === 'Contabilizada' && (
                           <div className="text-[10px] text-emerald-600 font-semibold">✉️ Acuse enviado</div>
                         )}
+                        {inv.status === 'Contabilizada' && (
+                          <div className="pt-1 border-t border-gray-100">
+                            {inv.kardexStatus === 'Pendiente Bodega' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenOrSendToBodega(inv)}
+                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[10px] font-black rounded shadow-xs transition"
+                              >
+                                📦 Confirmar Bodega
+                              </button>
+                            ) : inv.kardexStatus === 'Aplicado a Kardex' ? (
+                              <span className="inline-block px-2 py-0.5 bg-teal-50 text-teal-800 border border-teal-200 rounded text-[10px] font-bold">
+                                ✓ En Kardex
+                              </span>
+                            ) : inv.kardexStatus === 'Omitido' ? (
+                              <span className="inline-block px-2 py-0.5 bg-gray-100 text-gray-500 rounded text-[10px]">
+                                Omitido Kardex
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={busyAction === `bodega_${inv.id}`}
+                                onClick={() => handleOpenOrSendToBodega(inv)}
+                                className="px-2 py-0.5 bg-slate-100 hover:bg-teal-100 text-slate-700 hover:text-teal-900 text-[10px] font-bold rounded transition"
+                                title="Enviar los artículos de este DTE a Confirmación de Bodega para ingresarlos al Kardex"
+                              >
+                                + Enviar a Kardex
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -766,6 +842,18 @@ export default function BuzonDtePanel({
             </table>
           </div>
         </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* SUB-VISTA 1.B: RECEPCIÓN DE BODEGA, HOMOLOGACIÓN SKU & KARDEX    */}
+      {/* ================================================================ */}
+      {subTab === 'BodegaKardex' && (
+        <DteKardexReceptionPanel
+          focusReceptionCode={focusKardexCode}
+          onClearFocus={() => setFocusKardexCode(null)}
+          onConfirmed={() => onRefresh?.()}
+          onNotify={onNotify}
+        />
       )}
 
       {/* ================================================================ */}

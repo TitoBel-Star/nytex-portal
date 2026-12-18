@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import DteKardexReceptionPanel from '../components/DteKardexReceptionPanel';
 
 export default function InventoryView() {
   const navigate = useNavigate();
@@ -9,6 +10,8 @@ export default function InventoryView() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [actionMessage, setActionMessage] = useState('');
+  const [showDteReceptions, setShowDteReceptions] = useState(false);
+  const [dtePendingCount, setDtePendingCount] = useState(0);
 
   // Modal Nuevo Item
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -282,8 +285,25 @@ export default function InventoryView() {
     document.body.removeChild(link);
   };
 
+  const fetchDtePendingCount = async () => {
+    try {
+      const res = await fetch('/api/inventario/dte-receptions');
+      if (res.ok) {
+        const data = await res.json();
+        setDtePendingCount(data?.metrics?.pendingCount || 0);
+      }
+    } catch (_) {}
+  };
+
   useEffect(() => {
     fetchItems();
+    fetchDtePendingCount();
+    const onSync = () => {
+      fetchItems();
+      fetchDtePendingCount();
+    };
+    window.addEventListener('nytex:data-sync', onSync);
+    return () => window.removeEventListener('nytex:data-sync', onSync);
   }, []);
 
   const handleCreateItem = async (e) => {
@@ -413,6 +433,25 @@ export default function InventoryView() {
             >
               <span>📊</span> EXPORTAR CSV
             </button>
+            <button
+              onClick={() => setShowDteReceptions(prev => !prev)}
+              className={`px-3.5 py-2 rounded-md text-xs font-black shadow-sm transition flex items-center gap-1.5 border ${
+                showDteReceptions
+                  ? 'bg-teal-700 text-white border-teal-800'
+                  : dtePendingCount > 0
+                    ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-500 animate-pulse'
+                    : 'bg-teal-50 hover:bg-teal-100 text-teal-900 border-teal-300'
+              }`}
+              title="Revisar facturas DTE recibidas en Contabilidad pendientes de confirmación física en Bodega y actualización de Kardex"
+            >
+              <span>📦</span>
+              <span>{showDteReceptions ? 'VER CATÁLOGO KARDEX' : 'RECEPCIONES DTE BODEGA'}</span>
+              {dtePendingCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-slate-950 text-amber-300">
+                  {dtePendingCount}
+                </span>
+              )}
+            </button>
             <button 
               onClick={() => {
                 setBatchModalOpen(true);
@@ -460,6 +499,27 @@ export default function InventoryView() {
             </div>
             <button onClick={() => setActionMessage('')} className="text-emerald-700 hover:text-emerald-900 text-xs font-bold">✕ Cerrar</button>
           </div>
+        )}
+
+        {/* Panel Integrado de Recepciones DTE pendientes de Confirmación Física en Bodega -> Kardex */}
+        {showDteReceptions && (
+          <DteKardexReceptionPanel
+            onConfirmed={(res) => {
+              fetchItems();
+              fetchDtePendingCount();
+              if (res?.message) {
+                setActionMessage(res.message);
+                setTimeout(() => setActionMessage(''), 8000);
+              }
+            }}
+            onNotify={(n) => {
+              if (n?.msg) {
+                setActionMessage(n.msg);
+                setTimeout(() => setActionMessage(''), 8000);
+              }
+            }}
+            onOpenKardex={(itemId) => openKardex(itemId)}
+          />
         )}
 
         {/* KPIs */}
@@ -1159,7 +1219,7 @@ export default function InventoryView() {
                       <strong className="text-base font-extrabold text-[#0A2540] font-mono">
                         ${((kardexData.item.stock || 0) * (kardexData.item.unitCost || 0)).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
                       </strong>
-                      <span className="block text-gray-500">Costo Unit: ${kardexData.item.unitCost}</span>
+                      <span className="block text-gray-500">Costo Prom. (CPP): ${Number(kardexData.item.unitCost || 0).toFixed(4)}</span>
                     </div>
                   </div>
 
@@ -1174,13 +1234,15 @@ export default function InventoryView() {
                           <th className="p-3">Motivo / Detalle</th>
                           <th className="p-3 text-right">Cantidad</th>
                           <th className="p-3 text-right">Saldo Final</th>
-                          <th className="p-3 text-right">Costo Mov.</th>
+                          <th className="p-3 text-right">Costo Unit. / Mov.</th>
                           <th className="p-3">Usuario</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100 font-mono">
                         {kardexData.movements.map((mov, idx) => {
+                          const isCostOnly = mov.type.includes('AJUSTE_COSTO');
                           const isPositive = mov.type.includes('ENTRADA') || mov.type.includes('ALTA') || mov.type.includes('INICIAL');
+                          const movUnitCost = Number(mov.unitCost ?? kardexData.item.unitCost ?? 0);
                           return (
                             <tr key={idx} className="hover:bg-indigo-50/20">
                               <td className="p-3 text-gray-500 font-sans text-[11px]">
@@ -1191,24 +1253,37 @@ export default function InventoryView() {
                               </td>
                               <td className="p-3 text-center">
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  isPositive 
-                                    ? 'bg-emerald-100 text-emerald-800' 
-                                    : 'bg-rose-100 text-rose-800'
+                                  isCostOnly
+                                    ? 'bg-indigo-100 text-indigo-800'
+                                    : isPositive 
+                                      ? 'bg-emerald-100 text-emerald-800' 
+                                      : 'bg-rose-100 text-rose-800'
                                 }`}>
-                                  {mov.type.replace('_', ' ')}
+                                  {mov.type.replace(/_/g, ' ')}
                                 </span>
                               </td>
-                              <td className="p-3 font-sans text-gray-700 max-w-[200px] truncate" title={mov.reason}>
+                              <td className="p-3 font-sans text-gray-700 max-w-[240px] truncate" title={mov.reason}>
                                 {mov.reason || 'Sin justificación'}
                               </td>
-                              <td className={`p-3 text-right font-bold text-sm ${isPositive ? 'text-emerald-700' : 'text-rose-700'}`}>
-                                {isPositive ? `+${mov.quantity}` : `-${mov.quantity}`} {kardexData.item.unit}
+                              <td className={`p-3 text-right font-bold text-sm ${
+                                isCostOnly ? 'text-indigo-700' : isPositive ? 'text-emerald-700' : 'text-rose-700'
+                              }`}>
+                                {isCostOnly
+                                  ? '±0 (CPP)'
+                                  : `${isPositive ? `+${mov.quantity}` : `-${mov.quantity}`} ${kardexData.item.unit}`}
                               </td>
                               <td className="p-3 text-right font-bold text-gray-900 bg-gray-50/60">
                                 {mov.newStock} {kardexData.item.unit}
                               </td>
                               <td className="p-3 text-right text-gray-600">
-                                ${(mov.quantity * (mov.unitCost || kardexData.item.unitCost || 0)).toFixed(2)}
+                                {isCostOnly ? (
+                                  <span className="font-bold text-indigo-800">CPP: ${movUnitCost.toFixed(4)}</span>
+                                ) : (
+                                  <div>
+                                    <div className="font-bold text-gray-900">${(mov.quantity * movUnitCost).toFixed(2)}</div>
+                                    <div className="text-[10px] text-gray-500">@ ${movUnitCost.toFixed(4)}</div>
+                                  </div>
+                                )}
                               </td>
                               <td className="p-3 font-sans text-gray-500 text-[11px]">
                                 {mov.user || 'Sistema'}
