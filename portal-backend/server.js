@@ -41,12 +41,41 @@ app.get('/api/app-version', (req, res) => {
   res.json(getDeployedAppVersion());
 });
 
-// 1. Configurar Base de Datos SQLite
-const sequelize = new Sequelize({
-  dialect: 'sqlite',
-  storage: './database.sqlite',
-  logging: false
-});
+// 1. Configurar Base de Datos (PostgreSQL via DATABASE_URL o SQLite persistente via DB_PATH / ruta absoluta local)
+const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
+const DEFAULT_SQLITE_PATH = path.join(__dirname, 'database.sqlite');
+const RESOLVED_SQLITE_PATH = (process.env.DB_PATH || '').trim()
+  ? path.resolve(process.env.DB_PATH.trim())
+  : DEFAULT_SQLITE_PATH;
+
+let sequelize;
+if (DATABASE_URL) {
+  const useSsl =
+    process.env.DB_SSL !== 'false' &&
+    !DATABASE_URL.includes('localhost') &&
+    !DATABASE_URL.includes('127.0.0.1');
+  sequelize = new Sequelize(DATABASE_URL, {
+    dialect: 'postgres',
+    logging: false,
+    dialectOptions: useSsl ? { ssl: { require: true, rejectUnauthorized: false } } : {}
+  });
+  console.log('🗄️ Base de datos configurada: PostgreSQL (DATABASE_URL)');
+} else {
+  try {
+    const dbDir = path.dirname(RESOLVED_SQLITE_PATH);
+    if (!fs.existsSync(dbDir)) {
+      fs.mkdirSync(dbDir, { recursive: true });
+    }
+  } catch (dirErr) {
+    console.warn('⚠️ No se pudo crear directorio para SQLite:', dirErr.message);
+  }
+  sequelize = new Sequelize({
+    dialect: 'sqlite',
+    storage: RESOLVED_SQLITE_PATH,
+    logging: false
+  });
+  console.log(`🗄️ Base de datos configurada: SQLite (${RESOLVED_SQLITE_PATH})`);
+}
 
 // 2. Definición de Modelos
 
@@ -5632,6 +5661,7 @@ const dteImapSyncState = {
 };
 
 let dteImapPollTimer = null;
+let dteImapInitialSyncTimer = null;
 
 function getDteSecretKey() {
   const seed = process.env.DTE_SECRET_KEY || process.env.JWT_SECRET || 'nytex-erp-dte-mailbox-key-2026';
@@ -5664,10 +5694,17 @@ function decryptDteSecret(stored) {
 }
 
 function getDteImapConfig() {
-  const host = (process.env.DTE_IMAP_HOST || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_HOST : '') || '').trim();
-  const user = (process.env.DTE_IMAP_USER || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_USER : '') || '').trim();
-  const pass = (process.env.DTE_IMAP_PASS || (process.env.DTE_IMAP_SHARE_WITH_CRM === 'true' ? process.env.IMAP_PASS : '') || '').trim();
-  const port = parseInt(process.env.DTE_IMAP_PORT || '993', 10);
+  const shareWithCrm = String(process.env.DTE_IMAP_SHARE_WITH_CRM || 'true').trim().toLowerCase() !== 'false';
+  const user = (process.env.DTE_IMAP_USER || (shareWithCrm ? process.env.IMAP_USER : '') || '').trim();
+  const pass = (process.env.DTE_IMAP_PASS || (shareWithCrm ? process.env.IMAP_PASS : '') || '').trim();
+  let host = (process.env.DTE_IMAP_HOST || (shareWithCrm ? process.env.IMAP_HOST : '') || '').trim();
+  if (!host && user && pass) {
+    const lowerUser = user.toLowerCase();
+    if (lowerUser.endsWith('@gmail.com') || lowerUser.endsWith('@googlemail.com')) host = 'imap.gmail.com';
+    else if (lowerUser.endsWith('@outlook.com') || lowerUser.endsWith('@hotmail.com') || lowerUser.endsWith('@live.com')) host = 'outlook.office365.com';
+    else if (lowerUser.endsWith('@yahoo.com')) host = 'imap.mail.yahoo.com';
+  }
+  const port = parseInt(process.env.DTE_IMAP_PORT || (shareWithCrm ? process.env.IMAP_PORT : '') || '993', 10);
   const secure = process.env.DTE_IMAP_SECURE
     ? String(process.env.DTE_IMAP_SECURE).toLowerCase() === 'true'
     : port === 993;
@@ -5731,14 +5768,24 @@ async function getEffectiveDteImapConfig() {
   return envCfg;
 }
 
-async function scheduleDteImapPoller() {
+async function scheduleDteImapPoller({ runInitialSync = false } = {}) {
   if (dteImapPollTimer) {
     clearInterval(dteImapPollTimer);
     dteImapPollTimer = null;
   }
+  if (dteImapInitialSyncTimer) {
+    clearTimeout(dteImapInitialSyncTimer);
+    dteImapInitialSyncTimer = null;
+  }
   const cfg = await getEffectiveDteImapConfig();
   if (cfg.configured && cfg.autoSyncEnabled) {
-    console.log(`📧 [BUZÓN DTE IMAP] Sincronización automática activa para ${cfg.user} (${cfg.host}) cada ${cfg.pollSeconds}s.`);
+    console.log(`📧 [BUZÓN DTE IMAP] Sincronización automática activa para ${cfg.user} (${cfg.host}) [origen: ${cfg.source}] cada ${cfg.pollSeconds}s.`);
+    if (runInitialSync) {
+      dteImapInitialSyncTimer = setTimeout(() => {
+        dteImapInitialSyncTimer = null;
+        syncDteImapInbox().catch(() => {});
+      }, 10000);
+    }
     dteImapPollTimer = setInterval(() => {
       syncDteImapInbox().catch(() => {});
     }, cfg.pollSeconds * 1000);
@@ -11807,7 +11854,7 @@ async function startServer() {
     await sequelize.sync();
 
     // 1. Migración segura de columnas en BusinessPartners, SaleOrders y AccountPayables (SQLite)
-    try {
+    if (sequelize.getDialect() === 'sqlite') try {
       const bpCols = (await sequelize.query("PRAGMA table_info(BusinessPartners)"))[0].map(c => c.name);
       if (!bpCols.includes('taxId')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN taxId VARCHAR(255) DEFAULT '0614-120592-101-4'");
       if (!bpCols.includes('notes')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN notes TEXT");
@@ -12110,14 +12157,16 @@ async function startServer() {
 
     // Migración segura de columnas en AccountPayables (SQLite)
     try {
-      const cols = (await sequelize.query("PRAGMA table_info(AccountPayables)"))[0].map(c => c.name);
-      if (!cols.includes('invoiceNumber')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN invoiceNumber VARCHAR(255)");
-      if (!cols.includes('uuid')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN uuid VARCHAR(255)");
-      if (!cols.includes('subtotal')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN subtotal FLOAT DEFAULT 0");
-      if (!cols.includes('tax')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN tax FLOAT DEFAULT 0");
-      if (!cols.includes('retentionType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionType VARCHAR(255) DEFAULT 'Ninguna'");
-      if (!cols.includes('retentionAmount')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionAmount FLOAT DEFAULT 0");
-      if (!cols.includes('creditDays')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN creditDays INTEGER DEFAULT 30");
+      if (sequelize.getDialect() === 'sqlite') {
+        const cols = (await sequelize.query("PRAGMA table_info(AccountPayables)"))[0].map(c => c.name);
+        if (!cols.includes('invoiceNumber')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN invoiceNumber VARCHAR(255)");
+        if (!cols.includes('uuid')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN uuid VARCHAR(255)");
+        if (!cols.includes('subtotal')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN subtotal FLOAT DEFAULT 0");
+        if (!cols.includes('tax')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN tax FLOAT DEFAULT 0");
+        if (!cols.includes('retentionType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionType VARCHAR(255) DEFAULT 'Ninguna'");
+        if (!cols.includes('retentionAmount')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN retentionAmount FLOAT DEFAULT 0");
+        if (!cols.includes('creditDays')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN creditDays INTEGER DEFAULT 30");
+      }
 
       const bills = await AccountPayable.findAll();
       for (const b of bills) {
@@ -12142,7 +12191,7 @@ async function startServer() {
     }
 
     // Migración segura de columnas en SaleOrders y BusinessPartners (SQLite)
-    try {
+    if (sequelize.getDialect() === 'sqlite') try {
       const soCols = (await sequelize.query("PRAGMA table_info(SaleOrders)"))[0].map(c => c.name);
       if (!soCols.includes('paymentMethod')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN paymentMethod VARCHAR(255) DEFAULT 'Por Definir'");
       if (!soCols.includes('amountReceived')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN amountReceived FLOAT DEFAULT 0");
@@ -13226,7 +13275,7 @@ async function startServer() {
         setTimeout(() => { syncImapInbox().catch(() => {}); }, 8000);
         setInterval(() => { syncImapInbox().catch(() => {}); }, imapCfg.pollSeconds * 1000);
       }
-      scheduleDteImapPoller().catch(() => {});
+      scheduleDteImapPoller({ runInitialSync: true }).catch(() => {});
     });
   } catch (error) {
     console.error('Error al conectar la base de datos:', error);
