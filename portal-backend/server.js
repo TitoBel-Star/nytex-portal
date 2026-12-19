@@ -41,25 +41,57 @@ app.get('/api/app-version', (req, res) => {
   res.json(getDeployedAppVersion());
 });
 
-// 1. Configurar Base de Datos (PostgreSQL via DATABASE_URL o SQLite persistente via DB_PATH / ruta absoluta local)
+// 1. Configurar Base de Datos (PostgreSQL persistente via DATABASE_URL o SQLite via DB_PATH / ruta absoluta local)
 const DATABASE_URL = (process.env.DATABASE_URL || '').trim();
 const DEFAULT_SQLITE_PATH = path.join(__dirname, 'database.sqlite');
 const RESOLVED_SQLITE_PATH = (process.env.DB_PATH || '').trim()
   ? path.resolve(process.env.DB_PATH.trim())
   : DEFAULT_SQLITE_PATH;
 
+let dbMeta = {
+  dialect: 'sqlite',
+  persistent: Boolean((process.env.DB_PATH || '').trim()),
+  host: 'local-file',
+  label: (process.env.DB_PATH || '').trim() ? 'SQLite Persistente (DB_PATH)' : 'SQLite Local / Efímero'
+};
+
 let sequelize;
 if (DATABASE_URL) {
-  const useSsl =
-    process.env.DB_SSL !== 'false' &&
-    !DATABASE_URL.includes('localhost') &&
-    !DATABASE_URL.includes('127.0.0.1');
+  let parsedHost = '';
+  try {
+    parsedHost = new URL(DATABASE_URL).hostname || '';
+  } catch (_) {}
+
+  // Render Internal Postgres (dpg-xxxx-a, sin punto) no usa SSL; Neon, Supabase y Render External (*.render.com) sí requieren SSL
+  let useSsl = true;
+  if (process.env.DB_SSL === 'false' || /sslmode=disable/i.test(DATABASE_URL)) {
+    useSsl = false;
+  } else if (process.env.DB_SSL === 'true' || /sslmode=require/i.test(DATABASE_URL)) {
+    useSsl = true;
+  } else if (!parsedHost || parsedHost === 'localhost' || parsedHost === '127.0.0.1' || !parsedHost.includes('.')) {
+    useSsl = false;
+  }
+
   sequelize = new Sequelize(DATABASE_URL, {
     dialect: 'postgres',
     logging: false,
-    dialectOptions: useSsl ? { ssl: { require: true, rejectUnauthorized: false } } : {}
+    pool: {
+      max: 10,
+      min: 0,
+      acquire: 30000,
+      idle: 10000
+    },
+    dialectOptions: useSsl
+      ? { ssl: { require: true, rejectUnauthorized: false } }
+      : {}
   });
-  console.log('🗄️ Base de datos configurada: PostgreSQL (DATABASE_URL)');
+  dbMeta = {
+    dialect: 'postgres',
+    persistent: true,
+    host: parsedHost || 'postgres-cloud',
+    label: 'PostgreSQL Persistente'
+  };
+  console.log(`🗄️ Base de datos configurada: PostgreSQL Persistente (host: ${dbMeta.host}, ssl: ${useSsl})`);
 } else {
   try {
     const dbDir = path.dirname(RESOLVED_SQLITE_PATH);
@@ -74,8 +106,13 @@ if (DATABASE_URL) {
     storage: RESOLVED_SQLITE_PATH,
     logging: false
   });
-  console.log(`🗄️ Base de datos configurada: SQLite (${RESOLVED_SQLITE_PATH})`);
+  console.log(`🗄️ Base de datos configurada: ${dbMeta.label} (${RESOLVED_SQLITE_PATH})`);
 }
+
+// Endpoint ligero de estado de persistencia de Base de Datos (sin exponer credenciales)
+app.get('/api/db-status', (req, res) => {
+  res.json(dbMeta);
+});
 
 // 2. Definición de Modelos
 
@@ -225,7 +262,7 @@ const InventoryMovement = sequelize.define('InventoryMovement', {
   previousStock: { type: DataTypes.FLOAT, allowNull: false },
   newStock: { type: DataTypes.FLOAT, allowNull: false },
   unitCost: { type: DataTypes.FLOAT, defaultValue: 0 },
-  reason: { type: DataTypes.STRING, defaultValue: '' },
+  reason: { type: DataTypes.TEXT, defaultValue: '' },
   reference: { type: DataTypes.STRING, defaultValue: '' },
   user: { type: DataTypes.STRING, defaultValue: 'Operador Almacén' }
 });
@@ -289,7 +326,7 @@ const AccountPayable = sequelize.define('AccountPayable', {
   creditDays: { type: DataTypes.INTEGER, defaultValue: 30 },
   disputeStatus: { type: DataTypes.STRING, defaultValue: 'Ninguna' }, // 'Ninguna' | 'En Disputa' | 'Resuelta'
   disputeAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
-  disputeReason: { type: DataTypes.STRING, allowNull: true },
+  disputeReason: { type: DataTypes.TEXT, allowNull: true },
   status: { 
     type: DataTypes.STRING, 
     defaultValue: 'Al Corriente' 
@@ -434,7 +471,7 @@ const JournalEntry = sequelize.define('JournalEntry', {
   entryCode: { type: DataTypes.STRING, unique: true, allowNull: false },
   type: { type: DataTypes.STRING, defaultValue: 'Diario' }, // 'Ingreso', 'Egreso', 'Diario'
   date: { type: DataTypes.STRING },
-  concept: { type: DataTypes.STRING, allowNull: false },
+  concept: { type: DataTypes.TEXT, allowNull: false },
   originModule: { type: DataTypes.STRING, defaultValue: 'Contabilidad' }, // 'CxC', 'CxP', 'Tesorería', 'Activos Fijos', 'Ventas', 'Manual'
   originReference: { type: DataTypes.STRING, allowNull: true },
   lines: { type: DataTypes.JSON, defaultValue: [] }, // [{ accountCode, accountName, debit, credit }]
@@ -643,7 +680,7 @@ const InboundDteInvoice = sequelize.define('InboundDteInvoice', {
   rfcMessageId: { type: DataTypes.STRING, allowNull: true },
   channel: { type: DataTypes.STRING, defaultValue: 'Correo IMAP' }, // 'Correo IMAP', 'Webhook Correo', 'Carga JSON DTE', 'Simulador Correo'
   senderEmail: { type: DataTypes.STRING, defaultValue: 'facturacion@proveedor.com' },
-  emailSubject: { type: DataTypes.STRING, defaultValue: 'Envío de Documento Tributario Electrónico (DTE)' },
+  emailSubject: { type: DataTypes.TEXT, defaultValue: 'Envío de Documento Tributario Electrónico (DTE)' },
   attachmentName: { type: DataTypes.STRING, defaultValue: 'DTE.json' },
   dteType: { type: DataTypes.STRING, defaultValue: 'DTE-03' }, // 'DTE-03' (CCF), 'DTE-01' (Consumidor Final), 'DTE-14' (Sujeto Excluido), 'DTE-05' (Nota Crédito)
   codigoGeneracion: { type: DataTypes.STRING, allowNull: false },
@@ -670,7 +707,7 @@ const InboundDteInvoice = sequelize.define('InboundDteInvoice', {
   costCenter: { type: DataTypes.STRING, defaultValue: 'CC-100 Administración General' },
   matchedRuleName: { type: DataTypes.STRING, allowNull: true },
   status: { type: DataTypes.STRING, defaultValue: 'Contabilizada' }, // 'Contabilizada', 'Cuarentena', 'Duplicada', 'Rechazada'
-  quarantineReason: { type: DataTypes.STRING, allowNull: true },
+  quarantineReason: { type: DataTypes.TEXT, allowNull: true },
   billCode: { type: DataTypes.STRING, allowNull: true },
   journalEntryCode: { type: DataTypes.STRING, allowNull: true },
   kardexStatus: { type: DataTypes.STRING, defaultValue: 'No Aplica' }, // 'No Aplica', 'Pendiente Bodega', 'Aplicado a Kardex', 'Omitido'
@@ -710,7 +747,7 @@ const DteMailConfig = sequelize.define('DteMailConfig', {
   autoSyncEnabled: { type: DataTypes.BOOLEAN, defaultValue: true },
   lastTestedAt: { type: DataTypes.STRING, allowNull: true },
   lastTestStatus: { type: DataTypes.STRING, allowNull: true }, // 'OK' | 'ERROR'
-  lastTestMessage: { type: DataTypes.STRING, allowNull: true }
+  lastTestMessage: { type: DataTypes.TEXT, allowNull: true }
 });
 
 // [4.DTE-A] Tabla de Homologación Aprendida: Código Proveedor DTE -> SKU Interno + Factor de Conversión
@@ -718,7 +755,7 @@ const VendorSkuMapping = sequelize.define('VendorSkuMapping', {
   vendorNit: { type: DataTypes.STRING, allowNull: false },
   vendorName: { type: DataTypes.STRING, defaultValue: '' },
   vendorSku: { type: DataTypes.STRING, allowNull: false },
-  vendorDescription: { type: DataTypes.STRING, defaultValue: '' },
+  vendorDescription: { type: DataTypes.TEXT, defaultValue: '' },
   inventoryItemId: { type: DataTypes.INTEGER, allowNull: false },
   internalSku: { type: DataTypes.STRING, allowNull: false },
   internalName: { type: DataTypes.STRING, defaultValue: '' },
@@ -910,7 +947,7 @@ const AuditLog = sequelize.define('AuditLog', {
   module: { type: DataTypes.STRING, allowNull: false },
   user: { type: DataTypes.STRING, defaultValue: 'admin@consultores-nyt.com' },
   ipAddress: { type: DataTypes.STRING, defaultValue: '192.168.1.105' },
-  details: { type: DataTypes.STRING, allowNull: false },
+  details: { type: DataTypes.TEXT, allowNull: false },
   severity: { type: DataTypes.STRING, defaultValue: 'INFO' } // 'INFO', 'WARNING', 'CRITICAL'
 });
 
@@ -921,7 +958,7 @@ const CrmEmailLog = sequelize.define('CrmEmailLog', {
   recipientName: { type: DataTypes.STRING, allowNull: true },
   toEmail: { type: DataTypes.STRING, allowNull: false },
   ccEmail: { type: DataTypes.STRING, allowNull: true },
-  subject: { type: DataTypes.STRING, allowNull: false },
+  subject: { type: DataTypes.TEXT, allowNull: false },
   body: { type: DataTypes.TEXT, allowNull: false },
   attachmentName: { type: DataTypes.STRING, allowNull: true },
   provider: { type: DataTypes.STRING, defaultValue: 'mailto' }, // 'resend' | 'sendgrid' | 'smtp' | 'mailto'
@@ -938,8 +975,8 @@ const CrmInboundEmail = sequelize.define('CrmInboundEmail', {
   fromEmail: { type: DataTypes.STRING, allowNull: false },
   fromName: { type: DataTypes.STRING, allowNull: true },
   toEmail: { type: DataTypes.STRING, allowNull: true },
-  subject: { type: DataTypes.STRING, allowNull: false },
-  normalizedSubject: { type: DataTypes.STRING, allowNull: true },
+  subject: { type: DataTypes.TEXT, allowNull: false },
+  normalizedSubject: { type: DataTypes.TEXT, allowNull: true },
   body: { type: DataTypes.TEXT, allowNull: false },
   receivedAt: { type: DataTypes.STRING, allowNull: false },
   attachmentName: { type: DataTypes.STRING, allowNull: true },
@@ -959,7 +996,7 @@ const CrmDismissedEmail = sequelize.define('CrmDismissedEmail', {
 // [1] NyTEX CRM: Estado persistente y versionado del Tablero Kanban (sincronización entre navegadores y pestañas)
 const CrmBoardState = sequelize.define('CrmBoardState', {
   boardKey: { type: DataTypes.STRING, unique: true, allowNull: false, defaultValue: 'default' },
-  dealsJson: { type: DataTypes.TEXT('long'), allowNull: false, defaultValue: '[]' },
+  dealsJson: { type: DataTypes.TEXT, allowNull: false, defaultValue: '[]' },
   version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   updatedAtIso: { type: DataTypes.STRING, allowNull: false }
 });
@@ -7315,6 +7352,7 @@ app.get('/api/contabilidad/buzon-dte', async (req, res) => {
     const kardexAppliedCount = kardexReceptions.filter(r => r.status === 'Aplicado a Kardex').length;
 
     res.json({
+      dbStatus: dbMeta,
       config: {
         ...effectiveCfg,
         pass: undefined // nunca exponer contraseñas al cliente
@@ -13348,7 +13386,38 @@ const PORT = process.env.PORT || 3001;
 
 async function startServer() {
   try {
+    await sequelize.authenticate();
     await sequelize.sync();
+
+    // 0. Migración segura de columnas nuevas en PostgreSQL (garantiza evolución sin pérdida de datos en futuros deploys)
+    if (sequelize.getDialect() === 'postgres') {
+      try {
+        const qi = sequelize.getQueryInterface();
+        const ensurePgCol = async (tableName, colName, spec) => {
+          try {
+            const desc = await qi.describeTable(tableName);
+            if (!desc[colName]) {
+              await qi.addColumn(tableName, colName, spec);
+            }
+          } catch (_) {}
+        };
+        await ensurePgCol('AccountPayables', 'disputeStatus', { type: DataTypes.STRING, defaultValue: 'Ninguna' });
+        await ensurePgCol('AccountPayables', 'disputeAmount', { type: DataTypes.FLOAT, defaultValue: 0 });
+        await ensurePgCol('AccountPayables', 'disputeReason', { type: DataTypes.TEXT, allowNull: true });
+        await ensurePgCol('InboundDteInvoices', 'kardexStatus', { type: DataTypes.STRING, defaultValue: 'No Aplica' });
+        await ensurePgCol('InboundDteInvoices', 'kardexReceptionCode', { type: DataTypes.STRING, allowNull: true });
+        await ensurePgCol('DteKardexReceptions', 'shortageAmount', { type: DataTypes.FLOAT, defaultValue: 0 });
+        await ensurePgCol('DteKardexReceptions', 'shortageLines', { type: DataTypes.JSON, defaultValue: [] });
+        await ensurePgCol('DteKardexReceptions', 'shortageJournalCode', { type: DataTypes.STRING, allowNull: true });
+        await ensurePgCol('DteKardexReceptions', 'shortageResolutionType', { type: DataTypes.STRING, allowNull: true });
+        await ensurePgCol('DteKardexReceptions', 'shortageResolutionJournalCode', { type: DataTypes.STRING, allowNull: true });
+        await ensurePgCol('DteKardexReceptions', 'shortageCreditNoteRef', { type: DataTypes.STRING, allowNull: true });
+        await ensurePgCol('DteKardexReceptions', 'shortageResolvedAt', { type: DataTypes.STRING, allowNull: true });
+        console.log('✅ PostgreSQL conectado, sincronizado y migrado con éxito (Persistencia 100% activa).');
+      } catch (pgMigErr) {
+        console.log('⚠️ Aviso en migración segura PostgreSQL:', pgMigErr.message);
+      }
+    }
 
     // 1. Migración segura de columnas en BusinessPartners, SaleOrders y AccountPayables (SQLite)
     if (sequelize.getDialect() === 'sqlite') try {

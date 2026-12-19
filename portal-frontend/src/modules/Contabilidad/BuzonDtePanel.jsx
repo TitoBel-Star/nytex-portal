@@ -443,6 +443,24 @@ export default function BuzonDtePanel({
               >
                 {cfg.configured ? `🟢 Correo Activo: ${cfg.user} (Editar)` : `🟡 Correo Receptor Sin Configurar — Clic aquí para escribir tu correo`}
               </button>
+              {buzonData?.dbStatus && (
+                <span
+                  className={`px-2.5 py-0.5 text-[11px] font-bold rounded-full border ${
+                    buzonData.dbStatus.persistent
+                      ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/30'
+                      : 'bg-orange-500/20 text-orange-200 border-orange-400/40'
+                  }`}
+                  title={
+                    buzonData.dbStatus.persistent
+                      ? `Base de datos persistente activa (${buzonData.dbStatus.label})`
+                      : 'SQLite temporal en contenedor: configure DATABASE_URL (PostgreSQL) en Render para persistencia permanente entre deploys.'
+                  }
+                >
+                  {buzonData.dbStatus.persistent
+                    ? `🗄️ ${buzonData.dbStatus.label}`
+                    : '⚠️ BD Temporal (Configure DATABASE_URL PostgreSQL)'}
+                </span>
+              )}
             </div>
             <h3 className="text-xl font-black">
               Buzón Fiscal Automático de Proveedores (DTE-03, Consumidor Final DTE-01, Sujeto Excluido DTE-14)
