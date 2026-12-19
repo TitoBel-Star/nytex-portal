@@ -128,7 +128,11 @@ export default function CxpView() {
 
   const openPayModal = (bill) => {
     setPayingBill(bill);
-    setPayAmount(bill.balance.toString());
+    const isDisputed = bill.disputeStatus === 'En Disputa' && (bill.disputeAmount || 0) > 0;
+    const safeAmount = isDisputed
+      ? Math.max(0, Math.round((bill.balance - bill.disputeAmount) * 100) / 100)
+      : bill.balance;
+    setPayAmount(safeAmount.toString());
     setPayReference(`EGR-TRANSF-${Math.floor(100000 + Math.random() * 900000)}`);
     setPayModalOpen(true);
   };
@@ -263,9 +267,11 @@ export default function CxpView() {
   const getStatusBadge = (status) => {
     switch (status) {
       case 'Al Corriente': return 'bg-blue-100 text-blue-800 border-blue-300';
+      case 'En Disputa / Faltante': return 'bg-rose-100 text-rose-900 border-rose-400 font-black animate-pulse';
       case 'Por Vencer': return 'bg-amber-100 text-amber-800 border-amber-300';
       case 'Vencida': return 'bg-red-100 text-red-800 border-red-300 font-bold';
-      case 'Pagada': return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+      case 'Pagada':
+      case 'Liquidada': return 'bg-emerald-100 text-emerald-800 border-emerald-300';
       default: return 'bg-gray-100 text-gray-800 border-gray-300';
     }
   };
@@ -458,7 +464,7 @@ export default function CxpView() {
             {/* Filtros de Estado Pasivo */}
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold text-gray-500 uppercase mr-1">Estado:</span>
-              {['Todos', 'Al Corriente', 'Por Vencer', 'Vencida', 'Pagada'].map(st => (
+              {['Todos', 'Al Corriente', 'En Disputa / Faltante', 'Por Vencer', 'Vencida', 'Pagada'].map(st => (
                 <button
                   key={st}
                   onClick={() => setFilterStatus(st)}
@@ -553,6 +559,14 @@ export default function CxpView() {
                         <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${getStatusBadge(b.status)}`}>
                           {b.status}
                         </span>
+                        {b.disputeStatus === 'En Disputa' && (b.disputeAmount || 0) > 0 && (
+                          <div
+                            className="mt-1 text-[10px] font-bold text-rose-800 bg-rose-50 border border-rose-200 rounded px-2 py-0.5"
+                            title={b.disputeReason || ''}
+                          >
+                            🔒 Retenido: ${Number(b.disputeAmount).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                          </div>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-right">
                         <div className="flex justify-end gap-1.5">
@@ -781,6 +795,18 @@ export default function CxpView() {
                     ${payingBill.balance.toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD
                   </span>
                 </div>
+
+                {payingBill.disputeStatus === 'En Disputa' && (payingBill.disputeAmount || 0) > 0 && (
+                  <div className="p-3 bg-amber-50 border-2 border-amber-300 rounded-lg text-xs text-amber-950 space-y-1">
+                    <div className="font-black text-rose-800">
+                      🛡️ Retención 3-Way Match por Faltante de Bodega: -${Number(payingBill.disputeAmount).toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD
+                    </div>
+                    <p className="text-[11px] text-amber-900">{payingBill.disputeReason}</p>
+                    <div className="font-mono font-bold text-emerald-800 pt-0.5">
+                      Máximo liberable sin pagar faltante: ${Math.max(0, payingBill.balance - payingBill.disputeAmount).toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Monto a Dispersar ($ USD)</label>

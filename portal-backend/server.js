@@ -287,6 +287,9 @@ const AccountPayable = sequelize.define('AccountPayable', {
   paidAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
   balance: { type: DataTypes.FLOAT, defaultValue: 0 },
   creditDays: { type: DataTypes.INTEGER, defaultValue: 30 },
+  disputeStatus: { type: DataTypes.STRING, defaultValue: 'Ninguna' }, // 'Ninguna' | 'En Disputa' | 'Resuelta'
+  disputeAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  disputeReason: { type: DataTypes.STRING, allowNull: true },
   status: { 
     type: DataTypes.STRING, 
     defaultValue: 'Al Corriente' 
@@ -751,7 +754,14 @@ const DteKardexReception = sequelize.define('DteKardexReception', {
   confirmedBy: { type: DataTypes.STRING, allowNull: true },
   confirmedAt: { type: DataTypes.STRING, allowNull: true },
   notes: { type: DataTypes.TEXT, defaultValue: '' },
-  movementsCreated: { type: DataTypes.JSON, defaultValue: [] }
+  movementsCreated: { type: DataTypes.JSON, defaultValue: [] },
+  shortageAmount: { type: DataTypes.FLOAT, defaultValue: 0 },
+  shortageLines: { type: DataTypes.JSON, defaultValue: [] },
+  shortageJournalCode: { type: DataTypes.STRING, allowNull: true },
+  shortageResolutionType: { type: DataTypes.STRING, allowNull: true }, // 'ENTREGA_PENDIENTE' | 'NOTA_CREDITO_DTE05'
+  shortageResolutionJournalCode: { type: DataTypes.STRING, allowNull: true },
+  shortageCreditNoteRef: { type: DataTypes.STRING, allowNull: true },
+  shortageResolvedAt: { type: DataTypes.STRING, allowNull: true }
 });
 
 // =========================================================================
@@ -3598,9 +3608,19 @@ app.post('/api/cxp/bills/:billCode/pay', async (req, res) => {
       return res.status(400).json({ error: 'Esta factura ya está totalmente liquidada' });
     }
 
+    // Control 3-Way Match: proteger monto retenido por faltante físico en Bodega
+    if (bill.disputeStatus === 'En Disputa' && (bill.disputeAmount || 0) > 0 && !req.body?.allowDisputedPayment) {
+      const maxSafePay = Math.round(Math.max(0, bill.balance - bill.disputeAmount) * 100) / 100;
+      if (payAmount > maxSafePay + 0.01) {
+        return res.status(400).json({
+          error: `⚠️ Factura en Disputa por Faltante de Bodega ($${Number(bill.disputeAmount).toFixed(2)} retenido). Monto máximo autorizable sin pagar el faltante: $${maxSafePay.toFixed(2)}. Resuelva el faltante en Bodega & Kardex (entrega pendiente o Nota de Crédito DTE-05) antes de liberar el saldo retenido.`
+        });
+      }
+    }
+
     const appliedAmount = Math.min(payAmount, bill.balance);
     bill.paidAmount = Math.round((bill.paidAmount + appliedAmount) * 100) / 100;
-    bill.balance = Math.round((bill.totalAmount - bill.paidAmount) * 100) / 100;
+    bill.balance = Math.max(0, Math.round((bill.balance - appliedAmount) * 100) / 100);
 
     if (bill.balance <= 0) {
       bill.status = 'Pagada';
@@ -5953,8 +5973,9 @@ function detectSuggestedConversionFactor(description = '', unitLabel = '') {
   if (u.includes('millar')) return { factor: 1000, hint: 'Unidad Millar (×1000)' };
 
   const patterns = [
-    { re: /\bF[-\s]?(\d{1,3})\b/i, label: 'empaque F-' },
+    { re: /\b(?:F|CJ|CJA)[-\s]?(\d{1,3})\b/i, label: 'empaque ' },
     { re: /\b(?:FARDO|CAJA|PACK|PAQ|BULTO|DISPLAY|DP|BLISTER|PAQUETE)\s*(?:DE|X|\/|-)?\s*(\d{1,3})\b/i, label: 'empaque ×' },
+    { re: /\b(\d{1,3})\s*\/\s*\d+(?:\.\d+)?\s*(?:GRS?|G|ML|OZ|LB|KG|LT|L)\b/i, label: 'caja/display ×' },
     { re: /\b(?:X|POR)\s?(\d{1,3})\s*(?:UND|UDS|UNIDADES|BOLSAS|BOTELLAS|LATAS|SOBRES|PZS|PAQ)?\b/i, label: 'múltiplo ×' }
   ];
   for (const p of patterns) {
@@ -7290,6 +7311,7 @@ app.get('/api/contabilidad/buzon-dte', async (req, res) => {
     const totalIvaAcreditable = Math.round(contabilizadas.filter(i => i.grantsIvaCredit).reduce((s, i) => s + (i.ivaAmount || 0), 0) * 100) / 100;
     const totalConsumidorFinal = Math.round(contabilizadas.filter(i => i.dteType === 'DTE-01').reduce((s, i) => s + (i.totalAmount || 0), 0) * 100) / 100;
     const kardexPendingCount = kardexReceptions.filter(r => r.status === 'Pendiente Bodega').length;
+    const kardexShortageCount = kardexReceptions.filter(r => r.status === 'Parcial (Con Faltante)').length;
     const kardexAppliedCount = kardexReceptions.filter(r => r.status === 'Aplicado a Kardex').length;
 
     res.json({
@@ -7308,6 +7330,7 @@ app.get('/api/contabilidad/buzon-dte', async (req, res) => {
         totalConsumidorFinal,
         tasaAutomatizacion: invoices.length > 0 ? Math.round((contabilizadas.length / invoices.length) * 100) : 100,
         kardexPendingCount,
+        kardexShortageCount,
         kardexAppliedCount,
         skuMappingsCount
       },
@@ -7757,10 +7780,14 @@ app.delete('/api/contabilidad/buzon-dte/rules/:id', async (req, res) => {
 // 1. Listar Recepciones DTE de Bodega, Homologaciones Aprendidas y Catálogo de SKUs
 app.get('/api/inventario/dte-receptions', async (req, res) => {
   try {
-    const [receptionsRaw, mappings, inventoryItems] = await Promise.all([
+    const [receptionsRaw, mappings, inventoryItems, creditNoteInvoices] = await Promise.all([
       DteKardexReception.findAll({ order: [['id', 'DESC']] }),
       VendorSkuMapping.findAll({ order: [['updatedAt', 'DESC']] }),
-      InventoryItem.findAll({ order: [['sku', 'ASC']] })
+      InventoryItem.findAll({ order: [['sku', 'ASC']] }),
+      InboundDteInvoice.findAll({
+        where: { dteType: 'DTE-05', status: 'Contabilizada' },
+        order: [['id', 'DESC']]
+      })
     ]);
 
     const invById = new Map(inventoryItems.map(i => [i.id, i]));
@@ -7820,23 +7847,48 @@ app.get('/api/inventario/dte-receptions', async (req, res) => {
     });
 
     const pendingCount = receptions.filter(r => r.status === 'Pendiente Bodega').length;
+    const partialShortageCount = receptions.filter(r => r.status === 'Parcial (Con Faltante)').length;
     const appliedCount = receptions.filter(r => r.status === 'Aplicado a Kardex').length;
     const omittedCount = receptions.filter(r => r.status === 'Omitido').length;
     const totalUnitsApplied = roundMoney2(
-      receptions.filter(r => r.status === 'Aplicado a Kardex').reduce((s, r) => s + (parseFloat(r.totalKardexUnits) || 0), 0)
+      receptions
+        .filter(r => r.status === 'Aplicado a Kardex' || r.status === 'Parcial (Con Faltante)')
+        .reduce((s, r) => s + (parseFloat(r.totalKardexUnits) || 0), 0)
     );
+    const totalShortageAmount = roundMoney2(
+      receptions
+        .filter(r => r.status === 'Parcial (Con Faltante)')
+        .reduce((s, r) => s + (parseFloat(r.shortageAmount) || 0), 0)
+    );
+
+    const availableCreditNotes = creditNoteInvoices.map(cn => ({
+      id: cn.id,
+      inboundCode: cn.inboundCode,
+      numeroControl: cn.numeroControl,
+      vendorNit: cn.vendorNit,
+      vendorName: cn.vendorName,
+      issueDate: cn.issueDate,
+      subtotal: cn.subtotal,
+      totalAmount: cn.totalAmount,
+      billCode: cn.billCode,
+      kardexStatus: cn.kardexStatus,
+      kardexReceptionCode: cn.kardexReceptionCode
+    }));
 
     res.json({
       receptions,
       mappings,
       inventoryItems,
+      availableCreditNotes,
       metrics: {
         totalReceptions: receptions.length,
         pendingCount,
+        partialShortageCount,
         appliedCount,
         omittedCount,
         mappingsCount: mappings.length,
-        totalUnitsApplied
+        totalUnitsApplied,
+        totalShortageAmount
       }
     });
   } catch (error) {
@@ -7885,6 +7937,10 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       await t.rollback();
       return res.status(400).json({ error: `La recepción ${reception.receptionCode} ya fue aplicada al Kardex el ${reception.confirmedAt || 'previamente'}.` });
     }
+    if (reception.status === 'Parcial (Con Faltante)') {
+      await t.rollback();
+      return res.status(400).json({ error: `La recepción ${reception.receptionCode} ya fue recibida parcialmente con faltante ($${Number(reception.shortageAmount || 0).toFixed(2)}). Use "Recibir Faltante Pendiente" o "Cerrar con Nota de Crédito DTE-05".` });
+    }
 
     const body = req.body || {};
     const documentAction = ['ENTRADA_COMPRA', 'SALIDA_DEVOLUCION', 'AJUSTE_COSTO'].includes(body.documentAction)
@@ -7919,8 +7975,10 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
 
     const appliedLines = [];
     const movementsCreated = [];
+    const shortageLines = [];
     let totalKardexUnits = 0;
     let totalAppliedCost = 0;
+    let totalMissingCost = 0;
     let mappingsLearnedCount = 0;
 
     for (let idx = 0; idx < submittedLines.length; idx++) {
@@ -7931,14 +7989,17 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       }
 
       const billedQty = Math.max(0.0001, parseFloat(rawLine.billedQty) || 1);
-      const receivedBilledQty = Math.max(0, parseFloat(rawLine.receivedBilledQty ?? rawLine.billedQty) || 0);
+      const rawRecVal = rawLine.receivedBilledQty !== undefined && rawLine.receivedBilledQty !== ''
+        ? parseFloat(rawLine.receivedBilledQty)
+        : billedQty;
+      const receivedBilledQty = Number.isNaN(rawRecVal) ? billedQty : Math.max(0, rawRecVal);
       const conversionFactor = Math.max(0.0001, parseFloat(rawLine.conversionFactor) || 1);
       const billedNetLineTotal = roundMoney2(parseFloat(rawLine.billedNetLineTotal) || (billedQty * (parseFloat(rawLine.billedUnitPrice) || 0)));
       const lineWarehouse = String(rawLine.warehouse || warehouseDefault || 'Almacén General Central').trim();
 
-      if (documentAction !== 'AJUSTE_COSTO' && receivedBilledQty <= 0) {
+      if (documentAction === 'SALIDA_DEVOLUCION' && receivedBilledQty <= 0) {
         await t.rollback();
-        return res.status(400).json({ error: `La cantidad recibida en la línea #${rawLine.lineNo || idx + 1} (${rawLine.vendorDescription}) debe ser mayor a 0, o marque "Omitir línea".` });
+        return res.status(400).json({ error: `La cantidad a devolver en la línea #${rawLine.lineNo || idx + 1} (${rawLine.vendorDescription}) debe ser mayor a 0, o marque "Omitir línea".` });
       }
 
       // Resolver SKU existente o crear SKU nuevo al vuelo
@@ -7993,7 +8054,37 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         : roundMoney4(receivedBilledQty * conversionFactor);
       const incomingUnitCost = kardexQty > 0
         ? roundMoney4(effectiveLineCost / kardexQty)
-        : 0;
+        : (billedQty * conversionFactor > 0 ? roundMoney4(billedNetLineTotal / (billedQty * conversionFactor)) : 0);
+
+      // Detectar faltante físico en ENTRADA_COMPRA (3-Way Match)
+      const hasShortage = documentAction === 'ENTRADA_COMPRA' && (billedQty - receivedBilledQty) > 0.0001;
+      const missingBilledQty = hasShortage ? roundMoney4(billedQty - receivedBilledQty) : 0;
+      const missingKardexQty = hasShortage ? roundMoney4(missingBilledQty * conversionFactor) : 0;
+      const missingCost = hasShortage ? roundMoney2(Math.max(0, billedNetLineTotal - effectiveLineCost)) : 0;
+
+      if (hasShortage) {
+        shortageLines.push({
+          lineNo: rawLine.lineNo || idx + 1,
+          vendorSku: rawLine.vendorSku || '',
+          vendorDescription: rawLine.vendorDescription || item.name,
+          billedUnitLabel: rawLine.billedUnitLabel || 'Unidad',
+          inventoryItemId: item.id,
+          internalSku: item.sku,
+          internalName: item.name,
+          internalUnit: item.unit,
+          billedQty,
+          receivedQty: receivedBilledQty,
+          missingBilledQty,
+          conversionFactor,
+          missingKardexQty,
+          billedNetLineTotal,
+          receivedCost: effectiveLineCost,
+          missingCost,
+          resolvedQty: 0,
+          resolvedCost: 0
+        });
+        totalMissingCost = roundMoney2(totalMissingCost + missingCost);
+      }
 
       const prevStock = roundMoney4(parseFloat(item.stock) || 0);
       const prevUnitCost = roundMoney4(parseFloat(item.unitCost) || 0);
@@ -8001,8 +8092,9 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       let newAvgCost = prevUnitCost;
       let movType = 'ENTRADA_DTE';
       let movReason = '';
+      let movement = null;
 
-      if (documentAction === 'ENTRADA_COMPRA') {
+      if (documentAction === 'ENTRADA_COMPRA' && kardexQty > 0) {
         newStock = roundMoney4(prevStock + kardexQty);
         if (prevStock <= 0) {
           newAvgCost = incomingUnitCost;
@@ -8011,7 +8103,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
           newAvgCost = newStock > 0 ? roundMoney4(totalVal / newStock) : prevUnitCost;
         }
         movType = 'ENTRADA_DTE';
-        movReason = `Ingreso DTE ${reception.dteType} (${reception.vendorName}) | ${receivedBilledQty} ${rawLine.billedUnitLabel || 'u'} × ${conversionFactor} = +${kardexQty} ${item.unit} @ $${incomingUnitCost.toFixed(4)} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}`;
+        movReason = `Ingreso DTE ${reception.dteType} (${reception.vendorName}) | ${receivedBilledQty}/${billedQty} ${rawLine.billedUnitLabel || 'u'} × ${conversionFactor} = +${kardexQty} ${item.unit} @ $${incomingUnitCost.toFixed(4)} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}${hasShortage ? ` | ⚠️ FALTANTE: ${missingBilledQty} ${rawLine.billedUnitLabel || 'u'} ($${missingCost.toFixed(2)})` : ''}`;
       } else if (documentAction === 'SALIDA_DEVOLUCION') {
         if (prevStock < kardexQty) {
           await t.rollback();
@@ -8028,7 +8120,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         }
         movType = 'SALIDA_NC_DTE';
         movReason = `Devolución física ${reception.dteType} (${reception.vendorName}) | ${receivedBilledQty} ${rawLine.billedUnitLabel || 'u'} × ${conversionFactor} = -${kardexQty} ${item.unit} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}`;
-      } else {
+      } else if (documentAction === 'AJUSTE_COSTO') {
         // AJUSTE_COSTO (Nota de Crédito por descuento o Nota de Débito por recargo de precio, sin mover unidades físicas)
         newStock = prevStock;
         const isDebitIncrease = reception.dteType === 'DTE-06';
@@ -8043,23 +8135,25 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         movReason = `Ajuste de costo ${reception.dteType} (${isDebitIncrease ? '+' : '-'}$${effectiveLineCost.toFixed(2)}) sin movimiento físico | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}`;
       }
 
-      item.stock = newStock;
-      item.unitCost = newAvgCost;
-      item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
-      await item.save({ transaction: t });
+      if (documentAction !== 'ENTRADA_COMPRA' || kardexQty > 0) {
+        item.stock = newStock;
+        item.unitCost = newAvgCost;
+        item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
+        await item.save({ transaction: t });
 
-      const movement = await InventoryMovement.create({
-        itemId: item.id,
-        sku: item.sku,
-        type: movType,
-        quantity: kardexQty,
-        previousStock: prevStock,
-        newStock,
-        unitCost: documentAction === 'AJUSTE_COSTO' ? newAvgCost : incomingUnitCost,
-        reason: notes ? `${movReason} | Obs: ${notes}` : movReason,
-        reference: reception.numeroControl,
-        user: confirmedBy
-      }, { transaction: t });
+        movement = await InventoryMovement.create({
+          itemId: item.id,
+          sku: item.sku,
+          type: movType,
+          quantity: kardexQty,
+          previousStock: prevStock,
+          newStock,
+          unitCost: documentAction === 'AJUSTE_COSTO' ? newAvgCost : incomingUnitCost,
+          reason: notes ? `${movReason} | Obs: ${notes}` : movReason,
+          reference: reception.numeroControl,
+          user: confirmedBy
+        }, { transaction: t });
+      }
 
       // Guardar / actualizar homologación aprendida (NIT Proveedor + Código Proveedor -> SKU Interno + Factor)
       if (rawLine.saveMapping !== false) {
@@ -8100,24 +8194,25 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       totalKardexUnits = roundMoney4(totalKardexUnits + kardexQty);
       totalAppliedCost = roundMoney2(totalAppliedCost + effectiveLineCost);
 
-      const summaryMov = {
-        movementId: movement.id,
-        itemId: item.id,
-        sku: item.sku,
-        name: item.name,
-        unit: item.unit,
-        type: movType,
-        billedQty: receivedBilledQty,
-        conversionFactor,
-        kardexQty,
-        incomingUnitCost,
-        prevStock,
-        newStock,
-        prevUnitCost,
-        newAvgUnitCost: newAvgCost,
-        lineCost: effectiveLineCost
-      };
-      movementsCreated.push(summaryMov);
+      if (movement) {
+        movementsCreated.push({
+          movementId: movement.id,
+          itemId: item.id,
+          sku: item.sku,
+          name: item.name,
+          unit: item.unit,
+          type: movType,
+          billedQty: receivedBilledQty,
+          conversionFactor,
+          kardexQty,
+          incomingUnitCost,
+          prevStock,
+          newStock,
+          prevUnitCost,
+          newAvgUnitCost: newAvgCost,
+          lineCost: effectiveLineCost
+        });
+      }
       appliedLines.push({
         ...rawLine,
         applied: true,
@@ -8126,6 +8221,8 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         internalName: item.name,
         internalUnit: item.unit,
         receivedBilledQty,
+        missingBilledQty,
+        missingCost,
         conversionFactor,
         kardexQty,
         kardexUnitCost: incomingUnitCost,
@@ -8137,9 +8234,85 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
     }
 
     const nowIso = new Date().toISOString();
+    const hasAnyShortage = documentAction === 'ENTRADA_COMPRA' && shortageLines.length > 0 && totalMissingCost > 0;
+    const finalStatus = hasAnyShortage ? 'Parcial (Con Faltante)' : 'Aplicado a Kardex';
+
+    let shortageJournalCode = null;
+    let disputedBillCode = null;
+    let disputedGrossAmount = 0;
+
+    // 3-WAY MATCH AUTOMÁTICO POR FALTANTE FÍSICO EN BODEGA:
+    // 1) Póliza DEBE 1104-09 Reclamos a Proveedores / HABER cuenta original (cuadra Cuenta 1105 === Kardex físico sin alterar el DTE-03 ni F-07)
+    // 2) Marca factura en CxP [9] como "En Disputa / Faltante" reteniendo el monto del faltante con IVA
+    if (hasAnyShortage) {
+      await AccountCatalog.findOrCreate({
+        where: { code: '1104-09' },
+        defaults: {
+          code: '1104-09',
+          name: 'Reclamos a Proveedores / Mercadería Faltante en Tránsito',
+          level: 'Subcuenta',
+          accountType: 'Activo',
+          nature: 'Deudora',
+          parentCode: '1104',
+          description: 'Cuenta puente de control 3-Way Match por faltantes físicos en recepción de bodega (se liquida con entrega pendiente o Nota de Crédito DTE-05).',
+          status: 'Activa'
+        },
+        transaction: t
+      });
+
+      const inboundRec = await InboundDteInvoice.findByPk(reception.inboundDteId, { transaction: t });
+      const originAccCode = inboundRec?.targetAccountCode || reception.targetAccountCode || '1105-01';
+      const originAccName = inboundRec?.targetAccountName || 'Inventario de Mercadería / Materias Primas';
+
+      const shortageEntry = await createAutoJournalEntry({
+        type: 'Diario',
+        concept: `Reclasificación Faltante Físico Bodega (${reception.receptionCode}) - ${reception.numeroControl} - ${reception.vendorName}`,
+        originModule: 'Bodega & Kardex (3-Way Match)',
+        originReference: reception.receptionCode,
+        date: nowIso.split('T')[0],
+        lines: [
+          {
+            accountCode: '1104-09',
+            accountName: 'Reclamos a Proveedores / Mercadería Faltante en Tránsito',
+            debit: totalMissingCost,
+            credit: 0
+          },
+          {
+            accountCode: originAccCode,
+            accountName: `${originAccName} (Faltante físico en recepción ${reception.receptionCode})`,
+            debit: 0,
+            credit: totalMissingCost
+          }
+        ],
+        transaction: t
+      });
+      shortageJournalCode = shortageEntry.entryCode;
+
+      const linkedBill = inboundRec?.billCode
+        ? await AccountPayable.findOne({ where: { billCode: inboundRec.billCode }, transaction: t })
+        : await AccountPayable.findOne({ where: { invoiceNumber: reception.numeroControl }, transaction: t });
+
+      if (linkedBill) {
+        const grossFactor = (linkedBill.subtotal > 0 && linkedBill.totalAmount > 0)
+          ? (linkedBill.totalAmount / linkedBill.subtotal)
+          : 1;
+        disputedGrossAmount = roundMoney2(
+          Math.min(linkedBill.balance > 0 ? linkedBill.balance : linkedBill.totalAmount, totalMissingCost * grossFactor)
+        );
+        const isAlreadyPaid = linkedBill.balance <= 0 || linkedBill.status === 'Pagada' || linkedBill.status === 'Liquidada';
+        await linkedBill.update({
+          disputeStatus: 'En Disputa',
+          disputeAmount: disputedGrossAmount,
+          disputeReason: `Faltante físico en Bodega (${reception.receptionCode}): ${shortageLines.length} artículo(s) incompletos ($${totalMissingCost.toFixed(2)} neto / $${disputedGrossAmount.toFixed(2)} retenido con IVA). Pendiente entrega o DTE-05.`,
+          status: isAlreadyPaid ? linkedBill.status : 'En Disputa / Faltante'
+        }, { transaction: t });
+        disputedBillCode = linkedBill.billCode;
+      }
+    }
+
     await reception.update({
       documentAction,
-      status: 'Aplicado a Kardex',
+      status: finalStatus,
       warehouse: warehouseDefault,
       items: appliedLines,
       totalKardexUnits,
@@ -8147,22 +8320,27 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       confirmedBy,
       confirmedAt: nowIso,
       notes,
-      movementsCreated
+      movementsCreated,
+      shortageAmount: totalMissingCost,
+      shortageLines,
+      shortageJournalCode
     }, { transaction: t });
 
     await InboundDteInvoice.update(
-      { kardexStatus: 'Aplicado a Kardex', kardexReceptionCode: reception.receptionCode },
+      { kardexStatus: finalStatus, kardexReceptionCode: reception.receptionCode },
       { where: { id: reception.inboundDteId }, transaction: t }
     );
 
     await AuditLog.create({
       timestamp: nowIso,
-      action: 'KARDEX_DTE_CONFIRMADO',
+      action: hasAnyShortage ? 'KARDEX_DTE_PARCIAL_FALTANTE' : 'KARDEX_DTE_CONFIRMADO',
       module: 'Inventario',
       user: confirmedBy,
       ipAddress: '127.0.0.1',
-      details: `Recepción ${reception.receptionCode} (${reception.dteType} ${reception.numeroControl} - ${reception.vendorName}) confirmada por bodega (${documentAction}): ${movementsCreated.length} SKU(s) actualizados en Kardex, ${totalKardexUnits} unidades, $${totalAppliedCost.toFixed(2)} aplicados, ${mappingsLearnedCount} homologación(es) guardada(s).`,
-      severity: 'INFO'
+      details: hasAnyShortage
+        ? `Recepción PARCIAL ${reception.receptionCode} (${reception.numeroControl}): ${movementsCreated.length} SKU(s) ingresados ($${totalAppliedCost.toFixed(2)}), FALTANTE de $${totalMissingCost.toFixed(2)} neto reclasificado a 1104-09 (${shortageJournalCode})${disputedBillCode ? ` y CxP ${disputedBillCode} en Disputa ($${disputedGrossAmount.toFixed(2)} retenido)` : ''}.`
+        : `Recepción ${reception.receptionCode} (${reception.dteType} ${reception.numeroControl} - ${reception.vendorName}) confirmada por bodega (${documentAction}): ${movementsCreated.length} SKU(s) actualizados en Kardex, ${totalKardexUnits} unidades, $${totalAppliedCost.toFixed(2)} aplicados, ${mappingsLearnedCount} homologación(es) guardada(s).`,
+      severity: hasAnyShortage ? 'WARNING' : 'INFO'
     }, { transaction: t });
 
     await t.commit();
@@ -8172,7 +8350,398 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       reception,
       movementsCreated,
       mappingsLearnedCount,
-      message: `✅ Kardex actualizado (${reception.receptionCode}): ${movementsCreated.length} artículo(s) procesados con Costo Promedio Ponderado (${totalKardexUnits} uds | $${totalAppliedCost.toFixed(2)}). ${mappingsLearnedCount} homologación(es) aprendidas para futuras compras.`
+      hasShortage: hasAnyShortage,
+      shortageAmount: totalMissingCost,
+      shortageJournalCode,
+      disputedBillCode,
+      disputedGrossAmount,
+      message: hasAnyShortage
+        ? `⚠️ Recepción PARCIAL registrada (${reception.receptionCode}): ingresaron ${totalKardexUnits} uds ($${totalAppliedCost.toFixed(2)}) al Kardex. Faltante de $${totalMissingCost.toFixed(2)} neto reclasificado a cuenta 1104-09 (${shortageJournalCode})${disputedBillCode ? ` y CxP ${disputedBillCode} marcada En Disputa ($${disputedGrossAmount.toFixed(2)} retenido)` : ''}.`
+        : `✅ Kardex actualizado (${reception.receptionCode}): ${movementsCreated.length} artículo(s) procesados con Costo Promedio Ponderado (${totalKardexUnits} uds | $${totalAppliedCost.toFixed(2)}). ${mappingsLearnedCount} homologación(es) aprendidas para futuras compras.`
+    });
+  } catch (error) {
+    await t.rollback();
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// 3.B Resolver Faltante Físico de Bodega:
+//     Opción 1 ('ENTREGA_PENDIENTE'): Ingresa unidades faltantes al Kardex (CPP) y revierte 1104-09 -> cuenta inventario + libera CxP
+//     Opción 2 ('NOTA_CREDITO_DTE05'): Cierra reclamo con Nota de Crédito DTE-05 sin mover Kardex, omite NC en bodega, salda 1104-09 y rebaja CxP
+app.post('/api/inventario/dte-receptions/:id/resolve-shortage', async (req, res) => {
+  const t = await sequelize.transaction();
+  try {
+    const reception = await DteKardexReception.findByPk(req.params.id, { transaction: t });
+    if (!reception) {
+      await t.rollback();
+      return res.status(404).json({ error: 'Recepción de bodega no encontrada.' });
+    }
+    if (reception.status !== 'Parcial (Con Faltante)' || (reception.shortageAmount || 0) <= 0) {
+      await t.rollback();
+      return res.status(400).json({ error: `La recepción ${reception.receptionCode} no tiene faltantes pendientes por resolver.` });
+    }
+
+    const {
+      resolutionType = 'ENTREGA_PENDIENTE',
+      confirmedBy = 'Jefe de Bodega',
+      notes = '',
+      receivedShortageItems = [],
+      creditNoteInboundId = null,
+      creditNoteRef = '',
+      creditNoteGrossAmount = null
+    } = req.body || {};
+
+    const cleanUser = String(confirmedBy || 'Jefe de Bodega').trim() || 'Jefe de Bodega';
+    const nowIso = new Date().toISOString();
+    const inboundRec = await InboundDteInvoice.findByPk(reception.inboundDteId, { transaction: t });
+    const originAccCode = inboundRec?.targetAccountCode || reception.targetAccountCode || '1105-01';
+    const originAccName = inboundRec?.targetAccountName || 'Inventario de Mercadería / Materias Primas';
+    const linkedBill = inboundRec?.billCode
+      ? await AccountPayable.findOne({ where: { billCode: inboundRec.billCode }, transaction: t })
+      : await AccountPayable.findOne({ where: { invoiceNumber: reception.numeroControl }, transaction: t });
+
+    const currentShortageLines = Array.isArray(reception.shortageLines) ? reception.shortageLines.map(l => ({ ...l })) : [];
+    const existingMovs = Array.isArray(reception.movementsCreated) ? [...reception.movementsCreated] : [];
+
+    if (resolutionType === 'ENTREGA_PENDIENTE') {
+      let resolvedCostTotal = 0;
+      let resolvedKardexUnits = 0;
+      const newMovs = [];
+
+      const qtyByLineNo = new Map(
+        (Array.isArray(receivedShortageItems) ? receivedShortageItems : []).map(it => [Number(it.lineNo), parseFloat(it.receiveNowQty)])
+      );
+
+      for (const sLine of currentShortageLines) {
+        const remainingBilled = roundMoney4(parseFloat(sLine.missingBilledQty) || 0);
+        if (remainingBilled <= 0) continue;
+
+        const requested = qtyByLineNo.has(Number(sLine.lineNo))
+          ? qtyByLineNo.get(Number(sLine.lineNo))
+          : remainingBilled;
+        const receiveNow = Math.min(remainingBilled, Math.max(0, Number.isNaN(requested) ? remainingBilled : requested));
+        if (receiveNow <= 0) continue;
+
+        const item = await InventoryItem.findByPk(sLine.inventoryItemId, { transaction: t });
+        if (!item) {
+          await t.rollback();
+          return res.status(404).json({ error: `SKU ${sLine.internalSku} no encontrado en catálogo para recibir faltante.` });
+        }
+
+        const factor = Math.max(0.0001, parseFloat(sLine.conversionFactor) || 1);
+        const kardexQty = roundMoney4(receiveNow * factor);
+        const lineRatio = remainingBilled > 0 ? (receiveNow / remainingBilled) : 1;
+        const lineCost = roundMoney2((parseFloat(sLine.missingCost) || 0) * lineRatio);
+        const incomingUnitCost = kardexQty > 0 ? roundMoney4(lineCost / kardexQty) : 0;
+
+        const prevStock = roundMoney4(parseFloat(item.stock) || 0);
+        const prevUnitCost = roundMoney4(parseFloat(item.unitCost) || 0);
+        const newStock = roundMoney4(prevStock + kardexQty);
+        const newAvgCost = prevStock <= 0
+          ? incomingUnitCost
+          : (newStock > 0 ? roundMoney4(((prevStock * prevUnitCost) + (kardexQty * incomingUnitCost)) / newStock) : prevUnitCost);
+
+        item.stock = newStock;
+        item.unitCost = newAvgCost;
+        item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
+        await item.save({ transaction: t });
+
+        const mov = await InventoryMovement.create({
+          itemId: item.id,
+          sku: item.sku,
+          type: 'ENTRADA_FALTANTE_DTE',
+          quantity: kardexQty,
+          previousStock: prevStock,
+          newStock,
+          unitCost: incomingUnitCost,
+          reason: `Entrega faltante pendiente (${reception.receptionCode} / ${reception.numeroControl}) | +${receiveNow} ${sLine.billedUnitLabel || 'u'} × ${factor} = +${kardexQty} ${item.unit} @ $${incomingUnitCost.toFixed(4)} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}${notes ? ` | Obs: ${notes}` : ''}`,
+          reference: `${reception.numeroControl}-FALT`,
+          user: cleanUser
+        }, { transaction: t });
+
+        sLine.receivedQty = roundMoney4((parseFloat(sLine.receivedQty) || 0) + receiveNow);
+        sLine.resolvedQty = roundMoney4((parseFloat(sLine.resolvedQty) || 0) + receiveNow);
+        sLine.resolvedCost = roundMoney2((parseFloat(sLine.resolvedCost) || 0) + lineCost);
+        sLine.missingBilledQty = roundMoney4(Math.max(0, remainingBilled - receiveNow));
+        sLine.missingKardexQty = roundMoney4(sLine.missingBilledQty * factor);
+        sLine.missingCost = roundMoney2(Math.max(0, (parseFloat(sLine.missingCost) || 0) - lineCost));
+
+        resolvedCostTotal = roundMoney2(resolvedCostTotal + lineCost);
+        resolvedKardexUnits = roundMoney4(resolvedKardexUnits + kardexQty);
+        newMovs.push({
+          movementId: mov.id,
+          itemId: item.id,
+          sku: item.sku,
+          name: item.name,
+          unit: item.unit,
+          type: 'ENTRADA_FALTANTE_DTE',
+          billedQty: receiveNow,
+          conversionFactor: factor,
+          kardexQty,
+          incomingUnitCost,
+          prevStock,
+          newStock,
+          prevUnitCost,
+          newAvgUnitCost: newAvgCost,
+          lineCost
+        });
+      }
+
+      if (resolvedKardexUnits <= 0) {
+        await t.rollback();
+        return res.status(400).json({ error: 'Ingrese al menos una cantidad faltante mayor a 0 para recibir en bodega.' });
+      }
+
+      const resEntry = await createAutoJournalEntry({
+        type: 'Diario',
+        concept: `Recepción de Faltante Pendiente (${reception.receptionCode}) - ${reception.numeroControl} - ${reception.vendorName}`,
+        originModule: 'Bodega & Kardex (3-Way Match)',
+        originReference: reception.receptionCode,
+        date: nowIso.split('T')[0],
+        lines: [
+          {
+            accountCode: originAccCode,
+            accountName: `${originAccName} (Ingreso de faltante pendiente)`,
+            debit: resolvedCostTotal,
+            credit: 0
+          },
+          {
+            accountCode: '1104-09',
+            accountName: 'Reclamos a Proveedores / Mercadería Faltante en Tránsito (Liquidación por entrega)',
+            debit: 0,
+            credit: resolvedCostTotal
+          }
+        ],
+        transaction: t
+      });
+
+      const remainingShortageCost = roundMoney2(
+        currentShortageLines.reduce((s, l) => s + (parseFloat(l.missingCost) || 0), 0)
+      );
+      const isFullyResolved = remainingShortageCost <= 0.01;
+      const nextStatus = isFullyResolved ? 'Aplicado a Kardex' : 'Parcial (Con Faltante)';
+
+      if (linkedBill) {
+        if (isFullyResolved) {
+          const restoredStatus = linkedBill.balance <= 0
+            ? 'Pagada'
+            : (linkedBill.status === 'En Disputa / Faltante' ? 'Al Corriente' : linkedBill.status);
+          await linkedBill.update({
+            disputeStatus: 'Resuelta',
+            disputeAmount: 0,
+            disputeReason: `Faltante resuelto por entrega física completa en Bodega (${resEntry.entryCode}).`,
+            status: restoredStatus
+          }, { transaction: t });
+        } else {
+          const grossFactor = (linkedBill.subtotal > 0 && linkedBill.totalAmount > 0)
+            ? (linkedBill.totalAmount / linkedBill.subtotal)
+            : 1;
+          const remainingGrossDispute = roundMoney2(Math.min(linkedBill.balance || linkedBill.totalAmount, remainingShortageCost * grossFactor));
+          await linkedBill.update({
+            disputeAmount: remainingGrossDispute,
+            disputeReason: `Entrega parcial de faltante recibida. Saldo en disputa remanente: $${remainingShortageCost.toFixed(2)} neto ($${remainingGrossDispute.toFixed(2)} con IVA).`
+          }, { transaction: t });
+        }
+      }
+
+      await reception.update({
+        status: nextStatus,
+        totalKardexUnits: roundMoney4((parseFloat(reception.totalKardexUnits) || 0) + resolvedKardexUnits),
+        totalAppliedCost: roundMoney2((parseFloat(reception.totalAppliedCost) || 0) + resolvedCostTotal),
+        movementsCreated: [...existingMovs, ...newMovs],
+        shortageAmount: isFullyResolved ? 0 : remainingShortageCost,
+        shortageLines: currentShortageLines,
+        shortageResolutionType: isFullyResolved ? 'ENTREGA_PENDIENTE' : reception.shortageResolutionType,
+        shortageResolutionJournalCode: resEntry.entryCode,
+        shortageResolvedAt: isFullyResolved ? nowIso : null,
+        notes: notes ? `${reception.notes ? `${reception.notes} | ` : ''}Faltante recibido: ${notes}` : reception.notes
+      }, { transaction: t });
+
+      await InboundDteInvoice.update(
+        { kardexStatus: nextStatus },
+        { where: { id: reception.inboundDteId }, transaction: t }
+      );
+
+      await AuditLog.create({
+        timestamp: nowIso,
+        action: 'KARDEX_FALTANTE_RECIBIDO',
+        module: 'Inventario',
+        user: cleanUser,
+        ipAddress: '127.0.0.1',
+        details: `Faltante de ${reception.receptionCode} recibido físicamente (+${resolvedKardexUnits} uds | $${resolvedCostTotal.toFixed(2)}). Póliza ${resEntry.entryCode} revierte 1104-09 → ${originAccCode}. Estado: ${nextStatus}.`,
+        severity: 'INFO'
+      }, { transaction: t });
+
+      await t.commit();
+      return res.json({
+        success: true,
+        reception,
+        resolutionJournalCode: resEntry.entryCode,
+        movementsCreated: newMovs,
+        message: isFullyResolved
+          ? `✅ Faltante recibido al 100% (+${resolvedKardexUnits} uds al Kardex). Póliza ${resEntry.entryCode} saldó cuenta 1104-09 y liberó la factura en CxP [9].`
+          : `📦 Entrega parcial de faltante aplicada (+${resolvedKardexUnits} uds). Queda faltante remanente de $${remainingShortageCost.toFixed(2)} neto.`
+      });
+    }
+
+    // OPCIÓN 2: NOTA_CREDITO_DTE05 — Cerrar reclamo con Nota de Crédito del proveedor SIN tocar Kardex
+    const resolvedCostTotal = roundMoney2(parseFloat(reception.shortageAmount) || 0);
+    let ncInbound = null;
+    if (creditNoteInboundId) {
+      ncInbound = await InboundDteInvoice.findByPk(Number(creditNoteInboundId), { transaction: t });
+    }
+
+    const effectiveNcRef = ncInbound
+      ? ncInbound.numeroControl
+      : (String(creditNoteRef || '').trim() || `NC-FALT-${Date.now().toString().slice(-6)}`);
+
+    // Si la Nota de Crédito DTE-05 ya entró por Buzón DTE:
+    // 1) Marcar su recepción de bodega como Omitida (para no rebajar del Kardex cajas que nunca entraron)
+    // 2) Liquidar el registro CxP auxiliar de la NC para aplicarla directo a la factura original
+    // 3) Reclasificar 1104-09 -> originAccCode (neutralizando el abono doble que hizo la NC sobre inventario)
+    let resolutionLines;
+    if (ncInbound) {
+      const ncRec = await DteKardexReception.findOne({ where: { inboundDteId: ncInbound.id }, transaction: t });
+      if (ncRec && ncRec.status === 'Pendiente Bodega') {
+        await ncRec.update({
+          status: 'Omitido',
+          confirmedBy: cleanUser,
+          confirmedAt: nowIso,
+          notes: `Vinculada automáticamente al cierre del faltante ${reception.receptionCode} (${reception.numeroControl}). Sin movimiento físico de Kardex.`
+        }, { transaction: t });
+      }
+      await ncInbound.update({ kardexStatus: 'Omitido' }, { transaction: t });
+
+      if (ncInbound.billCode) {
+        await AccountPayable.update(
+          { status: 'Liquidada', balance: 0 },
+          { where: { billCode: ncInbound.billCode }, transaction: t }
+        );
+      }
+
+      resolutionLines = [
+        {
+          accountCode: originAccCode,
+          accountName: `${originAccName} (Compensación reclamo con NC ${effectiveNcRef})`,
+          debit: resolvedCostTotal,
+          credit: 0
+        },
+        {
+          accountCode: '1104-09',
+          accountName: `Reclamos a Proveedores / Faltante liquidado con NC ${effectiveNcRef}`,
+          debit: 0,
+          credit: resolvedCostTotal
+        }
+      ];
+    } else {
+      // Folio de NC manual (aún no ingresada en Buzón DTE): liquida 1104-09 contra CxP Proveedor
+      const partner = await BusinessPartner.findOne({
+        where: { [Op.or]: [{ taxId: reception.vendorNit }, { name: reception.vendorName }] },
+        transaction: t
+      });
+      const cxpCode = partner?.accountingCode || '2101-01';
+      const cxpName = partner ? `Proveedores - ${partner.name}` : 'Proveedores Nacionales (CxP)';
+
+      resolutionLines = [
+        {
+          accountCode: cxpCode,
+          accountName: `${cxpName} (Aplicación NC manual ${effectiveNcRef} por faltante)`,
+          debit: resolvedCostTotal,
+          credit: 0
+        },
+        {
+          accountCode: '1104-09',
+          accountName: `Reclamos a Proveedores / Faltante liquidado con NC ${effectiveNcRef}`,
+          debit: 0,
+          credit: resolvedCostTotal
+        }
+      ];
+    }
+
+    const ncEntry = await createAutoJournalEntry({
+      type: 'Diario',
+      concept: `Cierre Faltante Bodega (${reception.receptionCode}) con Nota de Crédito ${effectiveNcRef} - ${reception.vendorName}`,
+      originModule: 'Bodega & Kardex (3-Way Match)',
+      originReference: effectiveNcRef,
+      date: nowIso.split('T')[0],
+      lines: resolutionLines,
+      transaction: t
+    });
+
+    if (linkedBill) {
+      const grossFactor = (linkedBill.subtotal > 0 && linkedBill.totalAmount > 0)
+        ? (linkedBill.totalAmount / linkedBill.subtotal)
+        : 1;
+      const ncGrossToApply = ncInbound
+        ? roundMoney2(ncInbound.totalAmount || (resolvedCostTotal * grossFactor))
+        : (creditNoteGrossAmount && parseFloat(creditNoteGrossAmount) > 0
+          ? roundMoney2(parseFloat(creditNoteGrossAmount))
+          : roundMoney2(linkedBill.disputeAmount > 0 ? linkedBill.disputeAmount : (resolvedCostTotal * grossFactor)));
+
+      const deduction = roundMoney2(Math.min(linkedBill.balance || 0, ncGrossToApply));
+      const nextBalance = roundMoney2(Math.max(0, (linkedBill.balance || 0) - deduction));
+      const nextLogs = Array.isArray(linkedBill.paymentsLog) ? [...linkedBill.paymentsLog] : [];
+      if (deduction > 0) {
+        nextLogs.push({
+          date: nowIso,
+          amount: deduction,
+          method: 'Nota de Crédito DTE-05 (Cierre Faltante Bodega)',
+          reference: effectiveNcRef
+        });
+      }
+
+      await linkedBill.update({
+        balance: nextBalance,
+        paymentsLog: nextLogs,
+        disputeStatus: 'Resuelta',
+        disputeAmount: 0,
+        disputeReason: `Faltante cerrado con Nota de Crédito ${effectiveNcRef} (-$${deduction.toFixed(2)} aplicados a saldo CxP).`,
+        status: nextBalance <= 0 ? 'Pagada' : 'Al Corriente'
+      }, { transaction: t });
+    }
+
+    const clearedLines = currentShortageLines.map(l => ({
+      ...l,
+      missingBilledQty: 0,
+      missingKardexQty: 0,
+      missingCost: 0,
+      closedByCreditNote: effectiveNcRef
+    }));
+
+    await reception.update({
+      status: 'Aplicado a Kardex',
+      shortageAmount: 0,
+      shortageLines: clearedLines,
+      shortageResolutionType: 'NOTA_CREDITO_DTE05',
+      shortageResolutionJournalCode: ncEntry.entryCode,
+      shortageCreditNoteRef: effectiveNcRef,
+      shortageResolvedAt: nowIso,
+      notes: notes ? `${reception.notes ? `${reception.notes} | ` : ''}Cerrado con NC ${effectiveNcRef}: ${notes}` : `${reception.notes ? `${reception.notes} | ` : ''}Cerrado con NC ${effectiveNcRef}`
+    }, { transaction: t });
+
+    await InboundDteInvoice.update(
+      { kardexStatus: 'Aplicado a Kardex' },
+      { where: { id: reception.inboundDteId }, transaction: t }
+    );
+
+    await AuditLog.create({
+      timestamp: nowIso,
+      action: 'KARDEX_FALTANTE_CERRADO_NC',
+      module: 'Contabilidad',
+      user: cleanUser,
+      ipAddress: '127.0.0.1',
+      details: `Faltante de ${reception.receptionCode} ($${resolvedCostTotal.toFixed(2)} neto) cerrado con Nota de Crédito ${effectiveNcRef} sin rebajar Kardex. Póliza ${ncEntry.entryCode} saldó 1104-09 y actualizó saldo CxP.`,
+      severity: 'INFO'
+    }, { transaction: t });
+
+    await t.commit();
+
+    res.json({
+      success: true,
+      reception,
+      resolutionJournalCode: ncEntry.entryCode,
+      creditNoteRef: effectiveNcRef,
+      message: `✅ Faltante cerrado con Nota de Crédito ${effectiveNcRef} sin alterar el Kardex. Póliza ${ncEntry.entryCode} liquidó cuenta 1104-09 y liberó la CxP por el saldo neto real.`
     });
   } catch (error) {
     await t.rollback();
@@ -12812,6 +13381,9 @@ async function startServer() {
       if (!cols.includes('creditDays')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN creditDays INTEGER DEFAULT 30");
       if (!cols.includes('dteType')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN dteType VARCHAR(255) DEFAULT 'DTE-03'");
       if (!cols.includes('sourceChannel')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN sourceChannel VARCHAR(255) DEFAULT 'Compras / Manual'");
+      if (!cols.includes('disputeStatus')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN disputeStatus VARCHAR(255) DEFAULT 'Ninguna'");
+      if (!cols.includes('disputeAmount')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN disputeAmount FLOAT DEFAULT 0");
+      if (!cols.includes('disputeReason')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN disputeReason VARCHAR(255)");
 
       const inbDteCols = (await sequelize.query("PRAGMA table_info(InboundDteInvoices)"))[0].map(c => c.name);
       if (inbDteCols.length > 0) {
@@ -12820,6 +13392,17 @@ async function startServer() {
         if (!inbDteCols.includes('totalNoGravado')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN totalNoGravado FLOAT DEFAULT 0");
         if (!inbDteCols.includes('kardexStatus')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN kardexStatus VARCHAR(255) DEFAULT 'No Aplica'");
         if (!inbDteCols.includes('kardexReceptionCode')) await sequelize.query("ALTER TABLE InboundDteInvoices ADD COLUMN kardexReceptionCode VARCHAR(255)");
+      }
+
+      const dteRecCols = (await sequelize.query("PRAGMA table_info(DteKardexReceptions)"))[0].map(c => c.name);
+      if (dteRecCols.length > 0) {
+        if (!dteRecCols.includes('shortageAmount')) await sequelize.query("ALTER TABLE DteKardexReceptions ADD COLUMN shortageAmount FLOAT DEFAULT 0");
+        if (!dteRecCols.includes('shortageLines')) await sequelize.query("ALTER TABLE DteKardexReceptions ADD COLUMN shortageLines TEXT DEFAULT '[]'");
+        if (!dteRecCols.includes('shortageJournalCode')) await sequelize.query("ALTER TABLE DteKardexReceptions ADD COLUMN shortageJournalCode VARCHAR(255)");
+        if (!dteRecCols.includes('shortageResolutionType')) await sequelize.query("ALTER TABLE DteKardexReceptions ADD COLUMN shortageResolutionType VARCHAR(255)");
+        if (!dteRecCols.includes('shortageResolutionJournalCode')) await sequelize.query("ALTER TABLE DteKardexReceptions ADD COLUMN shortageResolutionJournalCode VARCHAR(255)");
+        if (!dteRecCols.includes('shortageCreditNoteRef')) await sequelize.query("ALTER TABLE DteKardexReceptions ADD COLUMN shortageCreditNoteRef VARCHAR(255)");
+        if (!dteRecCols.includes('shortageResolvedAt')) await sequelize.query("ALTER TABLE DteKardexReceptions ADD COLUMN shortageResolvedAt VARCHAR(255)");
       }
 
       const crmInCols = (await sequelize.query("PRAGMA table_info(CrmInboundEmails)"))[0].map(c => c.name);

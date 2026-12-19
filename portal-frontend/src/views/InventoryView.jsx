@@ -290,7 +290,7 @@ export default function InventoryView() {
       const res = await fetch('/api/inventario/dte-receptions');
       if (res.ok) {
         const data = await res.json();
-        setDtePendingCount(data?.metrics?.pendingCount || 0);
+        setDtePendingCount((data?.metrics?.pendingCount || 0) + (data?.metrics?.partialShortageCount || 0));
       }
     } catch (_) {}
   };

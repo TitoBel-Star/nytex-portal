@@ -358,7 +358,7 @@ export default function BuzonDtePanel({
   };
 
   const handleOpenOrSendToBodega = async (inv) => {
-    if (inv.kardexReceptionCode && inv.kardexStatus === 'Pendiente Bodega') {
+    if (inv.kardexReceptionCode && (inv.kardexStatus === 'Pendiente Bodega' || inv.kardexStatus === 'Parcial (Con Faltante)')) {
       setFocusKardexCode(inv.kardexReceptionCode);
       setSubTab('BodegaKardex');
       return;
@@ -556,8 +556,12 @@ export default function BuzonDtePanel({
             { id: 'Bandeja', label: `📬 Bandeja de Correos & Pólizas (${invoices.length})` },
             {
               id: 'BodegaKardex',
-              label: `📦 Bodega & Kardex${(metrics.kardexPendingCount || 0) > 0 ? ` (${metrics.kardexPendingCount} pend.)` : ''}`,
-              highlight: (metrics.kardexPendingCount || 0) > 0
+              label: `📦 Bodega & Kardex${
+                (metrics.kardexPendingCount || 0) + (metrics.kardexShortageCount || 0) > 0
+                  ? ` (${metrics.kardexPendingCount || 0} pend.${(metrics.kardexShortageCount || 0) > 0 ? ` / ${metrics.kardexShortageCount} falt.` : ''})`
+                  : ''
+              }`,
+              highlight: (metrics.kardexPendingCount || 0) + (metrics.kardexShortageCount || 0) > 0
             },
             { id: 'Reglas', label: `🧠 Motor de Reglas Costo vs. Gasto (${rules.length})` },
             { id: 'Configuracion', label: '⚙️ Conexión Correo IMAP, Webhook & Ciclo Completo' }
@@ -812,6 +816,15 @@ export default function BuzonDtePanel({
                                 className="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[10px] font-black rounded shadow-xs transition"
                               >
                                 📦 Confirmar Bodega
+                              </button>
+                            ) : inv.kardexStatus === 'Parcial (Con Faltante)' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenOrSendToBodega(inv)}
+                                className="px-2 py-1 bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 text-[10px] font-black rounded shadow-xs transition animate-pulse"
+                                title="Recepción parcial con faltante físico en cuenta 1104-09. Clic para recibir faltante o cerrar con Nota de Crédito DTE-05."
+                              >
+                                ⚠️ Faltante Bodega
                               </button>
                             ) : inv.kardexStatus === 'Aplicado a Kardex' ? (
                               <span className="inline-block px-2 py-0.5 bg-teal-50 text-teal-800 border border-teal-200 rounded text-[10px] font-bold">

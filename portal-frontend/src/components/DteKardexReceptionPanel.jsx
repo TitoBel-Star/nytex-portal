@@ -20,18 +20,21 @@ export default function DteKardexReceptionPanel({
     receptions: [],
     mappings: [],
     inventoryItems: [],
+    availableCreditNotes: [],
     metrics: {
       totalReceptions: 0,
       pendingCount: 0,
+      partialShortageCount: 0,
       appliedCount: 0,
       omittedCount: 0,
       mappingsCount: 0,
-      totalUnitsApplied: 0
+      totalUnitsApplied: 0,
+      totalShortageAmount: 0
     }
   });
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('receptions'); // 'receptions' | 'mappings'
-  const [statusFilter, setStatusFilter] = useState('Pendiente Bodega'); // 'Pendiente Bodega' | 'Aplicado a Kardex' | 'Omitido' | 'Todas'
+  const [statusFilter, setStatusFilter] = useState('Pendiente Bodega'); // 'Pendiente Bodega' | 'Parcial (Con Faltante)' | 'Aplicado a Kardex' | 'Omitido' | 'Todas'
   const [busyId, setBusyId] = useState(null);
 
   // Modal de Confirmación de Bodega
@@ -42,6 +45,16 @@ export default function DteKardexReceptionPanel({
   const [notes, setNotes] = useState('');
   const [draftLines, setDraftLines] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+
+  // Modal de Resolución de Faltantes (Entrega Pendiente vs. Nota de Crédito DTE-05)
+  const [shortageModalRec, setShortageModalRec] = useState(null);
+  const [shortageMode, setShortageMode] = useState('ENTREGA_PENDIENTE'); // 'ENTREGA_PENDIENTE' | 'NOTA_CREDITO_DTE05'
+  const [shortageReceiveMap, setShortageReceiveMap] = useState({});
+  const [selectedCreditNoteId, setSelectedCreditNoteId] = useState('');
+  const [manualCreditNoteRef, setManualCreditNoteRef] = useState('');
+  const [manualCreditNoteGross, setManualCreditNoteGross] = useState('');
+  const [shortageNotes, setShortageNotes] = useState('');
+  const [resolvingShortage, setResolvingShortage] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -83,19 +96,87 @@ export default function DteKardexReceptionPanel({
     setDraftLines(initialLines);
   }, []);
 
+  const openShortageModal = useCallback((rec, mode = 'ENTREGA_PENDIENTE') => {
+    setShortageModalRec(rec);
+    setShortageMode(mode);
+    const map = {};
+    (Array.isArray(rec.shortageLines) ? rec.shortageLines : []).forEach(sl => {
+      if ((parseFloat(sl.missingBilledQty) || 0) > 0) {
+        map[sl.lineNo] = sl.missingBilledQty;
+      }
+    });
+    setShortageReceiveMap(map);
+    const matchingCns = (data.availableCreditNotes || []).filter(
+      cn => String(cn.vendorNit || '').trim() === String(rec.vendorNit || '').trim() && cn.kardexStatus !== 'Omitido'
+    );
+    setSelectedCreditNoteId(matchingCns[0] ? String(matchingCns[0].id) : '');
+    setManualCreditNoteRef('');
+    setManualCreditNoteGross('');
+    setShortageNotes('');
+  }, [data.availableCreditNotes]);
+
   // Si viene un focusReceptionCode desde Buzón DTE, abrir automáticamente el modal correspondiente
   useEffect(() => {
     if (!focusReceptionCode || !data.receptions.length) return;
     const match = data.receptions.find(r => r.receptionCode === focusReceptionCode);
     if (match) {
       setViewMode('receptions');
-      setStatusFilter(match.status === 'Pendiente Bodega' ? 'Pendiente Bodega' : 'Todas');
+      setStatusFilter(
+        match.status === 'Pendiente Bodega'
+          ? 'Pendiente Bodega'
+          : match.status === 'Parcial (Con Faltante)'
+            ? 'Parcial (Con Faltante)'
+            : 'Todas'
+      );
       if (match.status === 'Pendiente Bodega') {
         openConfirmModal(match);
+      } else if (match.status === 'Parcial (Con Faltante)') {
+        openShortageModal(match, 'ENTREGA_PENDIENTE');
       }
       onClearFocus?.();
     }
-  }, [focusReceptionCode, data.receptions, openConfirmModal, onClearFocus]);
+  }, [focusReceptionCode, data.receptions, openConfirmModal, openShortageModal, onClearFocus]);
+
+  const handleResolveShortageSubmit = async (e) => {
+    e.preventDefault();
+    if (!shortageModalRec) return;
+    setResolvingShortage(true);
+    try {
+      const receivedShortageItems = Object.entries(shortageReceiveMap).map(([lineNo, qty]) => ({
+        lineNo: Number(lineNo),
+        receiveNowQty: parseFloat(qty) || 0
+      }));
+      const res = await fetch(`/api/inventario/dte-receptions/${shortageModalRec.id}/resolve-shortage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resolutionType: shortageMode,
+          confirmedBy,
+          notes: shortageNotes,
+          receivedShortageItems,
+          creditNoteInboundId: selectedCreditNoteId ? Number(selectedCreditNoteId) : null,
+          creditNoteRef: manualCreditNoteRef,
+          creditNoteGrossAmount: manualCreditNoteGross ? parseFloat(manualCreditNoteGross) : null
+        })
+      });
+      const result = await res.json();
+      if (res.ok && result.success) {
+        onNotify?.({ type: 'success', msg: result.message });
+        setShortageModalRec(null);
+        await loadData();
+        onConfirmed?.(result);
+        window.dispatchEvent(new Event('nytex:data-sync'));
+      } else {
+        const errMsg = result.error || 'No se pudo resolver el faltante.';
+        onNotify?.({ type: 'error', msg: errMsg });
+        if (!onNotify) alert(errMsg);
+      }
+    } catch (err) {
+      onNotify?.({ type: 'error', msg: err.message });
+    } finally {
+      setResolvingShortage(false);
+    }
+  };
 
   const updateDraftLine = (index, patch) => {
     setDraftLines(prev => prev.map((ln, idx) => (idx === index ? { ...ln, ...patch } : ln)));
@@ -104,13 +185,17 @@ export default function DteKardexReceptionPanel({
   // Cálculo en vivo de vista previa de Kardex y Costo Promedio Ponderado (CPP) por línea
   const computeLinePreview = (ln) => {
     const billedQty = Math.max(0.0001, parseFloat(ln.billedQty) || 1);
-    const receivedQty = Math.max(0, parseFloat(ln.receivedBilledQty) || 0);
+    const rawRec = ln.receivedBilledQty !== undefined && ln.receivedBilledQty !== '' ? parseFloat(ln.receivedBilledQty) : billedQty;
+    const receivedQty = Number.isNaN(rawRec) ? billedQty : Math.max(0, rawRec);
     const factor = Math.max(0.0001, parseFloat(ln.conversionFactor) || 1);
     const billedNetTotal = round2(parseFloat(ln.billedNetLineTotal) || (billedQty * (parseFloat(ln.billedUnitPrice) || 0)));
     const ratio = billedQty > 0 ? receivedQty / billedQty : 1;
     const lineCost = docAction === 'AJUSTE_COSTO' ? billedNetTotal : round2(billedNetTotal * ratio);
     const kardexQty = docAction === 'AJUSTE_COSTO' ? 0 : round4(receivedQty * factor);
     const incomingUnitCost = kardexQty > 0 ? round4(lineCost / kardexQty) : 0;
+    const hasShortage = docAction === 'ENTRADA_COMPRA' && (billedQty - receivedQty) > 0.0001;
+    const missingBilledQty = hasShortage ? round4(billedQty - receivedQty) : 0;
+    const missingCost = hasShortage ? round2(Math.max(0, billedNetTotal - lineCost)) : 0;
 
     const inv = !ln.createNewSku && ln.inventoryItemId
       ? data.inventoryItems.find(i => Number(i.id) === Number(ln.inventoryItemId))
@@ -156,6 +241,9 @@ export default function DteKardexReceptionPanel({
       newAvgCost,
       unitLabel,
       insufficientStock,
+      hasShortage,
+      missingBilledQty,
+      missingCost,
       inv
     };
   };
@@ -260,6 +348,7 @@ export default function DteKardexReceptionPanel({
 
   const getStatusBadge = (st) => {
     if (st === 'Aplicado a Kardex') return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+    if (st === 'Parcial (Con Faltante)') return 'bg-rose-100 text-rose-900 border-rose-300 font-black animate-pulse';
     if (st === 'Pendiente Bodega') return 'bg-amber-100 text-amber-900 border-amber-300 animate-pulse';
     return 'bg-slate-100 text-slate-600 border-slate-300';
   };
@@ -289,11 +378,23 @@ export default function DteKardexReceptionPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <div className="bg-slate-950/40 border border-white/10 rounded-xl p-3">
             <div className="text-[10px] uppercase font-bold text-amber-300">Pendientes de Bodega</div>
             <div className="text-2xl font-black font-mono text-amber-300">{data.metrics.pendingCount}</div>
             <div className="text-[10px] text-teal-100/80">Esperando conteo físico</div>
+          </div>
+          <div
+            onClick={() => { setViewMode('receptions'); setStatusFilter('Parcial (Con Faltante)'); }}
+            className="bg-rose-950/50 border border-rose-400/30 rounded-xl p-3 cursor-pointer hover:bg-rose-900/50 transition"
+          >
+            <div className="text-[10px] uppercase font-bold text-rose-300">⚠️ Con Faltante / Reclamo</div>
+            <div className="text-2xl font-black font-mono text-rose-300">
+              {data.metrics.partialShortageCount || 0}
+            </div>
+            <div className="text-[10px] text-rose-200 font-mono">
+              ${fmtMoney(data.metrics.totalShortageAmount || 0)} en 1104-09
+            </div>
           </div>
           <div className="bg-slate-950/40 border border-white/10 rounded-xl p-3">
             <div className="text-[10px] uppercase font-bold text-emerald-300">Aplicados a Kardex</div>
@@ -339,18 +440,30 @@ export default function DteKardexReceptionPanel({
         {viewMode === 'receptions' && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-gray-500 font-bold">Estado:</span>
-            {['Pendiente Bodega', 'Aplicado a Kardex', 'Omitido', 'Todas'].map(st => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 rounded font-semibold ${
-                  statusFilter === st ? 'bg-teal-100 text-teal-900 font-bold' : 'text-gray-500 hover:bg-gray-100'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+            {['Pendiente Bodega', 'Parcial (Con Faltante)', 'Aplicado a Kardex', 'Omitido', 'Todas'].map(st => {
+              const isShortageTab = st === 'Parcial (Con Faltante)';
+              const countBadge = isShortageTab && (data.metrics.partialShortageCount || 0) > 0
+                ? ` (${data.metrics.partialShortageCount})`
+                : '';
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-2.5 py-1 rounded font-semibold ${
+                    statusFilter === st
+                      ? isShortageTab
+                        ? 'bg-rose-600 text-white font-bold'
+                        : 'bg-teal-100 text-teal-900 font-bold'
+                      : isShortageTab && (data.metrics.partialShortageCount || 0) > 0
+                        ? 'bg-rose-100 text-rose-900 font-bold hover:bg-rose-200'
+                        : 'text-gray-500 hover:bg-gray-100'
+                  }`}
+                >
+                  {st}{countBadge}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -435,6 +548,23 @@ export default function DteKardexReceptionPanel({
                             Omitir
                           </button>
                         </>
+                      ) : rec.status === 'Parcial (Con Faltante)' ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openShortageModal(rec, 'ENTREGA_PENDIENTE')}
+                            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-lg shadow-sm transition"
+                          >
+                            📥 Recibir Faltante Pendiente
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openShortageModal(rec, 'NOTA_CREDITO_DTE05')}
+                            className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-black rounded-lg shadow-sm transition"
+                          >
+                            ↩️ Cerrar con Nota de Crédito DTE-05
+                          </button>
+                        </div>
                       ) : (
                         <div className="text-right text-[11px] text-gray-500">
                           <div>Por: <strong className="text-gray-800">{rec.confirmedBy || 'Bodega'}</strong></div>
@@ -446,8 +576,72 @@ export default function DteKardexReceptionPanel({
                     </div>
                   </div>
 
+                  {/* Alerta y detalle de Faltante Físico (3-Way Match activo) */}
+                  {rec.status === 'Parcial (Con Faltante)' && Array.isArray(rec.shortageLines) && rec.shortageLines.length > 0 && (
+                    <div className="bg-rose-50 border-2 border-rose-200 rounded-xl p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-black text-rose-900">
+                          ⚠️ FALTANTE FÍSICO EN RECLAMO (3-Way Match): ${fmtMoney(rec.shortageAmount || 0)} neto en cuenta 1104-09
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
+                          {rec.shortageJournalCode && (
+                            <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-900 font-bold">
+                              📑 Póliza 1104-09: {rec.shortageJournalCode}
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded bg-rose-200 text-rose-950 font-bold">
+                            🔒 CxP En Disputa / Retenida
+                          </span>
+                        </div>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-[11px]">
+                          <thead className="text-rose-800 border-b border-rose-200">
+                            <tr>
+                              <th className="py-1 pr-2">SKU</th>
+                              <th className="py-1 pr-2">Producto</th>
+                              <th className="py-1 pr-2 text-right">Facturado</th>
+                              <th className="py-1 pr-2 text-right">Recibido</th>
+                              <th className="py-1 pr-2 text-right">Faltante</th>
+                              <th className="py-1 text-right">Monto Reclamo (1104-09)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-rose-100 font-mono">
+                            {rec.shortageLines.filter(sl => (parseFloat(sl.missingBilledQty) || 0) > 0).map((sl, si) => (
+                              <tr key={si}>
+                                <td className="py-1 pr-2 font-bold text-rose-900">{sl.internalSku}</td>
+                                <td className="py-1 pr-2 font-sans text-gray-800">{sl.vendorDescription}</td>
+                                <td className="py-1 pr-2 text-right">{sl.billedQty} {sl.billedUnitLabel}</td>
+                                <td className="py-1 pr-2 text-right text-emerald-700 font-bold">{sl.receivedQty}</td>
+                                <td className="py-1 pr-2 text-right text-rose-700 font-black">
+                                  -{sl.missingBilledQty} ({sl.missingKardexQty} {sl.internalUnit})
+                                </td>
+                                <td className="py-1 text-right font-black text-rose-900">${fmtMoney(sl.missingCost)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Sello de auditoría si un faltante previo ya fue resuelto */}
+                  {rec.status === 'Aplicado a Kardex' && rec.shortageResolutionType && (
+                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-[11px] text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        🛡️ <strong>Faltante resuelto ({rec.shortageResolutionType === 'NOTA_CREDITO_DTE05' ? `Nota de Crédito ${rec.shortageCreditNoteRef}` : 'Entrega Física Pendiente'}):</strong>{' '}
+                        Cuenta 1104-09 saldada a $0.00 y CxP liberada.
+                      </span>
+                      {rec.shortageResolutionJournalCode && (
+                        <span className="font-mono font-bold bg-indigo-100 px-2 py-0.5 rounded">
+                          📑 Póliza Cierre: {rec.shortageResolutionJournalCode}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {/* Vista previa rápida de líneas o movimientos aplicados */}
-                  {rec.status === 'Aplicado a Kardex' && movs.length > 0 ? (
+                  {(rec.status === 'Aplicado a Kardex' || rec.status === 'Parcial (Con Faltante)') && movs.length > 0 ? (
                     <div className="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3 overflow-x-auto">
                       <div className="text-[10px] font-black uppercase text-emerald-800 mb-1.5">
                         ✓ Movimientos Aplicados al Kardex (Costo Promedio Ponderado)
@@ -987,6 +1181,11 @@ export default function DteKardexReceptionPanel({
                                   ${fmtMoney(preview.prevCost, 4)} → ${fmtMoney(preview.newAvgCost, 4)}
                                 </span>
                               </div>
+                              {preview.hasShortage && (
+                                <div className="mt-1 p-1.5 rounded bg-amber-500/20 border border-amber-400 text-amber-200 font-sans text-[10px]">
+                                  ⚠️ <strong>Faltante: -{preview.missingBilledQty} {ln.billedUnitLabel}</strong> (${fmtMoney(preview.missingCost)} neto → cuenta 1104-09 + CxP En Disputa)
+                                </div>
+                              )}
                               {preview.insufficientStock && (
                                 <div className="mt-1 p-1.5 rounded bg-rose-600/30 border border-rose-400 text-rose-100 font-sans text-[10px]">
                                   ⚠️ Stock insuficiente ({preview.prevStock}) para salida de {preview.kardexQty}.
@@ -1000,6 +1199,31 @@ export default function DteKardexReceptionPanel({
                   );
                 })}
               </div>
+
+              {/* Aviso automático 3-Way Match si hay faltante físico detectado en alguna línea */}
+              {(() => {
+                if (docAction !== 'ENTRADA_COMPRA') return null;
+                let totalShortage = 0;
+                let shortageItemsCount = 0;
+                draftLines.filter(l => !l.skipLine).forEach(ln => {
+                  const p = computeLinePreview(ln);
+                  if (p.hasShortage) {
+                    totalShortage = round2(totalShortage + p.missingCost);
+                    shortageItemsCount += 1;
+                  }
+                });
+                if (shortageItemsCount === 0) return null;
+                return (
+                  <div className="bg-rose-50 border-2 border-rose-300 rounded-xl p-4 text-xs text-rose-950 space-y-1">
+                    <div className="font-black text-rose-900">
+                      🛡️ Control Automático de Faltantes (3-Way Match) Activado — {shortageItemsCount} línea(s) incompleta(s) | Faltante Neto: ${fmtMoney(totalShortage)}
+                    </div>
+                    <p className="text-[11px] text-rose-900/90 leading-relaxed">
+                      Al confirmar: <strong>(1)</strong> al Kardex solo entrarán las unidades realmente recibidas; <strong>(2)</strong> se generará automáticamente una póliza <strong>DEBE 1104-09 Reclamos a Proveedores / HABER Inventario</strong> por <strong>${fmtMoney(totalShortage)}</strong> para cuadrar contabilidad con Kardex sin alterar el DTE-03 ni el F-07; y <strong>(3)</strong> la factura en <strong>CxP [9]</strong> quedará marcada <strong>En Disputa / Faltante</strong> reteniendo el saldo faltante hasta entrega pendiente o Nota de Crédito DTE-05.
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Footer del Modal */}
@@ -1024,6 +1248,231 @@ export default function DteKardexReceptionPanel({
                   {submitting ? '⏳ Aplicando al Kardex...' : '✅ Confirmar Recepción y Actualizar Kardex'}
                 </button>
               </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL DE RESOLUCIÓN DE FALTANTE (ENTREGA PENDIENTE O NOTA CRÉDITO)    */}
+      {/* ===================================================================== */}
+      {shortageModalRec && (
+        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <form
+            onSubmit={handleResolveShortageSubmit}
+            className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-rose-200 overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            <div className="bg-gradient-to-r from-rose-900 via-slate-900 to-indigo-950 text-white px-6 py-4 flex justify-between items-start gap-4 shrink-0">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-mono font-black text-[11px]">
+                    {shortageModalRec.receptionCode}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-rose-500/30 border border-rose-300/40 text-rose-100 font-bold text-[11px]">
+                    Faltante en 1104-09: ${fmtMoney(shortageModalRec.shortageAmount || 0)} neto
+                  </span>
+                </div>
+                <h3 className="text-lg font-black mt-1">
+                  🛡️ Resolver Faltante de Bodega (3-Way Match)
+                </h3>
+                <p className="text-xs text-rose-100/90 mt-0.5">
+                  {shortageModalRec.vendorName} • Folio: {shortageModalRec.numeroControl}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortageModalRec(null)}
+                className="text-white/70 hover:text-white text-2xl font-bold leading-none"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+              {/* Selector de modo de resolución */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShortageMode('ENTREGA_PENDIENTE')}
+                  className={`p-3.5 rounded-xl border-2 text-left transition ${
+                    shortageMode === 'ENTREGA_PENDIENTE'
+                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+                      : 'bg-gray-50 text-gray-800 border-gray-200 hover:bg-emerald-50'
+                  }`}
+                >
+                  <div className="font-black text-sm">📥 Recibir Faltante Pendiente</div>
+                  <div className={`text-[11px] mt-0.5 ${shortageMode === 'ENTREGA_PENDIENTE' ? 'text-emerald-100' : 'text-gray-500'}`}>
+                    El proveedor entregó las cajas restantes. Ingresan al Kardex (CPP), se revierte 1104-09 → Inventario y se libera la CxP.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShortageMode('NOTA_CREDITO_DTE05')}
+                  className={`p-3.5 rounded-xl border-2 text-left transition ${
+                    shortageMode === 'NOTA_CREDITO_DTE05'
+                      ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
+                      : 'bg-gray-50 text-gray-800 border-gray-200 hover:bg-rose-50'
+                  }`}
+                >
+                  <div className="font-black text-sm">↩️ Cerrar con Nota de Crédito DTE-05</div>
+                  <div className={`text-[11px] mt-0.5 ${shortageMode === 'NOTA_CREDITO_DTE05' ? 'text-rose-100' : 'text-gray-500'}`}>
+                    El proveedor emitió NC por el faltante. Salda 1104-09 sin rebajar el Kardex y descuenta la NC del saldo en CxP.
+                  </div>
+                </button>
+              </div>
+
+              {shortageMode === 'ENTREGA_PENDIENTE' ? (
+                <div className="space-y-3">
+                  <div className="text-[11px] font-bold text-gray-700">
+                    Confirme las cantidades del faltante que llegaron en esta entrega complementaria:
+                  </div>
+                  <div className="border border-gray-200 rounded-xl overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-gray-100 text-gray-600 uppercase font-bold text-[10px] border-b">
+                        <tr>
+                          <th className="p-2.5">SKU & Producto</th>
+                          <th className="p-2.5 text-right">Faltante Pend.</th>
+                          <th className="p-2.5 text-right">Recibir Ahora</th>
+                          <th className="p-2.5 text-right">Entran al Kardex</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {(shortageModalRec.shortageLines || [])
+                          .filter(sl => (parseFloat(sl.missingBilledQty) || 0) > 0)
+                          .map((sl, idx) => {
+                            const val = shortageReceiveMap[sl.lineNo] ?? sl.missingBilledQty;
+                            const kardexAdd = round4((parseFloat(val) || 0) * (parseFloat(sl.conversionFactor) || 1));
+                            return (
+                              <tr key={idx}>
+                                <td className="p-2.5">
+                                  <div className="font-mono font-bold text-emerald-700">{sl.internalSku}</div>
+                                  <div className="text-[11px] text-gray-700">{sl.vendorDescription}</div>
+                                </td>
+                                <td className="p-2.5 text-right font-mono font-bold text-rose-700">
+                                  {sl.missingBilledQty} {sl.billedUnitLabel}
+                                </td>
+                                <td className="p-2.5 text-right">
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    max={sl.missingBilledQty}
+                                    value={val}
+                                    onChange={e => setShortageReceiveMap(prev => ({ ...prev, [sl.lineNo]: e.target.value }))}
+                                    className="w-24 px-2 py-1 border-2 border-emerald-300 rounded font-mono text-right font-bold"
+                                  />
+                                </td>
+                                <td className="p-2.5 text-right font-mono font-black text-emerald-700">
+                                  +{kardexAdd} {sl.internalUnit}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 bg-rose-50/50 border border-rose-200 rounded-xl p-4">
+                  <div>
+                    <label className="block text-[11px] font-bold text-rose-950 mb-1">
+                      1. Seleccionar Nota de Crédito (DTE-05) ya recibida en Buzón DTE (recomendado):
+                    </label>
+                    <select
+                      value={selectedCreditNoteId}
+                      onChange={e => setSelectedCreditNoteId(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-rose-300 rounded-lg text-xs font-semibold"
+                    >
+                      <option value="">-- Ingresar folio de Nota de Crédito manualmente abajo --</option>
+                      {(data.availableCreditNotes || []).map(cn => (
+                        <option key={cn.id} value={cn.id}>
+                          {cn.numeroControl} — {cn.vendorName} | Neto: ${fmtMoney(cn.subtotal)} / Total: ${fmtMoney(cn.totalAmount)} ({cn.issueDate})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {!selectedCreditNoteId && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">Folio Nota de Crédito (DTE-05) *</label>
+                        <input
+                          type="text"
+                          required={!selectedCreditNoteId}
+                          placeholder="Ej. DTE-05-M001P001-0000000008371"
+                          value={manualCreditNoteRef}
+                          onChange={e => setManualCreditNoteRef(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-gray-700 mb-1">Monto Total NC con IVA (Opcional)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Auto (usa monto retenido en CxP)"
+                          value={manualCreditNoteGross}
+                          onChange={e => setManualCreditNoteGross(e.target.value)}
+                          className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg font-mono text-xs text-right"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="text-[11px] text-rose-900 bg-white border border-rose-200 rounded-lg p-2.5">
+                    ✓ El <strong>Kardex físico NO se rebajará</strong> (porque esas unidades nunca entraron). La cuenta <strong>1104-09</strong> quedará saldada en <strong>$0.00</strong> y la factura en <strong>CxP [9]</strong> se liberará con el saldo neto ya rebajado.
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">Responsable</label>
+                  <input
+                    type="text"
+                    required
+                    value={confirmedBy}
+                    onChange={e => setConfirmedBy(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-gray-300 rounded-lg font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">Nota / Referencia de Cierre</label>
+                  <input
+                    type="text"
+                    placeholder="Ej. Entregado con Nota de Remisión #450 o NC acordada"
+                    value={shortageNotes}
+                    onChange={e => setShortageNotes(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-gray-300 rounded-lg"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShortageModalRec(null)}
+                className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={resolvingShortage}
+                className={`px-5 py-2 text-white text-xs font-black rounded-lg shadow transition disabled:opacity-50 ${
+                  shortageMode === 'ENTREGA_PENDIENTE'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {resolvingShortage
+                  ? '⏳ Procesando cierre...'
+                  : shortageMode === 'ENTREGA_PENDIENTE'
+                    ? '✅ Ingresar Faltante al Kardex y Saldar 1104-09'
+                    : '✅ Cerrar Faltante con NC y Liberar CxP'}
+              </button>
             </div>
           </form>
         </div>
