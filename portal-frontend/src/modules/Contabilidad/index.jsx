@@ -2882,11 +2882,15 @@ export default function Contabilidad() {
                       <span className="font-mono font-bold">${(declaraciones?.f07?.creditoFiscal13 || 0).toLocaleString()} USD</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-gray-100 text-cyan-700 font-semibold">
-                      <span>(-) Percepción IVA 1% Acreditable (Art. 163 C.T.):</span>
+                      <span>(-) Percepción IVA 1% / Anticipo 2% POS (Art. 162-A / 163 C.T.):</span>
                       <span className="font-mono font-bold">${(declaraciones?.f07?.percepcionIva1Pct || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD</span>
                     </div>
+                    <div className="flex justify-between py-1 border-b border-gray-100 text-teal-700 font-semibold">
+                      <span>(-) Retención IVA 1% a Favor (DTE-07 Recibidos):</span>
+                      <span className="font-mono font-bold">${(declaraciones?.f07?.retencionIvaFavorDte07 || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD</span>
+                    </div>
                     <div className="flex justify-between py-1 border-b border-gray-100 text-amber-700 font-semibold">
-                      <span>(+) Retención IVA 1% a Proveedores (DTE-07):</span>
+                      <span>(+) Retención IVA 1% a Proveedores (Por Enterar):</span>
                       <span className="font-mono font-bold">${(declaraciones?.f07?.retencionIva1Pct || 0).toLocaleString()} USD</span>
                     </div>
                     <div className="flex justify-between py-2 bg-indigo-50 px-3 rounded-lg text-sm font-bold text-indigo-950">

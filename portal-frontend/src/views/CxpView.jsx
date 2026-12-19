@@ -268,6 +268,7 @@ export default function CxpView() {
     switch (status) {
       case 'Al Corriente': return 'bg-blue-100 text-blue-800 border-blue-300';
       case 'En Disputa / Faltante': return 'bg-rose-100 text-rose-900 border-rose-400 font-black animate-pulse';
+      case 'Anulada (MH)': return 'bg-slate-200 text-slate-700 border-slate-400 font-bold';
       case 'Por Vencer': return 'bg-amber-100 text-amber-800 border-amber-300';
       case 'Vencida': return 'bg-red-100 text-red-800 border-red-300 font-bold';
       case 'Pagada':
@@ -464,7 +465,7 @@ export default function CxpView() {
             {/* Filtros de Estado Pasivo */}
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold text-gray-500 uppercase mr-1">Estado:</span>
-              {['Todos', 'Al Corriente', 'En Disputa / Faltante', 'Por Vencer', 'Vencida', 'Pagada'].map(st => (
+              {['Todos', 'Al Corriente', 'En Disputa / Faltante', 'Por Vencer', 'Vencida', 'Pagada', 'Anulada (MH)'].map(st => (
                 <button
                   key={st}
                   onClick={() => setFilterStatus(st)}
@@ -576,7 +577,11 @@ export default function CxpView() {
                           >
                             Pagos ({b.paymentsLog ? b.paymentsLog.length : 0})
                           </button>
-                          {b.balance > 0 ? (
+                          {b.status === 'Anulada (MH)' ? (
+                            <span className="px-2.5 py-1 text-xs bg-slate-200 text-slate-700 font-bold rounded">
+                              🚫 Anulada (MH)
+                            </span>
+                          ) : b.balance > 0 ? (
                             <button
                               onClick={() => openPayModal(b)}
                               className="px-3 py-1 text-xs bg-red-600 hover:bg-red-700 text-white font-bold rounded shadow-sm transition"

@@ -388,22 +388,36 @@ export default function BuzonDtePanel({
 
   const getDteBadge = (dteType) => {
     switch (dteType) {
-      case 'DTE-03': return 'bg-indigo-100 text-indigo-800 border-indigo-200';
       case 'DTE-01': return 'bg-amber-100 text-amber-900 border-amber-300';
-      case 'DTE-14': return 'bg-purple-100 text-purple-800 border-purple-200';
+      case 'DTE-03': return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+      case 'DTE-04': return 'bg-sky-100 text-sky-900 border-sky-300';
       case 'DTE-05': return 'bg-rose-100 text-rose-800 border-rose-200';
       case 'DTE-06': return 'bg-orange-100 text-orange-800 border-orange-200';
+      case 'DTE-07': return 'bg-emerald-100 text-emerald-900 border-emerald-300';
+      case 'DTE-08': return 'bg-violet-100 text-violet-900 border-violet-300';
+      case 'DTE-09': return 'bg-cyan-100 text-cyan-900 border-cyan-300';
+      case 'DTE-11': return 'bg-teal-100 text-teal-900 border-teal-300';
+      case 'DTE-14': return 'bg-purple-100 text-purple-800 border-purple-200';
+      case 'DTE-15': return 'bg-pink-100 text-pink-900 border-pink-300';
+      case 'INVALIDACION': return 'bg-red-100 text-red-900 border-red-300';
       default: return 'bg-gray-100 text-gray-800 border-gray-200';
     }
   };
 
   const getDteLabel = (dteType) => {
     switch (dteType) {
-      case 'DTE-03': return 'DTE-03 Crédito Fiscal (CCF)';
       case 'DTE-01': return 'DTE-01 Consumidor Final';
-      case 'DTE-14': return 'DTE-14 Sujeto Excluido';
+      case 'DTE-03': return 'DTE-03 Crédito Fiscal (CCF)';
+      case 'DTE-04': return 'DTE-04 Nota de Remisión';
       case 'DTE-05': return 'DTE-05 Nota de Crédito';
       case 'DTE-06': return 'DTE-06 Nota de Débito';
+      case 'DTE-07': return 'DTE-07 Comprobante Retención 1%';
+      case 'DTE-08': return 'DTE-08 Comprobante Liquidación';
+      case 'DTE-09': return 'DTE-09 Doc. Contable Liquidación';
+      case 'DTE-11': return 'DTE-11 Factura Exportación 0%';
+      case 'DTE-14': return 'DTE-14 Sujeto Excluido';
+      case 'DTE-15': return 'DTE-15 Comprobante Donación';
+      case 'INVALIDACION': return '🚫 Evento Invalidación MH';
       default: return dteType;
     }
   };
@@ -413,6 +427,7 @@ export default function BuzonDtePanel({
       case 'Contabilizada': return 'bg-emerald-100 text-emerald-800 border-emerald-200';
       case 'Cuarentena': return 'bg-amber-100 text-amber-900 border-amber-300';
       case 'Duplicada': return 'bg-red-100 text-red-800 border-red-200';
+      case 'Anulado (MH)': return 'bg-slate-200 text-slate-800 border-slate-400';
       case 'Rechazada': return 'bg-gray-200 text-gray-700 border-gray-300';
       default: return 'bg-gray-100 text-gray-700 border-gray-200';
     }
@@ -431,6 +446,9 @@ export default function BuzonDtePanel({
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
                 ⚡ Contabilidad Autónoma Zero-Touch (Cero Digitación Manual)
+              </span>
+              <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">
+                🇸🇻 11/11 DTE MH CAT-002 + Invalidación
               </span>
               <button
                 type="button"
@@ -463,10 +481,10 @@ export default function BuzonDtePanel({
               )}
             </div>
             <h3 className="text-xl font-black">
-              Buzón Fiscal Automático de Proveedores (DTE-03, Consumidor Final DTE-01, Sujeto Excluido DTE-14)
+              Buzón Fiscal Automático MH El Salvador — Catálogo Completo CAT-002 (los 11 DTE + Evento de Invalidación)
             </h3>
             <p className="text-xs text-indigo-100 leading-relaxed">
-              Las facturas que envían los proveedores al correo corporativo son capturadas automáticamente, validadas contra reglas fiscales del Ministerio de Hacienda, clasificadas entre <strong>Costo Inventariable vs. Gasto Operacional</strong> y convertidas al instante en <strong>Cuenta por Pagar [9] + Partida Contable Cuadrada [12] + Libros de IVA / F-07 / F-14</strong> sin ingresar un solo dato a mano.
+              Soporte integral para todos los esquemas JSON oficiales del Ministerio de Hacienda (<strong>DTE-01, 03, 04, 05, 06, 07, 08, 09, 11, 14, 15 y Eventos de Invalidación</strong>): capturados desde el correo, validados, clasificados entre <strong>Costo Inventariable vs. Gasto Operacional</strong> y convertidos al instante en <strong>Cuenta por Pagar [9] + Partida Contable Cuadrada [12] + Bodega/Kardex + Libros IVA / F-07 / F-14</strong> sin ingresar datos a mano.
             </p>
           </div>
 
@@ -558,11 +576,14 @@ export default function BuzonDtePanel({
             <div className="text-[10px] text-indigo-200">100% Gasto (Sin IVA F-07)</div>
           </div>
           <div className="bg-slate-900/60 border border-white/10 rounded-xl p-3">
-            <div className="text-[10px] uppercase font-bold text-indigo-300">En Cuarentena / Bloq.</div>
+            <div className="text-[10px] uppercase font-bold text-indigo-300">Cuarentena / Bloq. / Anul.</div>
             <div className="text-xl font-black font-mono text-rose-300">
-              {metrics.cuarentenaCount} <span className="text-xs text-gray-400">/ {metrics.duplicadasCount} dup</span>
+              {metrics.cuarentenaCount}{' '}
+              <span className="text-xs text-gray-400">
+                / {metrics.duplicadasCount} dup{(metrics.anuladasCount || 0) > 0 ? ` / ${metrics.anuladasCount} anul` : ''}
+              </span>
             </div>
-            <div className="text-[10px] text-indigo-200">Errores prevenidos</div>
+            <div className="text-[10px] text-indigo-200">Errores y anulaciones MH</div>
           </div>
         </div>
       </div>
@@ -601,9 +622,9 @@ export default function BuzonDtePanel({
         </div>
 
         {subTab === 'Bandeja' && (
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-gray-500 font-bold">Estado:</span>
-            {['Todas', 'Contabilizada', 'Cuarentena', 'Duplicada'].map(st => (
+            {['Todas', 'Contabilizada', 'Cuarentena', 'Anulado (MH)', 'Duplicada'].map(st => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -623,68 +644,128 @@ export default function BuzonDtePanel({
       {/* ================================================================ */}
       {subTab === 'Bandeja' && (
         <div className="space-y-5">
-          {/* Panel de Pruebas en Vivo (Simulador de Llegada de Correos de Proveedores) */}
+          {/* Panel de Pruebas en Vivo (Simulador de los 11 DTE CAT-002 + Evento de Invalidación MH) */}
           <div className="bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap justify-between items-center gap-2">
               <div>
                 <h4 className="text-xs font-black text-indigo-950 uppercase tracking-wide">
-                  ⚡ Simulador en Vivo: Llegada de Facturas de Proveedores al Correo Corporativo
+                  ⚡ Simulador en Vivo: Catálogo Completo MH El Salvador (11 DTE CAT-002 + Evento Invalidación)
                 </h4>
                 <p className="text-[11px] text-indigo-800">
-                  Haga clic en cualquier escenario para simular un correo entrante con DTE adjunto y observar cómo se contabiliza automáticamente (CxP + Partida Doble + Balanza + Libros IVA).
+                  Pruebe cualquier tipo de JSON oficial de Hacienda y verifique su contabilización automática (CxP, Partida Doble cuadrada, Bodega/Kardex, F-07, Libros IVA o Reversión por Anulación).
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => handleSimulate('dte03_materia_prima', 'DTE-03 Materia Prima')}
-                disabled={Boolean(busyAction)}
-                className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
-              >
-                {busyAction === 'dte03_materia_prima' ? '⏳ Procesando...' : '📦 Recibir DTE-03 (CCF Materia Prima + Ret. 1%)'}
-              </button>
-              <button
-                onClick={() => handleSimulate('dte03_mercaderia_empaque', 'DTE-03 Mercadería F-4 MERCOSAL')}
-                disabled={Boolean(busyAction)}
-                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
-              >
-                {busyAction === 'dte03_mercaderia_empaque' ? '⏳ Procesando...' : '🧴 Recibir DTE-03 Mercadería F-4 (Factor ×4 + Perc. 1%)'}
-              </button>
-              <button
-                onClick={() => handleSimulate('dte01_consumidor_final', 'DTE-01 Consumidor Final')}
-                disabled={Boolean(busyAction)}
-                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
-              >
-                {busyAction === 'dte01_consumidor_final' ? '⏳ Procesando...' : '🧾 Recibir DTE-01 (Consumidor Final - Sin Crédito IVA)'}
-              </button>
-              <button
-                onClick={() => handleSimulate('dte03_servicios_gasto', 'DTE-03 Energía / Gasto')}
-                disabled={Boolean(busyAction)}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
-              >
-                {busyAction === 'dte03_servicios_gasto' ? '⏳ Procesando...' : '💡 Recibir DTE-03 (Energía Eléctrica / Gasto Admin)'}
-              </button>
-              <button
-                onClick={() => handleSimulate('dte14_sujeto_excluido', 'DTE-14 Sujeto Excluido')}
-                disabled={Boolean(busyAction)}
-                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
-              >
-                {busyAction === 'dte14_sujeto_excluido' ? '⏳ Procesando...' : '🧑‍🔧 Recibir DTE-14 (Sujeto Excluido + 10% Renta)'}
-              </button>
-              <button
-                onClick={() => handleSimulate('dte05_nota_credito', 'DTE-05 Nota de Crédito')}
-                disabled={Boolean(busyAction)}
-                className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
-              >
-                {busyAction === 'dte05_nota_credito' ? '⏳ Procesando...' : '↩️ Recibir DTE-05 (Nota de Crédito Proveedor)'}
-              </button>
-              <button
-                onClick={() => handleSimulate('cuarentena_sin_sello', 'Error Sin Sello MH')}
-                disabled={Boolean(busyAction)}
-                className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shadow-sm transition"
-              >
-                {busyAction === 'cuarentena_sin_sello' ? '⏳ Procesando...' : '🛡️ Probar Bloqueo Cuarentena (Sin Sello MH)'}
-              </button>
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => handleSimulate('dte03_materia_prima', 'DTE-03 Materia Prima')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte03_materia_prima' ? '⏳ Procesando...' : '📦 DTE-03 (CCF Materia Prima + Ret. 1%)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte03_mercaderia_empaque', 'DTE-03 Mercadería F-4 MERCOSAL')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte03_mercaderia_empaque' ? '⏳ Procesando...' : '🧴 DTE-03 Mercadería F-4 (Factor ×4 + Perc. 1%)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte01_consumidor_final', 'DTE-01 Consumidor Final')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte01_consumidor_final' ? '⏳ Procesando...' : '🧾 DTE-01 (Consumidor Final)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte03_servicios_gasto', 'DTE-03 Energía / Gasto')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte03_servicios_gasto' ? '⏳ Procesando...' : '💡 DTE-03 (Energía / Gasto Admin)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte14_sujeto_excluido', 'DTE-14 Sujeto Excluido')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte14_sujeto_excluido' ? '⏳ Procesando...' : '🧑‍🔧 DTE-14 (Sujeto Excluido 10%)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte05_nota_credito', 'DTE-05 Nota de Crédito')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte05_nota_credito' ? '⏳ Procesando...' : '↩️ DTE-05 (Nota de Crédito)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte06_nota_debito', 'DTE-06 Nota de Débito')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte06_nota_debito' ? '⏳ Procesando...' : '📈 DTE-06 (Nota de Débito)'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1 border-t border-indigo-200/70">
+                <button
+                  onClick={() => handleSimulate('dte04_nota_remision', 'DTE-04 Nota de Remisión')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte04_nota_remision' ? '⏳ Procesando...' : '🚚 DTE-04 (Nota Remisión → Bodega)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte07_retencion_iva', 'DTE-07 Comprobante Retención 1%')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte07_retencion_iva' ? '⏳ Procesando...' : '🏦 DTE-07 (Retención 1% IVA a Favor)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte08_liquidacion', 'DTE-08 Comprobante Liquidación')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte08_liquidacion' ? '⏳ Procesando...' : '📑 DTE-08 (Comprobante Liquidación)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte09_dcl_pos', 'DTE-09 Doc. Contable Liquidación POS')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte09_dcl_pos' ? '⏳ Procesando...' : '💳 DTE-09 (DCL Liquidación POS/Banco)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte11_exportacion', 'DTE-11 Factura Exportación')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte11_exportacion' ? '⏳ Procesando...' : '🌎 DTE-11 (Exportación Tasa 0%)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('dte15_donacion', 'DTE-15 Comprobante Donación')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-pink-600 hover:bg-pink-700 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'dte15_donacion' ? '⏳ Procesando...' : '🤝 DTE-15 (Comprobante Donación)'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('evento_invalidacion', 'Evento Invalidación MH')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-red-700 hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'evento_invalidacion' ? '⏳ Procesando...' : '🚫 Simular Evento Invalidación MH'}
+                </button>
+                <button
+                  onClick={() => handleSimulate('cuarentena_sin_sello', 'Error Sin Sello MH')}
+                  disabled={Boolean(busyAction)}
+                  className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shadow-sm transition"
+                >
+                  {busyAction === 'cuarentena_sin_sello' ? '⏳ Procesando...' : '🛡️ Cuarentena (Sin Sello MH)'}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -766,7 +847,27 @@ export default function BuzonDtePanel({
                       </td>
 
                       <td className="p-3 text-center">
-                        {inv.grantsIvaCredit ? (
+                        {inv.dteType === 'INVALIDACION' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-900 font-bold text-[10px]">
+                            🚫 Reversión MH
+                          </span>
+                        ) : inv.dteType === 'DTE-07' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[10px]">
+                            ✓ Ret. 1% a Favor F-07
+                          </span>
+                        ) : inv.dteType === 'DTE-04' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-bold text-[10px]">
+                            🚚 Solo Logística
+                          </span>
+                        ) : inv.dteType === 'DTE-11' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 font-bold text-[10px]">
+                            🌎 Tasa 0% Export.
+                          </span>
+                        ) : inv.dteType === 'DTE-15' ? (
+                          <span className="px-2 py-0.5 rounded-full bg-pink-100 text-pink-900 font-bold text-[10px]">
+                            🤝 Deducible ISR
+                          </span>
+                        ) : inv.grantsIvaCredit ? (
                           <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                             ✓ Acredita F-07
                           </span>
@@ -778,11 +879,15 @@ export default function BuzonDtePanel({
                       </td>
 
                       <td className="p-3 space-y-1.5">
-                        {inv.billCode && (
+                        {inv.billCode ? (
                           <div className="font-mono text-[11px] bg-blue-50 text-blue-800 px-2 py-0.5 rounded font-bold inline-block">
                             CxP: {inv.billCode}
                           </div>
-                        )}
+                        ) : inv.status === 'Contabilizada' && inv.dteType !== 'INVALIDACION' ? (
+                          <div className="font-mono text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded inline-block">
+                            Sin CxP ({inv.dteType === 'DTE-04' ? 'Solo Bodega' : 'Asiento Directo'})
+                          </div>
+                        ) : null}
                         {inv.journalEntryCode && (
                           <div>
                             <button
@@ -802,7 +907,7 @@ export default function BuzonDtePanel({
 
                       <td className="p-3 text-center space-y-2">
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${getStatusBadge(inv.status)}`}>
-                          {inv.status === 'Contabilizada' ? '✓ Contabilizada' : inv.status}
+                          {inv.status === 'Contabilizada' ? '✓ Contabilizada' : inv.status === 'Anulado (MH)' ? '🚫 Anulado (MH)' : inv.status}
                         </span>
                         {inv.status === 'Cuarentena' && (
                           <div className="flex flex-col gap-1">
@@ -825,7 +930,7 @@ export default function BuzonDtePanel({
                         {inv.autoReplySent && inv.status === 'Contabilizada' && (
                           <div className="text-[10px] text-emerald-600 font-semibold">✉️ Acuse enviado</div>
                         )}
-                        {inv.status === 'Contabilizada' && (
+                        {inv.status === 'Contabilizada' && !['DTE-07', 'DTE-09', 'DTE-11', 'DTE-15', 'INVALIDACION'].includes(inv.dteType) && (
                           <div className="pt-1 border-t border-gray-100">
                             {inv.kardexStatus === 'Pendiente Bodega' ? (
                               <button
