@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import cytoscape from 'cytoscape';
+import CelonisProcessExplorer from '../components/CelonisProcessExplorer';
 import {
   BUSINESS_CYCLES,
   CYCLE_MAP,
@@ -93,10 +93,9 @@ export default function ProcessMiningView() {
   const [activeFilterTitle, setActiveFilterTitle] = useState('Todos los casos');
   const [activeMatchingCaseIds, setActiveMatchingCaseIds] = useState(new Set());
   const [activeDeviationFilter, setActiveDeviationFilter] = useState(null);
+  const [highlightedCaseId, setHighlightedCaseId] = useState(null);
 
-  // Cytoscape & file input refs
-  const cyContainerRef = useRef(null);
-  const cyRef = useRef(null);
+  // File input ref
   const fileInputRef = useRef(null);
 
   const activeCycleMeta = CYCLE_MAP[datasetType] || null;
@@ -105,6 +104,12 @@ export default function ProcessMiningView() {
   const rawRows = useMemo(() => {
     return parseCSV(csvContent);
   }, [csvContent]);
+
+  const totalDatasetCases = useMemo(() => {
+    const s = new Set();
+    rawRows.forEach(r => { if (r[colCase]) s.add(r[colCase]); });
+    return s.size;
+  }, [rawRows, colCase]);
 
   // 2. Chained Filter Options:
   //    Level 1: Ubicación / Sede (Todas + Oficinas Centrales, Bodega Central, Sucursales + any custom)
@@ -264,265 +269,7 @@ export default function ProcessMiningView() {
     return map;
   }, [colCase, colActivity, colTimestamp, colLocation, colRole, colResource]);
 
-  // 5. Render Cytoscape Graph
-  const renderCytoscapeGraph = useCallback((minerResult, casesMap) => {
-    if (!cyContainerRef.current) return;
-
-    if (cyRef.current) {
-      cyRef.current.destroy();
-      cyRef.current = null;
-    }
-
-    if (!minerResult || !minerResult.nodes || minerResult.nodes.length === 0) {
-      return;
-    }
-
-    const { nodes, edges, edgeTimeSums, edgeTimeCounts } = minerResult;
-
-    const freqs = nodes.map(n => n.frequency);
-    const sortedFreqs = [...freqs].sort((a, b) => a - b);
-    const medianFreq = sortedFreqs[Math.floor(sortedFreqs.length / 2)] || 1;
-
-    const elements = [];
-
-    nodes.forEach(n => {
-      const isStart = n.is_start && !n.is_end;
-      const isHappy = n.frequency >= medianFreq;
-      elements.push({
-        data: {
-          id: n.id,
-          label: `${n.label}\n(${n.frequency})`,
-          frequency: n.frequency,
-          isStart,
-          isEnd: n.is_end,
-          isHappy
-        }
-      });
-    });
-
-    const maxFreqEdge = Math.max(...edges.map(e => e.frequency), 1);
-    edges.forEach(e => {
-      const ratio = e.frequency / maxFreqEdge;
-      const edgeWidth = 1.8 + ratio * 3.5;
-      const isLoop = e.type === 'loop_length_two';
-      const isBottleneck = ratio < 0.25 && e.frequency > 0;
-
-      const edgeKey = `${e.source}->${e.target}`;
-      const labelParts = [`${e.frequency} Eventos`];
-
-      if (edgeTimeCounts[edgeKey] > 0) {
-        const avgMs = edgeTimeSums[edgeKey] / edgeTimeCounts[edgeKey];
-        const avgDays = (avgMs / 86400000).toFixed(1);
-        if (parseFloat(avgDays) >= 1) {
-          labelParts.push(`T. Prom: ${avgDays} días`);
-        } else {
-          const avgHours = (avgMs / 3600000).toFixed(1);
-          if (parseFloat(avgHours) >= 1) {
-            labelParts.push(`T. Prom: ${avgHours} h`);
-          } else {
-            labelParts.push(`T. Prom: ${Math.round(avgMs / 60000)} min`);
-          }
-        }
-      }
-
-      if (isBottleneck) {
-        labelParts.push('⚠️ Desvío / Menor flujo');
-      }
-
-      elements.push({
-        data: {
-          id: e.id,
-          source: e.source,
-          target: e.target,
-          label: labelParts.join('\n'),
-          width: edgeWidth,
-          isLoop,
-          isBottleneck
-        }
-      });
-    });
-
-    const cy = cytoscape({
-      container: cyContainerRef.current,
-      elements,
-      boxSelectionEnabled: false,
-      autounselectify: true,
-      style: [
-        // Deviation / secondary nodes (Rose)
-        {
-          selector: 'node',
-          style: {
-            'content': 'data(label)',
-            'text-wrap': 'wrap',
-            'text-max-width': '162px',
-            'text-valign': 'center',
-            'text-halign': 'center',
-            'font-size': '10.5px',
-            'font-weight': '600',
-            'font-family': 'Inter, system-ui, sans-serif',
-            'color': '#b91c1c',
-            'background-color': '#fee2e2',
-            'border-width': '2px',
-            'border-color': '#ef4444',
-            'width': 176,
-            'height': 48,
-            'shape': 'roundrectangle',
-            'transition-property': 'background-color, border-color, opacity',
-            'transition-duration': '0.2s'
-          }
-        },
-        // Happy Path Nodes (Green)
-        {
-          selector: 'node[?isHappy]',
-          style: {
-            'color': '#15803d',
-            'background-color': '#dcfce7',
-            'border-color': '#22c55e'
-          }
-        },
-        // Start Node (Blue/Slate accent while keeping activity name visible)
-        {
-          selector: 'node[?isStart]',
-          style: {
-            'color': '#0369a1',
-            'background-color': '#e0f2fe',
-            'border-color': '#0284c7',
-            'border-width': '2.5px',
-            'font-weight': '700'
-          }
-        },
-        // End Node
-        {
-          selector: 'node[?isEnd]',
-          style: {
-            'border-width': '2.5px'
-          }
-        },
-        // Edges
-        {
-          selector: 'edge',
-          style: {
-            'label': 'data(label)',
-            'font-size': '9px',
-            'font-weight': '500',
-            'font-family': 'Inter, system-ui, sans-serif',
-            'color': '#475569',
-            'width': 'data(width)',
-            'line-color': '#94a3b8',
-            'target-arrow-color': '#94a3b8',
-            'target-arrow-shape': 'triangle',
-            'curve-style': 'taxi',
-            'taxi-direction': 'downward',
-            'taxi-turn': 40,
-            'text-background-opacity': 0.95,
-            'text-background-color': '#ffffff',
-            'text-background-padding': '3px',
-            'text-background-shape': 'roundrectangle',
-            'text-border-width': '0.5px',
-            'text-border-color': '#cbd5e1',
-            'line-style': 'solid',
-            'text-wrap': 'wrap'
-          }
-        },
-        {
-          selector: 'edge[?isBottleneck]',
-          style: {
-            'line-color': '#f97316',
-            'target-arrow-color': '#f97316',
-            'line-style': 'dashed',
-            'color': '#c2410c',
-            'text-background-color': '#fff7ed',
-            'text-border-color': '#fdba74'
-          }
-        },
-        {
-          selector: 'edge[?isLoop]',
-          style: {
-            'line-color': '#ec4899',
-            'target-arrow-color': '#ec4899',
-            'line-style': 'dashed',
-            'color': '#be185d'
-          }
-        }
-      ],
-      layout: {
-        name: 'breadthfirst',
-        directed: true,
-        padding: 45,
-        spacingFactor: 1.45,
-        avoidOverlap: true,
-        animate: false,
-        roots: nodes.filter(n => n.is_start).map(n => n.id)
-      }
-    });
-
-    cy.on('tap', 'node', function (evt) {
-      const node = evt.target;
-      const activityName = node.id();
-
-      cy.elements().style('opacity', 0.2);
-      node.style('opacity', 1);
-      node.neighborhood().style('opacity', 1);
-
-      const matching = new Set();
-      Object.keys(casesMap).forEach(caseId => {
-        if (casesMap[caseId].some(e => e.activity === activityName)) {
-          matching.add(caseId);
-        }
-      });
-      setActiveMatchingCaseIds(matching);
-      setActiveFilterTitle(`Casos que pasaron por: "${activityName}"`);
-      setActiveDeviationFilter(null);
-    });
-
-    cy.on('tap', 'edge', function (evt) {
-      const edge = evt.target;
-      const src = edge.data('source');
-      const tgt = edge.data('target');
-
-      cy.elements().style('opacity', 0.15);
-      edge.style('opacity', 1);
-      edge.source().style('opacity', 1);
-      edge.target().style('opacity', 1);
-
-      const matching = new Set();
-      Object.keys(casesMap).forEach(caseId => {
-        const evts = casesMap[caseId];
-        for (let i = 0; i < evts.length - 1; i++) {
-          if (evts[i].activity === src && evts[i + 1].activity === tgt) {
-            matching.add(caseId);
-            break;
-          }
-        }
-      });
-      setActiveMatchingCaseIds(matching);
-      setActiveFilterTitle(`Transición: "${src}" ➔ "${tgt}"`);
-      setActiveDeviationFilter(null);
-    });
-
-    cy.on('tap', function (evt) {
-      if (evt.target === cy) {
-        cy.elements().style('opacity', 1);
-        setActiveMatchingCaseIds(new Set(Object.keys(casesMap)));
-        setActiveFilterTitle('Todos los casos');
-        setActiveDeviationFilter(null);
-      }
-    });
-
-    cy.ready(() => {
-      setTimeout(() => {
-        if (cyRef.current === cy) {
-          cy.resize();
-          cy.fit();
-          cy.center();
-        }
-      }, 120);
-    });
-
-    cyRef.current = cy;
-  }, []);
-
-  // 6. Execute Process Discovery (Heuristic Miner) & Render Diagram
+  // 5. Execute Process Discovery (Heuristic Miner) & Update Parsed Cases
   const executeProcessMining = useCallback(() => {
     if (!csvContent) return;
 
@@ -534,10 +281,6 @@ export default function ProcessMiningView() {
         setParsedCases({});
         setMinedResult(null);
         setActiveMatchingCaseIds(new Set());
-        if (cyRef.current) {
-          cyRef.current.destroy();
-          cyRef.current = null;
-        }
         return;
       }
 
@@ -592,10 +335,7 @@ export default function ProcessMiningView() {
         setActiveMatchingCaseIds(new Set());
         setActiveFilterTitle('Sin casos para los filtros actuales');
         setActiveDeviationFilter(null);
-        if (cyRef.current) {
-          cyRef.current.destroy();
-          cyRef.current = null;
-        }
+        setHighlightedCaseId(null);
         return;
       }
 
@@ -634,9 +374,8 @@ export default function ProcessMiningView() {
           : 'Todos los casos'
       );
       setActiveDeviationFilter(null);
+      setHighlightedCaseId(null);
       setFeedback(prev => (prev?.type === 'error' ? null : prev));
-
-      renderCytoscapeGraph(result, casesMap);
     } catch (err) {
       console.error('Error in Heuristic Miner:', err);
       setFeedback({ type: 'error', message: err.message });
@@ -658,8 +397,7 @@ export default function ProcessMiningView() {
     selectedUser,
     depThreshold,
     loopThreshold,
-    buildCasesMap,
-    renderCytoscapeGraph
+    buildCasesMap
   ]);
 
   // Automatically re-mine whenever dataset or any filter parameter changes cleanly
@@ -667,25 +405,10 @@ export default function ProcessMiningView() {
     executeProcessMining();
   }, [executeProcessMining]);
 
-  // Cleanup cytoscape on unmount
-  useEffect(() => {
-    return () => {
-      if (cyRef.current) {
-        cyRef.current.destroy();
-        cyRef.current = null;
-      }
-    };
+  const handleExplorerMatchingCases = useCallback((matchingSet, title) => {
+    setActiveMatchingCaseIds(matchingSet);
+    if (title) setActiveFilterTitle(title);
   }, []);
-
-  // Zoom / Fit Controls
-  const handleZoomIn = () => cyRef.current && cyRef.current.zoom(cyRef.current.zoom() * 1.2);
-  const handleZoomOut = () => cyRef.current && cyRef.current.zoom(cyRef.current.zoom() / 1.2);
-  const handleFit = () => {
-    if (cyRef.current) {
-      cyRef.current.fit();
-      cyRef.current.center();
-    }
-  };
 
   // 7. Dynamic Conformance Checking Metrics per Business Cycle
   const activeDeviationDefs = useMemo(() => {
@@ -728,16 +451,19 @@ export default function ProcessMiningView() {
       setActiveDeviationFilter(null);
       setActiveMatchingCaseIds(new Set(Object.keys(parsedCases)));
       setActiveFilterTitle('Todos los casos');
-      if (cyRef.current) cyRef.current.elements().style('opacity', 1);
     } else {
       const def = activeDeviationDefs.find(d => d.key === devKey);
       setActiveDeviationFilter(devKey);
       const matching = conformanceAnalysis.devCases[devKey] || new Set();
       setActiveMatchingCaseIds(matching);
       setActiveFilterTitle(`Casos con desvío: ${def ? def.label : devKey}`);
-      if (cyRef.current) cyRef.current.elements().style('opacity', 1);
     }
   };
+
+  const externalDeviationCaseIds = useMemo(() => {
+    if (!activeDeviationFilter) return null;
+    return conformanceAnalysis.devCases[activeDeviationFilter] || new Set();
+  }, [activeDeviationFilter, conformanceAnalysis]);
 
   // 8. Drill-Down Table Cases List
   const casesInTable = useMemo(() => {
@@ -1280,79 +1006,25 @@ export default function ProcessMiningView() {
             </button>
           </aside>
 
-          {/* Graph Visualization Panel with White Grid Background */}
-          <div className="lg:col-span-9 bg-white rounded-xl border border-slate-300 shadow-md overflow-hidden flex flex-col">
-            {/* Panel Header */}
-            <div className="bg-[#f8fafc] px-4 py-3 border-b border-slate-200 flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <span className="text-blue-600 font-bold text-sm">
-                  <i className="fa-solid fa-network-wired mr-1"></i> Mapa de Procesos (Heuristic Net)
-                </span>
-                <span className="text-xs text-slate-500 font-medium hidden sm:inline">
-                  • {minedResult?.nodes?.length || 0} Actividades, {minedResult?.edges?.length || 0} Transiciones
-                </span>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center space-x-1.5">
-                <button
-                  onClick={handleZoomIn}
-                  title="Acercar Zoom"
-                  className="bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 px-2.5 py-1 rounded text-xs font-bold shadow-sm"
-                >
-                  <i className="fa-solid fa-magnifying-glass-plus"></i>
-                </button>
-                <button
-                  onClick={handleZoomOut}
-                  title="Alejar Zoom"
-                  className="bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 px-2.5 py-1 rounded text-xs font-bold shadow-sm"
-                >
-                  <i className="fa-solid fa-magnifying-glass-minus"></i>
-                </button>
-                <button
-                  onClick={handleFit}
-                  title="Ajustar y Centrar"
-                  className="bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 px-3 py-1 rounded text-xs font-bold shadow-sm flex items-center gap-1"
-                >
-                  <i className="fa-solid fa-compress"></i> Ajustar
-                </button>
-              </div>
-            </div>
-
-            {/* Cytoscape Canvas with White Grid Pattern */}
-            <div
-              ref={cyContainerRef}
-              className="pm-canvas-white w-full h-[520px] relative cursor-grab active:cursor-grabbing"
-              style={{ minHeight: '520px' }}
-            >
-              {loading && (
-                <div className="absolute inset-0 bg-white/80 backdrop-blur-sm flex flex-col items-center justify-center z-10 text-slate-700">
-                  <div className="w-10 h-10 border-4 border-cyan-500/20 border-t-cyan-600 rounded-full animate-spin mb-3"></div>
-                  <p className="text-xs font-bold">Ejecutando algoritmo Heuristic Miner...</p>
-                </div>
-              )}
-              {!loading && emptyFilterNotice && (
-                <div className="absolute inset-0 bg-slate-50/95 flex flex-col items-center justify-center z-10 text-slate-700 p-6 text-center">
-                  <div className="text-3xl mb-2">🔍</div>
-                  <p className="text-sm font-bold text-slate-800">No hay eventos que coincidan con la combinación de filtros actual</p>
-                  <p className="text-xs text-slate-500 mt-1 max-w-md">
-                    Ajusta la Ubicación / Sede, el Tipo de Rol, el Empleado o el rango de fechas para visualizar el mapa de proceso.
-                  </p>
-                  <button
-                    onClick={handleResetFilters}
-                    className="mt-4 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold shadow"
-                  >
-                    Restablecer filtros del ciclo
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Bottom Caption */}
-            <div className="bg-[#f8fafc] px-4 py-2 border-t border-slate-200 text-[11px] text-slate-500 flex justify-between items-center flex-wrap gap-2">
-              <span>💡 Haz clic en cualquier nodo o arista para filtrar los casos asociados en la tabla inferior.</span>
-              <span className="font-semibold text-slate-600">Clic en el fondo para reiniciar vista</span>
-            </div>
+          {/* Celonis-Style Process Explorer Panel */}
+          <div className="lg:col-span-9">
+            <CelonisProcessExplorer
+              datasetKey={`${datasetType}_${customFileName}`}
+              parsedCases={parsedCases}
+              totalDatasetCases={totalDatasetCases}
+              activeCycleMeta={activeCycleMeta}
+              activeDeviationDefs={activeDeviationDefs}
+              depThreshold={depThreshold}
+              externalCaseIds={externalDeviationCaseIds}
+              activeDeviationFilter={activeDeviationFilter}
+              onClearExternalDeviation={() => handleFilterDeviation(activeDeviationFilter)}
+              onMatchingCasesChange={handleExplorerMatchingCases}
+              highlightedCaseId={highlightedCaseId}
+              onClearHighlightCase={() => setHighlightedCaseId(null)}
+              loading={loading}
+              emptyFilterNotice={emptyFilterNotice}
+              onResetAllFilters={handleResetFilters}
+            />
           </div>
         </div>
 
@@ -1476,7 +1148,14 @@ export default function ProcessMiningView() {
                     </tr>
                   ) : (
                     casesInTable.map(c => (
-                      <tr key={c.caseId} className="hover:bg-slate-800/40 transition-colors">
+                      <tr
+                        key={c.caseId}
+                        onClick={() => setHighlightedCaseId(prev => (prev === c.caseId ? null : c.caseId))}
+                        title="Clic para trazar este caso en el Mapa de Procesos Celonis"
+                        className={`cursor-pointer transition-colors ${
+                          highlightedCaseId === c.caseId ? 'bg-pink-950/40 ring-1 ring-pink-500/50' : 'hover:bg-slate-800/40'
+                        }`}
+                      >
                         <td className="py-2.5 px-3 font-mono font-bold text-cyan-400 whitespace-nowrap">
                           {c.caseId}
                         </td>

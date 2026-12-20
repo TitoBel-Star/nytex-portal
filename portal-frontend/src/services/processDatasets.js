@@ -295,7 +295,16 @@ function generateP2PCsv() {
     { id: 'OC-2026-009', start: '2026-09-23 09:15:00', amount: 22900, req: 'Carlos Ramírez', comp: 'Sofía Navarro', apr: 'Eduardo Vargas', bod: 'Carlos Ramírez', cxp: 'Ricardo Paredes', tes: 'Mariana Garza', variant: 'happy' },
     { id: 'OC-2026-010', start: '2026-09-24 08:30:00', amount: 71800, req: 'Óscar Campos', comp: 'Laura Vega', apr: 'Mónica Delgado', bod: 'Jorge Morales', cxp: 'Gabriela Solís', tes: 'Esteban Cordero', variant: 'late_reception' },
     { id: 'OC-2026-011', start: '2026-09-25 08:00:00', amount: 17500, req: 'Héctor Pineda', comp: 'Diego Herrera', apr: 'Eduardo Vargas', bod: 'Héctor Pineda', cxp: 'Ricardo Paredes', tes: 'Mariana Garza', variant: 'happy' },
-    { id: 'OC-2026-012', start: '2026-09-26 09:00:00', amount: 39600, req: 'Jorge Morales', comp: 'Sofía Navarro', apr: 'Mónica Delgado', bod: 'Carlos Ramírez', cxp: 'Gabriela Solís', tes: 'Esteban Cordero', variant: 'approval_loop' }
+    { id: 'OC-2026-012', start: '2026-09-26 09:00:00', amount: 39600, req: 'Jorge Morales', comp: 'Sofía Navarro', apr: 'Mónica Delgado', bod: 'Carlos Ramírez', cxp: 'Gabriela Solís', tes: 'Esteban Cordero', variant: 'approval_loop' },
+    // Variantes estilo Celonis: Compra Maverick (sin Requisición), Cambio de Precio Post-OC, Factura antes de Recepción
+    { id: 'OC-2026-013', start: '2026-09-26 10:30:00', amount: 26400, req: 'Carlos Ramírez', comp: 'Laura Vega', apr: 'Eduardo Vargas', bod: 'Carlos Ramírez', cxp: 'Ricardo Paredes', tes: 'Mariana Garza', variant: 'maverick_no_pr' },
+    { id: 'OC-2026-014', start: '2026-09-27 08:15:00', amount: 34200, req: 'Héctor Pineda', comp: 'Diego Herrera', apr: 'Mónica Delgado', bod: 'Jorge Morales', cxp: 'Gabriela Solís', tes: 'Esteban Cordero', variant: 'maverick_no_pr' },
+    { id: 'OC-2026-015', start: '2026-09-27 11:00:00', amount: 18900, req: 'Jorge Morales', comp: 'Sofía Navarro', apr: 'Eduardo Vargas', bod: 'Héctor Pineda', cxp: 'Ricardo Paredes', tes: 'Mariana Garza', variant: 'maverick_no_pr' },
+    { id: 'OC-2026-016', start: '2026-09-28 08:00:00', amount: 58300, req: 'Carlos Ramírez', comp: 'Laura Vega', apr: 'Mónica Delgado', bod: 'Carlos Ramírez', cxp: 'Gabriela Solís', tes: 'Esteban Cordero', variant: 'price_change' },
+    { id: 'OC-2026-017', start: '2026-09-28 10:00:00', amount: 47100, req: 'Óscar Campos', comp: 'Diego Herrera', apr: 'Eduardo Vargas', bod: 'Jorge Morales', cxp: 'Ricardo Paredes', tes: 'Mariana Garza', variant: 'price_change' },
+    { id: 'OC-2026-018', start: '2026-09-29 08:30:00', amount: 41200, req: 'Héctor Pineda', comp: 'Sofía Navarro', apr: 'Mónica Delgado', bod: 'Carlos Ramírez', cxp: 'Gabriela Solís', tes: 'Esteban Cordero', variant: 'price_change' },
+    { id: 'OC-2026-019', start: '2026-09-29 14:00:00', amount: 29800, req: 'Jorge Morales', comp: 'Laura Vega', apr: 'Eduardo Vargas', bod: 'Héctor Pineda', cxp: 'Ricardo Paredes', tes: 'Mariana Garza', variant: 'happy' },
+    { id: 'OC-2026-020', start: '2026-09-30 09:00:00', amount: 24500, req: 'Carlos Ramírez', comp: 'Diego Herrera', apr: 'Eduardo Vargas', bod: 'Carlos Ramírez', cxp: 'Ricardo Paredes', tes: 'Mariana Garza', variant: 'invoice_before_grn' }
   ];
 
   const cases = templates.map(t => {
@@ -306,15 +315,26 @@ function generateP2PCsv() {
       evs.push({ activity, timestamp: addHours(t.start, h), resource, lostReason });
     };
 
-    push('1. Requisición de Compra', 0, t.req);
-    push('2. Cotización y Orden de Compra', 4, t.comp);
+    if (t.variant !== 'maverick_no_pr') {
+      push('1. Requisición de Compra', 0, t.req);
+      push('2. Cotización y Orden de Compra', 4, t.comp);
+    } else {
+      push('2. Cotización y Orden de Compra', 0, t.comp, 'Compra Maverick: OC emitida sin Requisición previa');
+    }
+
     push('3. Aprobación Presupuestal', 6, t.apr);
 
     if (t.variant === 'approval_loop') {
       push('3. Aprobación Presupuestal', 18, t.apr, 'Re-trabajo: excede presupuesto, requiere recotización');
     }
 
-    if (t.variant === 'late_reception') {
+    if (t.variant === 'price_change') {
+      push('Cambio de Precio Post-OC', 24, t.comp, 'Modificación de precio tras emitir OC (+demora)');
+      push('4. Recepción de Mercancía en Bodega', 32, t.bod, 'Demora por renegociación de precio con proveedor');
+    } else if (t.variant === 'invoice_before_grn') {
+      push('5. Validación 3-Way Match (CxP)', 8, t.cxp, 'Factura recibida antes de recepción física en bodega');
+      push('4. Recepción de Mercancía en Bodega', 14, t.bod);
+    } else if (t.variant === 'late_reception') {
       push('4. Recepción de Mercancía en Bodega', 52, t.bod, 'Demora crítica en entrega de proveedor');
     } else {
       push('4. Recepción de Mercancía en Bodega', 16, t.bod);
@@ -323,7 +343,7 @@ function generateP2PCsv() {
     if (t.variant === 'three_way_mismatch') {
       push('Discrepancia 3-Way Match', 8, t.cxp, 'Diferencia entre OC, recepción y factura proveedor');
       push('5. Validación 3-Way Match (CxP)', 16, t.cxp, 'Ajuste por nota de crédito del proveedor');
-    } else {
+    } else if (t.variant !== 'invoice_before_grn') {
       push('5. Validación 3-Way Match (CxP)', 4, t.cxp);
     }
 
@@ -633,6 +653,22 @@ export const BUSINESS_CYCLES = [
     description: 'Ciclo de compras y pagos: Requisición ➔ OC ➔ Aprobación ➔ Recepción Bodega ➔ 3-Way Match ➔ Pago.',
     csv: FALLBACK_P2P_CSV,
     deviations: [
+      {
+        key: 'maverickNoPr',
+        icon: '⚡',
+        color: 'amber',
+        label: 'Compra Maverick (Sin Requisición)',
+        desc: 'Orden de compra emitida omitiendo la requisición previa.',
+        match: (events) => !events.some(e => e.activity.includes('Requisición'))
+      },
+      {
+        key: 'priceChange',
+        icon: '💲',
+        color: 'rose',
+        label: 'Cambio de Precio Post-OC',
+        desc: 'Precio modificado tras emitir OC generando retraso en recepción.',
+        match: (events) => events.some(e => e.activity.includes('Cambio de Precio'))
+      },
       {
         key: 'threeWay',
         icon: '⛔',
