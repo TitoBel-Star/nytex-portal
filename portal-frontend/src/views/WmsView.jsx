@@ -7,11 +7,21 @@ export default function WmsView() {
   const [loading, setLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState(null);
   const [filterStatus, setFilterStatus] = useState('Todos');
+  const [filterMode, setFilterMode] = useState('Todos'); // 'Todos' | 'mixto' | 'logistica'
   const [actionMessage, setActionMessage] = useState('');
+
+  const isMixtoTask = (t) => {
+    if (!t) return false;
+    return (
+      t.deliveryMode === 'mixto' ||
+      /rampa|mixto|menudeo en caja|mostrador/i.test(t.zone || '') ||
+      /rampa|menudeo en caja|andén bodega/i.test(t.deliveryPoint || '')
+    );
+  };
 
   const fetchTasks = async () => {
     try {
-      const res = await fetch('/api/wms/tasks');
+      const res = await fetch(`/api/wms/tasks?_t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setTasks(data);
@@ -25,6 +35,19 @@ export default function WmsView() {
 
   useEffect(() => {
     fetchTasks();
+    const interval = setInterval(fetchTasks, 6000);
+    const onFocus = () => fetchTasks();
+    window.addEventListener('focus', onFocus);
+    let channel;
+    try {
+      channel = new BroadcastChannel('nytex_sales_sync');
+      channel.onmessage = () => fetchTasks();
+    } catch (_) {}
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      if (channel) channel.close();
+    };
   }, []);
 
   const handleAdvanceStatus = async (taskCode) => {
@@ -36,6 +59,11 @@ export default function WmsView() {
       if (res.ok) {
         setActionMessage(result.message);
         setTimeout(() => setActionMessage(''), 6000);
+        try {
+          const channel = new BroadcastChannel('nytex_sales_sync');
+          channel.postMessage({ type: 'ORDER_CREATED', time: Date.now() });
+          channel.close();
+        } catch (_) {}
         fetchTasks();
       } else {
         alert(result.error || 'Error al actualizar tarea');
@@ -46,6 +74,8 @@ export default function WmsView() {
   };
 
   const filteredTasks = tasks.filter(t => {
+    if (filterMode === 'mixto' && !isMixtoTask(t)) return false;
+    if (filterMode === 'logistica' && isMixtoTask(t)) return false;
     if (filterStatus === 'Todos') return true;
     return t.status === filterStatus;
   });
@@ -58,21 +88,30 @@ export default function WmsView() {
         return 'bg-blue-100 text-blue-800 border-blue-300 animate-pulse';
       case 'Empacado':
         return 'bg-purple-100 text-purple-800 border-purple-300';
+      case 'Listo para Retiro en Bodega':
+        return 'bg-amber-100 text-amber-900 border-amber-400';
+      case 'Entregado en Rampa Bodega':
+        return 'bg-emerald-100 text-emerald-800 border-emerald-300';
       case 'Listo para Despacho':
         return 'bg-emerald-100 text-emerald-800 border-emerald-300';
+      case 'Cancelada':
+        return 'bg-rose-100 text-rose-800 border-rose-300';
       default:
         return 'bg-gray-100 text-gray-800 border-gray-300';
     }
   };
 
-  const getNextActionLabel = (status) => {
-    switch (status) {
+  const getNextActionLabel = (task) => {
+    const mixto = isMixtoTask(task);
+    switch (task.status) {
       case 'Pendiente':
         return '▶ Iniciar Picking';
       case 'En Picking':
         return '📦 Finalizar Empaque';
       case 'Empacado':
-        return '🚀 Liberar a Despacho';
+        return mixto ? '🏪 Poner en Rampa Bodega' : '🚀 Liberar a Logística (Domicilio)';
+      case 'Listo para Retiro en Bodega':
+        return '✅ Confirmar Entrega en Rampa';
       case 'Listo para Despacho':
         return '✅ En Manos de Logística';
       default:
@@ -159,24 +198,24 @@ export default function WmsView() {
 
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
             <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Empacados</span>
-              <span className="block text-3xl font-extrabold text-purple-600">
-                {tasks.filter(t => t.status === 'Empacado').length}
+              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Rampa Bodega (Mixto)</span>
+              <span className="block text-3xl font-extrabold text-amber-600">
+                {tasks.filter(t => isMixtoTask(t) && t.status !== 'Cancelada').length}
               </span>
-              <span className="text-xs text-purple-500 font-semibold">Listos para etiquetar</span>
+              <span className="text-xs text-amber-600 font-semibold">Retiro en bodega sucursal</span>
             </div>
-            <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-full flex items-center justify-center text-xl font-bold">
-              📦
+            <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center text-xl font-bold">
+              🏪
             </div>
           </div>
 
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
             <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Listos p/ Despacho</span>
+              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Listos / Entregados</span>
               <span className="block text-3xl font-extrabold text-emerald-600">
-                {tasks.filter(t => t.status === 'Listo para Despacho').length}
+                {tasks.filter(t => t.status === 'Listo para Despacho' || t.status === 'Listo para Retiro en Bodega' || t.status === 'Entregado en Rampa Bodega').length}
               </span>
-              <span className="text-xs text-emerald-500 font-semibold">En andén de carga</span>
+              <span className="text-xs text-emerald-500 font-semibold">En andén / rampa bodega</span>
             </div>
             <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center text-xl font-bold">
               🚛
@@ -186,14 +225,33 @@ export default function WmsView() {
 
         {/* Filtros y Contenedor Principal */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
-          <div className="flex flex-wrap items-center justify-between border-b border-gray-100 px-6 py-4 bg-gray-50/50 gap-4">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-500 uppercase">Filtrar por Estado:</span>
-              {['Todos', 'Pendiente', 'En Picking', 'Empacado', 'Listo para Despacho'].map(st => (
+          <div className="flex flex-wrap items-center justify-between border-b border-gray-100 px-6 py-4 bg-gray-50/50 gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-gray-500 uppercase">Modalidad:</span>
+              {[
+                { id: 'Todos', label: 'Todas' },
+                { id: 'mixto', label: '📦 Rampa Bodega (Mixto)' },
+                { id: 'logistica', label: '🚚 Envío a Domicilio' }
+              ].map(m => (
+                <button
+                  key={m.id}
+                  onClick={() => setFilterMode(m.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                    filterMode === m.id
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+              <span className="text-gray-300 mx-1">|</span>
+              <span className="text-xs font-bold text-gray-500 uppercase">Estado:</span>
+              {['Todos', 'Pendiente', 'En Picking', 'Empacado', 'Listo para Retiro en Bodega', 'Entregado en Rampa Bodega', 'Listo para Despacho'].map(st => (
                 <button
                   key={st}
                   onClick={() => setFilterStatus(st)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition ${
                     filterStatus === st 
                       ? 'bg-[#006EAD] text-white shadow-sm' 
                       : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
@@ -215,8 +273,8 @@ export default function WmsView() {
                 <tr>
                   <th className="px-6 py-3.5">Folio WMS</th>
                   <th className="px-6 py-3.5">Orden de Venta</th>
-                  <th className="px-6 py-3.5">Cliente Destino</th>
-                  <th className="px-6 py-3.5">Ubicación / Rack</th>
+                  <th className="px-6 py-3.5">Cliente & Bodega</th>
+                  <th className="px-6 py-3.5">Modalidad & Punto de Entrega Física</th>
                   <th className="px-6 py-3.5">Operador</th>
                   <th className="px-6 py-3.5 text-center">Estado WMS</th>
                   <th className="px-6 py-3.5 text-right">Acción de Circuito</th>
@@ -232,7 +290,9 @@ export default function WmsView() {
                     <td colSpan="7" className="px-6 py-8 text-center text-gray-400">No hay tareas en este estado.</td>
                   </tr>
                 ) : (
-                  filteredTasks.map(task => (
+                  filteredTasks.map(task => {
+                    const mixto = isMixtoTask(task);
+                    return (
                     <tr key={task.id} className="hover:bg-blue-50/40 transition">
                       <td className="px-6 py-4 font-mono font-bold text-[#006EAD]">
                         {task.taskCode}
@@ -242,12 +302,26 @@ export default function WmsView() {
                       </td>
                       <td className="px-6 py-4">
                         <div className="font-semibold text-gray-800">{task.clientName}</div>
-                        <div className="text-xs text-gray-400">{task.warehouse}</div>
+                        <div className="text-xs text-gray-500">{task.warehouse}</div>
                       </td>
                       <td className="px-6 py-4">
-                        <span className="px-2 py-1 bg-gray-100 border border-gray-200 rounded text-xs font-mono text-gray-700">
-                          {task.zone}
-                        </span>
+                        <div className="space-y-1">
+                          <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold border ${
+                            mixto
+                              ? 'bg-amber-50 text-amber-900 border-amber-300'
+                              : 'bg-blue-50 text-blue-800 border-blue-200'
+                          }`}>
+                            {mixto
+                              ? '📦 Despacho Mixto (Menudeo en Caja + Bultos Rampa Bodega)'
+                              : '🚚 Envío a Domicilio (Logística)'}
+                          </span>
+                          <div className="text-xs text-gray-700 font-medium">
+                            📍 {task.deliveryPoint || task.zone}
+                          </div>
+                          <span className="inline-block px-1.5 py-0.5 bg-gray-100 border border-gray-200 rounded text-[10px] font-mono text-gray-600">
+                            {task.zone}
+                          </span>
+                        </div>
                       </td>
                       <td className="px-6 py-4 text-xs text-gray-600">
                         👤 {task.operator}
@@ -258,24 +332,45 @@ export default function WmsView() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end gap-2">
+                        <div className="flex justify-end gap-2 flex-wrap">
                           <button
                             onClick={() => setSelectedTask(task)}
                             className="px-2.5 py-1 text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded"
                           >
                             Ver Ítems ({task.items ? task.items.length : 0})
                           </button>
-                          {task.status !== 'Listo para Despacho' ? (
+                          {task.status === 'Cancelada' ? (
+                            <span className="px-2.5 py-1 text-xs bg-rose-50 text-rose-700 border border-rose-200 font-bold rounded">
+                              ✕ Cancelada
+                            </span>
+                          ) : mixto ? (
+                            task.status === 'Entregado en Rampa Bodega' ? (
+                              <span className="px-3 py-1 text-xs bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold rounded">
+                                ✓ Entregado en Rampa Bodega
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => handleAdvanceStatus(task.taskCode)}
+                                className={`px-3 py-1 text-xs text-white font-bold rounded shadow-sm transition cursor-pointer ${
+                                  task.status === 'Listo para Retiro en Bodega'
+                                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                                    : 'bg-amber-600 hover:bg-amber-700'
+                                }`}
+                              >
+                                {getNextActionLabel(task)}
+                              </button>
+                            )
+                          ) : task.status !== 'Listo para Despacho' ? (
                             <button
                               onClick={() => handleAdvanceStatus(task.taskCode)}
-                              className="px-3 py-1 text-xs bg-[#006EAD] hover:bg-[#005587] text-white font-bold rounded shadow-sm transition"
+                              className="px-3 py-1 text-xs bg-[#006EAD] hover:bg-[#005587] text-white font-bold rounded shadow-sm transition cursor-pointer"
                             >
-                              {getNextActionLabel(task.status)}
+                              {getNextActionLabel(task)}
                             </button>
                           ) : (
                             <button
                               onClick={() => navigate('/app/logistica')}
-                              className="px-3 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded shadow-sm transition"
+                              className="px-3 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded shadow-sm transition cursor-pointer"
                             >
                               Ver en Logística ➔
                             </button>
@@ -283,7 +378,8 @@ export default function WmsView() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
@@ -300,6 +396,21 @@ export default function WmsView() {
                   <p className="text-xs text-gray-500">Orden asociada: {selectedTask.orderCode} | Cliente: {selectedTask.clientName}</p>
                 </div>
                 <button onClick={() => setSelectedTask(null)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+              </div>
+
+              <div className={`p-3 rounded-lg border text-xs space-y-1 ${
+                isMixtoTask(selectedTask)
+                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                  : 'bg-blue-50 border-blue-200 text-blue-950'
+              }`}>
+                <div className="font-bold">
+                  {isMixtoTask(selectedTask)
+                    ? '📦 Despacho Mixto — Retiro en Rampa Bodega (NO envío a domicilio)'
+                    : '🚚 Envío por Logística (Despacho a Domicilio)'}
+                </div>
+                <div>
+                  <strong>Punto de Entrega Física:</strong> {selectedTask.deliveryPoint || selectedTask.zone}
+                </div>
               </div>
 
               <div className="space-y-2 max-h-72 overflow-y-auto">

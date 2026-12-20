@@ -171,6 +171,7 @@ const SaleOrder = sequelize.define('SaleOrder', {
   clientCode: { type: DataTypes.STRING, allowNull: false },
   clientName: { type: DataTypes.STRING, allowNull: false },
   branch: { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH },
+  deliveryMode: { type: DataTypes.STRING, defaultValue: 'logistica' },
   deliveryAddress: { type: DataTypes.STRING },
   items: { type: DataTypes.JSON, defaultValue: [] },
   subtotal: { type: DataTypes.FLOAT, defaultValue: 0 },
@@ -197,6 +198,8 @@ const WmsTask = sequelize.define('WmsTask', {
   clientName: { type: DataTypes.STRING, allowNull: false },
   warehouse: { type: DataTypes.STRING, defaultValue: 'Bodega Central Monterrey' },
   zone: { type: DataTypes.STRING, defaultValue: 'Pasillo A - Racks 01-04' },
+  deliveryMode: { type: DataTypes.STRING, defaultValue: 'logistica' },
+  deliveryPoint: { type: DataTypes.STRING, defaultValue: '' },
   items: { type: DataTypes.JSON, defaultValue: [] },
   operator: { type: DataTypes.STRING, defaultValue: 'Carlos Almacenista' },
   status: { 
@@ -2751,30 +2754,39 @@ app.post('/api/ventas/orders', async (req, res) => {
     const tax = Math.round(subtotal * 0.13 * 100) / 100;
     const total = Math.round((subtotal + tax) * 100) / 100;
 
+    const normalizedMode = deliveryMode === 'mostrador'
+      ? 'mostrador'
+      : (deliveryMode === 'mixto' ? 'mixto' : 'logistica');
+
     let status = reqStatus || 'Cotización';
     let defaultAddress = 'Dirección de Entrega';
     let defaultTerms = 'Crédito 30 días';
 
-    if (!reqStatus) {
-      if (deliveryMode === 'mostrador') {
-        status = 'Entregado';
-        defaultAddress = `Mostrador / Caja (${selectedBranch})`;
-        defaultTerms = 'Contado / Anticipado';
-      } else if (deliveryMode === 'mixto') {
-        status = 'En Preparación WMS';
-        defaultAddress = `Caja + Andén Bodega (${selectedBranch})`;
-        defaultTerms = 'Contado / Anticipado';
-      }
+    if (normalizedMode === 'mostrador') {
+      if (!reqStatus) status = 'Entregado';
+      defaultAddress = `Mostrador / Caja (${selectedBranch})`;
+      defaultTerms = 'Contado / Anticipado';
+    } else if (normalizedMode === 'mixto') {
+      if (!reqStatus) status = 'En Preparación WMS';
+      defaultAddress = `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${selectedBranch})`;
+      defaultTerms = 'Contado / Anticipado';
     }
 
-    const deductImmediately = shouldEnforceStock && (deliveryMode === 'mostrador' || deliveryMode === 'mixto');
+    const finalDeliveryAddress = normalizedMode === 'mostrador'
+      ? `Mostrador / Caja (${selectedBranch})`
+      : normalizedMode === 'mixto'
+        ? (String(deliveryAddress || '').trim() || defaultAddress)
+        : (String(deliveryAddress || '').trim() || defaultAddress);
+
+    const deductImmediately = shouldEnforceStock && (normalizedMode === 'mostrador' || normalizedMode === 'mixto');
 
     const newOrder = await SaleOrder.create({
       orderCode,
       clientCode: clientCode || 'BP-001',
       clientName: clientName || 'Cliente General',
       branch: selectedBranch,
-      deliveryAddress: deliveryAddress || defaultAddress,
+      deliveryMode: normalizedMode,
+      deliveryAddress: finalDeliveryAddress,
       items: formattedItems,
       subtotal,
       tax,
@@ -2791,7 +2803,7 @@ app.post('/api/ventas/orders', async (req, res) => {
     });
 
     if (deductImmediately) {
-      const reasonPrefix = deliveryMode === 'mostrador'
+      const reasonPrefix = normalizedMode === 'mostrador'
         ? `Venta Mostrador - Orden ${orderCode}`
         : `Venta Despacho Mixto - Orden ${orderCode}`;
       const deductRes = await deductOrderStockForBranch(newOrder, selectedBranch, reasonPrefix);
@@ -2801,18 +2813,21 @@ app.post('/api/ventas/orders', async (req, res) => {
       }
     }
 
-    // Si es despacho mixto, se genera la orden de alistamiento en rampa en WMS (solo para los productos de Bodega)
-    if (deliveryMode === 'mixto') {
+    // Si es despacho mixto, se genera la orden de alistamiento en Rampa Bodega en WMS (NO se manda a envío a domicilio)
+    if (normalizedMode === 'mixto') {
+      const maxWmsId = (await WmsTask.max('id')) || 0;
       const wmsCount = await WmsTask.count();
-      const taskCode = `WMS-PK-${String(wmsCount + 1).padStart(3, '0')}`;
+      const taskCode = `WMS-PK-${String(Math.max(wmsCount, maxWmsId) + 1).padStart(3, '0')}`;
       const bodegaItems = formattedItems.filter(it => it.dispatchLocation === 'Bodega' || (it.description && it.description.toLowerCase().includes('rollo')));
       const itemsForWms = bodegaItems.length > 0 ? bodegaItems : formattedItems;
       await WmsTask.create({
         taskCode,
         orderCode,
         clientName: clientName || 'Cliente General',
-        warehouse: `${selectedBranch} - Andén Rampa Retiro`,
-        zone: 'Rampa de Entrega Mostrador',
+        warehouse: `${selectedBranch} - Rampa Bodega`,
+        zone: 'Rampa de Entrega Bodega (Retiro Cliente)',
+        deliveryMode: 'mixto',
+        deliveryPoint: finalDeliveryAddress,
         items: itemsForWms,
         operator: 'Carlos Almacenista',
         status: 'En Picking'
@@ -2879,7 +2894,8 @@ app.post('/api/ventas/orders/:orderCode/deliver', async (req, res) => {
     // Actualizar tarea WMS asociada si existe
     const wmsTask = await WmsTask.findOne({ where: { orderCode } });
     if (wmsTask) {
-      wmsTask.status = 'Listo para Despacho';
+      const isMixtoTask = wmsTask.deliveryMode === 'mixto' || order.deliveryMode === 'mixto' || /rampa|bodega|mostrador/i.test(wmsTask.zone || '');
+      wmsTask.status = isMixtoTask ? 'Entregado en Rampa Bodega' : 'Listo para Despacho';
       await wmsTask.save();
     }
 
@@ -2919,8 +2935,10 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
     order.status = 'En Preparación WMS';
     await order.save();
 
+    const maxWmsId = (await WmsTask.max('id')) || 0;
     const wmsCount = await WmsTask.count();
-    const taskCode = `WMS-PK-${String(wmsCount + 1).padStart(3, '0')}`;
+    const taskCode = `WMS-PK-${String(Math.max(wmsCount, maxWmsId) + 1).padStart(3, '0')}`;
+    const orderMode = order.deliveryMode === 'mixto' ? 'mixto' : 'logistica';
     
     const [wmsTask] = await WmsTask.findOrCreate({
       where: { orderCode },
@@ -2928,8 +2946,10 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
         taskCode,
         orderCode,
         clientName: order.clientName,
-        warehouse: orderBranch,
-        zone: 'Zona A - Racks 02-05',
+        warehouse: orderMode === 'mixto' ? `${orderBranch} - Rampa Bodega` : orderBranch,
+        zone: orderMode === 'mixto' ? 'Rampa de Entrega Bodega (Retiro Cliente)' : 'Zona A - Racks 02-05 (Envío a Domicilio)',
+        deliveryMode: orderMode,
+        deliveryPoint: order.deliveryAddress || 'Dirección de Entrega Cliente',
         items: order.items,
         operator: 'Carlos Almacenista',
         status: 'Pendiente'
@@ -3061,8 +3081,27 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
 
 app.get('/api/wms/tasks', async (req, res) => {
   try {
-    const tasks = await WmsTask.findAll({ order: [['id', 'DESC']] });
-    res.json(tasks);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const [tasks, orders] = await Promise.all([
+      WmsTask.findAll({ order: [['id', 'DESC']] }),
+      SaleOrder.findAll({ attributes: ['orderCode', 'deliveryMode', 'deliveryAddress', 'branch'] })
+    ]);
+    const orderMap = new Map(orders.map(o => [o.orderCode, o]));
+    const enriched = tasks.map(t => {
+      const plain = t.toJSON();
+      const ord = orderMap.get(plain.orderCode);
+      const inferredMixto =
+        plain.deliveryMode === 'mixto' ||
+        (ord && ord.deliveryMode === 'mixto') ||
+        /rampa|mixto|menudeo en caja|mostrador/i.test(plain.zone || '') ||
+        /rampa|menudeo en caja|andén bodega/i.test(plain.deliveryPoint || '') ||
+        /rampa|menudeo en caja|andén bodega/i.test(ord?.deliveryAddress || '');
+      plain.deliveryMode = inferredMixto ? 'mixto' : (plain.deliveryMode || ord?.deliveryMode || 'logistica');
+      plain.deliveryPoint = plain.deliveryPoint || ord?.deliveryAddress || (inferredMixto ? `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${ord?.branch || DEFAULT_BRANCH})` : 'Dirección de Entrega Cliente');
+      plain.branch = ord?.branch || DEFAULT_BRANCH;
+      return plain;
+    });
+    res.json(enriched);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -3074,7 +3113,51 @@ app.post('/api/wms/tasks/:taskCode/advance', async (req, res) => {
     const task = await WmsTask.findOne({ where: { taskCode } });
     if (!task) return res.status(404).json({ error: 'Tarea WMS no encontrada' });
 
-    let nextStatus = 'En Picking';
+    const order = await SaleOrder.findOne({ where: { orderCode: task.orderCode } });
+    const isMixto =
+      task.deliveryMode === 'mixto' ||
+      (order && order.deliveryMode === 'mixto') ||
+      /rampa|mixto|menudeo en caja|mostrador/i.test(task.zone || '') ||
+      /rampa|menudeo en caja|andén bodega/i.test(task.deliveryPoint || '') ||
+      /rampa|menudeo en caja|andén bodega/i.test(order?.deliveryAddress || '');
+
+    let nextStatus = task.status;
+    let createdShipment = null;
+
+    if (isMixto) {
+      // Flujo Despacho Mixto: el cliente retira bultos en Rampa Bodega de la sucursal (NUNCA genera envío a domicilio)
+      if (task.status === 'Pendiente') nextStatus = 'En Picking';
+      else if (task.status === 'En Picking') nextStatus = 'Empacado';
+      else if (task.status === 'Empacado') nextStatus = 'Listo para Retiro en Bodega';
+      else if (task.status === 'Listo para Retiro en Bodega') nextStatus = 'Entregado en Rampa Bodega';
+
+      task.deliveryMode = 'mixto';
+      task.status = nextStatus;
+      await task.save();
+
+      if (order) {
+        if (nextStatus === 'Listo para Retiro en Bodega') {
+          order.status = 'Listo para Retiro en Bodega';
+          await order.save();
+        } else if (nextStatus === 'Entregado en Rampa Bodega') {
+          order.status = 'Entregado';
+          await order.save();
+        }
+      }
+
+      return res.json({
+        success: true,
+        message: nextStatus === 'Listo para Retiro en Bodega'
+          ? `Tarea ${taskCode} (${task.orderCode}) lista en Rampa Bodega para retiro del cliente (Despacho Mixto — no enviado a domicilio).`
+          : nextStatus === 'Entregado en Rampa Bodega'
+          ? `Tarea ${taskCode} (${task.orderCode}) confirmada como ENTREGADA en Rampa Bodega.`
+          : `Tarea ${taskCode} actualizada a '${nextStatus}' (Despacho Mixto - Rampa Bodega).`,
+        task,
+        shipment: null
+      });
+    }
+
+    // Flujo Envío por Logística (Domicilio): al finalizar empaque genera guía de transporte en Logística
     if (task.status === 'Pendiente') nextStatus = 'En Picking';
     else if (task.status === 'En Picking') nextStatus = 'Empacado';
     else if (task.status === 'Empacado') nextStatus = 'Listo para Despacho';
@@ -3082,16 +3165,15 @@ app.post('/api/wms/tasks/:taskCode/advance', async (req, res) => {
     task.status = nextStatus;
     await task.save();
 
-    let createdShipment = null;
     if (nextStatus === 'Listo para Despacho') {
-      const order = await SaleOrder.findOne({ where: { orderCode: task.orderCode } });
       if (order) {
         order.status = 'Listo para Despacho';
         await order.save();
       }
 
+      const maxShipId = (await Shipment.max('id')) || 0;
       const shipCount = await Shipment.count();
-      const trackingCode = `TRK-NYT-${String(shipCount + 101).padStart(4, '0')}`;
+      const trackingCode = `TRK-NYT-${String(Math.max(shipCount, maxShipId) + 101).padStart(4, '0')}`;
       
       const [shipment] = await Shipment.findOrCreate({
         where: { orderCode: task.orderCode },
@@ -3099,7 +3181,7 @@ app.post('/api/wms/tasks/:taskCode/advance', async (req, res) => {
           trackingCode,
           orderCode: task.orderCode,
           clientName: task.clientName,
-          destination: (order && order.deliveryAddress) || 'Dirección de Entrega Cliente',
+          destination: task.deliveryPoint || (order && order.deliveryAddress) || 'Dirección de Entrega Cliente',
           carrier: 'Transportes Express del Norte',
           driver: 'Roberto Méndez',
           vehiclePlate: 'NL-849-TX',
@@ -3113,7 +3195,7 @@ app.post('/api/wms/tasks/:taskCode/advance', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Tarea ${taskCode} actualizada a '${nextStatus}'.` + (createdShipment ? ` Generada guía de logística ${createdShipment.trackingCode}.` : ''),
+      message: `Tarea ${taskCode} actualizada a '${nextStatus}'.` + (createdShipment ? ` Generada guía de envío a domicilio ${createdShipment.trackingCode}.` : ''),
       task,
       shipment: createdShipment
     });
@@ -14856,7 +14938,10 @@ async function startServer() {
         await ensurePgCol('DteKardexReceptions', 'shortageCreditNoteRef', { type: DataTypes.STRING, allowNull: true });
         await ensurePgCol('DteKardexReceptions', 'shortageResolvedAt', { type: DataTypes.STRING, allowNull: true });
         await ensurePgCol('SaleOrders', 'branch', { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH });
+        await ensurePgCol('SaleOrders', 'deliveryMode', { type: DataTypes.STRING, defaultValue: 'logistica' });
         await ensurePgCol('SaleOrders', 'stockDeducted', { type: DataTypes.BOOLEAN, defaultValue: false });
+        await ensurePgCol('WmsTasks', 'deliveryMode', { type: DataTypes.STRING, defaultValue: 'logistica' });
+        await ensurePgCol('WmsTasks', 'deliveryPoint', { type: DataTypes.STRING, defaultValue: '' });
         await ensurePgCol('InventoryItems', 'branchStock', { type: DataTypes.JSON, defaultValue: {} });
         await ensurePgCol('InventoryMovements', 'branch', { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH });
         console.log('✅ PostgreSQL conectado, sincronizado y migrado con éxito (Persistencia 100% activa).');
@@ -14879,12 +14964,19 @@ async function startServer() {
 
       const soCols = (await sequelize.query("PRAGMA table_info(SaleOrders)"))[0].map(c => c.name);
       if (!soCols.includes('branch')) await sequelize.query(`ALTER TABLE SaleOrders ADD COLUMN branch VARCHAR(255) DEFAULT '${DEFAULT_BRANCH}'`);
+      if (!soCols.includes('deliveryMode')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN deliveryMode VARCHAR(255) DEFAULT 'logistica'");
       if (!soCols.includes('stockDeducted')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN stockDeducted TINYINT(1) DEFAULT 0");
       if (!soCols.includes('paymentMethod')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN paymentMethod VARCHAR(255) DEFAULT 'Por Definir'");
       if (!soCols.includes('amountReceived')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN amountReceived FLOAT DEFAULT 0");
       if (!soCols.includes('changeGiven')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN changeGiven FLOAT DEFAULT 0");
       if (!soCols.includes('originDealId')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originDealId INTEGER");
       if (!soCols.includes('originCrmTitle')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originCrmTitle VARCHAR(255)");
+
+      const wmsCols = (await sequelize.query("PRAGMA table_info(WmsTasks)"))[0].map(c => c.name);
+      if (wmsCols.length > 0) {
+        if (!wmsCols.includes('deliveryMode')) await sequelize.query("ALTER TABLE WmsTasks ADD COLUMN deliveryMode VARCHAR(255) DEFAULT 'logistica'");
+        if (!wmsCols.includes('deliveryPoint')) await sequelize.query("ALTER TABLE WmsTasks ADD COLUMN deliveryPoint VARCHAR(255) DEFAULT ''");
+      }
 
       const invCols = (await sequelize.query("PRAGMA table_info(InventoryItems)"))[0].map(c => c.name);
       if (invCols.length > 0 && !invCols.includes('branchStock')) {
@@ -15233,12 +15325,19 @@ async function startServer() {
     if (sequelize.getDialect() === 'sqlite') try {
       const soCols = (await sequelize.query("PRAGMA table_info(SaleOrders)"))[0].map(c => c.name);
       if (!soCols.includes('branch')) await sequelize.query(`ALTER TABLE SaleOrders ADD COLUMN branch VARCHAR(255) DEFAULT '${DEFAULT_BRANCH}'`);
+      if (!soCols.includes('deliveryMode')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN deliveryMode VARCHAR(255) DEFAULT 'logistica'");
       if (!soCols.includes('stockDeducted')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN stockDeducted TINYINT(1) DEFAULT 0");
       if (!soCols.includes('paymentMethod')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN paymentMethod VARCHAR(255) DEFAULT 'Por Definir'");
       if (!soCols.includes('amountReceived')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN amountReceived FLOAT DEFAULT 0");
       if (!soCols.includes('changeGiven')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN changeGiven FLOAT DEFAULT 0");
       if (!soCols.includes('originDealId')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originDealId INTEGER");
       if (!soCols.includes('originCrmTitle')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originCrmTitle VARCHAR(255)");
+
+      const wmsCols = (await sequelize.query("PRAGMA table_info(WmsTasks)"))[0].map(c => c.name);
+      if (wmsCols.length > 0) {
+        if (!wmsCols.includes('deliveryMode')) await sequelize.query("ALTER TABLE WmsTasks ADD COLUMN deliveryMode VARCHAR(255) DEFAULT 'logistica'");
+        if (!wmsCols.includes('deliveryPoint')) await sequelize.query("ALTER TABLE WmsTasks ADD COLUMN deliveryPoint VARCHAR(255) DEFAULT ''");
+      }
 
       const invCols = (await sequelize.query("PRAGMA table_info(InventoryItems)"))[0].map(c => c.name);
       if (invCols.length > 0 && !invCols.includes('branchStock')) {

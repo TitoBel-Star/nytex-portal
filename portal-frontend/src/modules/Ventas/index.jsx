@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const DEFAULT_BRANCHES = [
@@ -77,6 +77,22 @@ export default function Ventas() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [printOrder, setPrintOrder] = useState(null);
 
+  // Refs para evitar que el polling periódico (cada 6s) sobrescriba la modalidad, cliente o punto de entrega del formulario
+  const partnerInitializedRef = useRef(false);
+  const createModalOpenRef = useRef(false);
+  const deliveryModeRef = useRef('logistica');
+
+  useEffect(() => {
+    createModalOpenRef.current = createModalOpen;
+  }, [createModalOpen]);
+
+  useEffect(() => {
+    deliveryModeRef.current = deliveryMode;
+  }, [deliveryMode]);
+
+  const getMostradorPoint = (br) => `Mostrador / Caja (${br || DEFAULT_BRANCHES[0]})`;
+  const getMixtoPoint = (br) => `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${br || DEFAULT_BRANCHES[0]})`;
+
   const resetOrderForm = (partnerList = partners, branchList = branches) => {
     const defaultBr = (branchList && branchList.length > 0 ? branchList[0] : DEFAULT_BRANCHES[0]);
     const defaultPartner = (partnerList && partnerList.length > 0) ? partnerList[0] : null;
@@ -86,7 +102,8 @@ export default function Ventas() {
     setPaymentMethod('Crédito en Cuenta');
     setAmountReceived('');
     setSelectedPartnerCode(defaultPartner ? defaultPartner.code : '');
-    setDeliveryAddress(defaultPartner?.address || 'Dirección de Entrega Predeterminada');
+    // En modalidad Logística (Domicilio), toma la dirección de Business Partners si existe; si no, queda vacía para digitarla
+    setDeliveryAddress(defaultPartner?.address ? String(defaultPartner.address).trim() : '');
     setItems([]);
     setSearchQuery('');
     setSearchCategory('Todas');
@@ -121,9 +138,13 @@ export default function Ventas() {
       if (resPartners.ok) {
         const dataPartners = await resPartners.json();
         setPartners(dataPartners);
-        if (dataPartners.length > 0 && !selectedPartnerCode) {
+        // Solo inicializar cliente/dirección la primera vez y NUNCA sobrescribir durante el polling o con el modal abierto
+        if (dataPartners.length > 0 && !partnerInitializedRef.current && !createModalOpenRef.current) {
+          partnerInitializedRef.current = true;
           setSelectedPartnerCode(dataPartners[0].code);
-          setDeliveryAddress(dataPartners[0].address || 'Dirección de Entrega Predeterminada');
+          if (deliveryModeRef.current === 'logistica') {
+            setDeliveryAddress(dataPartners[0].address ? String(dataPartners[0].address).trim() : '');
+          }
         }
       }
       if (resBranches && resBranches.ok) {
@@ -215,8 +236,9 @@ export default function Ventas() {
     const code = e.target.value;
     setSelectedPartnerCode(code);
     const p = partners.find(part => part.code === code);
-    if (deliveryMode === 'logistica' && p && p.address) {
-      setDeliveryAddress(p.address);
+    // Solo actualizar dirección desde Business Partners si la modalidad es Envío por Logística (Domicilio)
+    if (deliveryMode === 'logistica') {
+      setDeliveryAddress(p?.address ? String(p.address).trim() : '');
     }
   };
 
@@ -224,9 +246,9 @@ export default function Ventas() {
     setSelectedBranch(newBranch);
     setOrderError('');
     if (deliveryMode === 'mostrador') {
-      setDeliveryAddress(`Mostrador / Caja (${newBranch})`);
+      setDeliveryAddress(getMostradorPoint(newBranch));
     } else if (deliveryMode === 'mixto') {
-      setDeliveryAddress(`Caja + Andén Bodega (${newBranch})`);
+      setDeliveryAddress(getMixtoPoint(newBranch));
     }
   };
 
@@ -234,16 +256,16 @@ export default function Ventas() {
     setDeliveryMode(mode);
     setOrderError('');
     if (mode === 'mostrador') {
-      setDeliveryAddress(`Mostrador / Caja (${selectedBranch})`);
+      setDeliveryAddress(getMostradorPoint(selectedBranch));
       setPaymentTerms('Contado / Anticipado');
       setPaymentMethod('Efectivo');
     } else if (mode === 'mixto') {
-      setDeliveryAddress(`Caja + Andén Bodega (${selectedBranch})`);
+      setDeliveryAddress(getMixtoPoint(selectedBranch));
       setPaymentTerms('Contado / Anticipado');
       setPaymentMethod('Efectivo');
     } else {
       const p = partners.find(part => part.code === selectedPartnerCode);
-      setDeliveryAddress(p?.address || 'Dirección de Entrega Predeterminada');
+      setDeliveryAddress(p?.address ? String(p.address).trim() : '');
       setPaymentTerms('Crédito 30 días');
       setPaymentMethod('Crédito en Cuenta');
     }
@@ -589,6 +611,17 @@ export default function Ventas() {
       : totalCalc;
     const finalChangeGiven = finalPaymentMethod === 'Efectivo' ? changeToGive : 0;
 
+    const effectiveDeliveryAddress = deliveryMode === 'mostrador'
+      ? getMostradorPoint(selectedBranch)
+      : deliveryMode === 'mixto'
+        ? (String(deliveryAddress || '').trim() || getMixtoPoint(selectedBranch))
+        : String(deliveryAddress || '').trim();
+
+    if (deliveryMode === 'logistica' && !effectiveDeliveryAddress) {
+      setOrderError('Debe ingresar la dirección de entrega a domicilio para envíos por logística.');
+      return;
+    }
+
     setSubmittingOrder(true);
     try {
       const res = await fetch('/api/ventas/orders', {
@@ -598,7 +631,7 @@ export default function Ventas() {
           clientCode: selectedPartnerCode,
           clientName: partner.name,
           branch: selectedBranch,
-          deliveryAddress,
+          deliveryAddress: effectiveDeliveryAddress,
           paymentTerms,
           deliveryMode,
           paymentMethod: finalPaymentMethod,
@@ -762,6 +795,7 @@ export default function Ventas() {
     switch (status) {
       case 'Cotización': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
       case 'En Preparación WMS': return 'bg-blue-100 text-blue-800 border-blue-300 animate-pulse';
+      case 'Listo para Retiro en Bodega': return 'bg-amber-100 text-amber-900 border-amber-400';
       case 'Listo para Despacho': return 'bg-purple-100 text-purple-800 border-purple-300';
       case 'En Tránsito': return 'bg-amber-100 text-amber-800 border-amber-300';
       case 'Entregado': return 'bg-emerald-100 text-emerald-800 border-emerald-300';
@@ -988,6 +1022,21 @@ export default function Ventas() {
                         {order.branch && (
                           <div className="mt-1 text-[10px] font-sans font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded inline-block">
                             🏢 {order.branch}
+                          </div>
+                        )}
+                        {order.deliveryMode && (
+                          <div className={`mt-1 text-[10px] font-sans font-bold px-1.5 py-0.5 rounded border inline-block ml-1 ${
+                            order.deliveryMode === 'mostrador'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : order.deliveryMode === 'mixto'
+                              ? 'bg-amber-50 text-amber-900 border-amber-300'
+                              : 'bg-blue-50 text-blue-800 border-blue-200'
+                          }`}>
+                            {order.deliveryMode === 'mostrador'
+                              ? '🏪 Mostrador / Caja'
+                              : order.deliveryMode === 'mixto'
+                              ? '📦 Mixto (Rampa Bodega)'
+                              : '🚚 Domicilio'}
                           </div>
                         )}
                         {order.originCrmTitle && (
@@ -1249,34 +1298,60 @@ export default function Ventas() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                      {deliveryMode === 'mostrador' 
-                        ? 'Punto de Entrega Física' 
-                        : deliveryMode === 'mixto'
-                        ? 'Punto de Entrega Mixta'
-                        : 'Dirección de Entrega (Logística)'}
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1 flex items-center justify-between gap-2">
+                      <span>
+                        {deliveryMode === 'mostrador' 
+                          ? 'Punto de Entrega Física' 
+                          : deliveryMode === 'mixto'
+                          ? 'Punto de Entrega Física (Bodega Sucursal)'
+                          : 'Dirección de Entrega (A Domicilio)'}
+                      </span>
+                      {deliveryMode === 'mostrador' && (
+                        <span className="text-[10px] normal-case bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold border border-emerald-200">
+                          🔒 Fijo Mostrador / Caja
+                        </span>
+                      )}
+                      {deliveryMode === 'mixto' && (
+                        <span className="text-[10px] normal-case bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded font-bold border border-amber-300">
+                          📦 Rampa Bodega (WMS)
+                        </span>
+                      )}
                     </label>
                     <input
                       type="text"
                       required
-                      value={deliveryAddress}
-                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      readOnly={deliveryMode === 'mostrador'}
+                      value={deliveryMode === 'mostrador' ? getMostradorPoint(selectedBranch) : deliveryAddress}
+                      onChange={(e) => {
+                        if (deliveryMode !== 'mostrador') setDeliveryAddress(e.target.value);
+                      }}
                       placeholder={
                         deliveryMode === 'mostrador' 
-                          ? 'Mostrador / Caja Principal' 
+                          ? 'Mostrador / Caja' 
                           : deliveryMode === 'mixto'
-                          ? 'Caja + Andén de Bodega'
-                          : 'Calle, Número, Ciudad'
+                          ? 'Entrega de Menudeo en Caja y Bultos en Rampa Bodega'
+                          : 'Sin dirección en Business Partners — digite la dirección de entrega aquí...'
                       }
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-xs bg-white focus:outline-none focus:border-blue-600"
+                      className={`w-full px-3 py-2 border rounded-lg text-xs focus:outline-none ${
+                        deliveryMode === 'mostrador'
+                          ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950 font-bold cursor-not-allowed'
+                          : deliveryMode === 'mixto'
+                          ? 'border-amber-300 bg-amber-50/40 text-amber-950 font-semibold focus:border-amber-600'
+                          : 'border-gray-300 bg-white text-gray-800 focus:border-blue-600'
+                      }`}
                     />
+                    {deliveryMode === 'logistica' && !deliveryAddress.trim() && (
+                      <p className="text-[10px] text-amber-700 font-semibold mt-1">
+                        💡 Este cliente no tiene dirección registrada en Business Partners; puede digitarla directamente aquí.
+                      </p>
+                    )}
                   </div>
 
                   {deliveryMode === 'mostrador' && (
                     <div className="col-span-full text-[11px] bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold px-3 py-2 rounded-lg flex items-center gap-2">
                       <span className="text-base">🏪</span>
                       <span>
-                        <strong>Modalidad Supermercado / Retail activada:</strong> Los artículos se entregan en el acto al cliente en caja y se rebajan de las existencias de <strong>{selectedBranch}</strong>. La orden se guardará automáticamente con el estado verde <strong>«Entregado»</strong>.
+                        <strong>Modalidad Supermercado / Retail activada:</strong> El punto de entrega permanece fijo en <strong>Mostrador / Caja ({selectedBranch})</strong>. Los artículos se entregan en el acto al cliente y se rebajan del inventario de la sucursal con estado <strong>«Entregado»</strong>.
                       </span>
                     </div>
                   )}
@@ -1285,7 +1360,7 @@ export default function Ventas() {
                     <div className="col-span-full text-[11px] bg-amber-50 border border-amber-300 text-amber-900 font-semibold px-3 py-2 rounded-lg flex items-center gap-2">
                       <span className="text-base">📦</span>
                       <span>
-                        <strong>Modalidad Despacho Mixto activada:</strong> La mercancía pequeña/menudeo se entrega en caja y los bultos mayores se alistan en bodega de <strong>{selectedBranch}</strong> (con rebaja inmediata de existencias). Podrá confirmarse como <strong>«Entregado»</strong> con <em>«✓ Entrega Bodega»</em>.
+                        <strong>Modalidad Despacho Mixto activada:</strong> El menudeo se entrega en caja y los bultos mayores se envían directamente a la pantalla de <strong>Bodega / WMS ({selectedBranch})</strong> como <strong>«Entrega de Menudeo en Caja y Bultos en Rampa Bodega»</strong> (NO se envía a despacho a domicilio).
                       </span>
                     </div>
                   )}
