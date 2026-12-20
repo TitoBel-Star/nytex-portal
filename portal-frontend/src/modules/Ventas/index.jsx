@@ -1,43 +1,69 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-const DEFAULT_CATALOG = [
-  { sku: 'PT-TEL-101', name: 'Lote Producto Terminado Estándar Alfa', price: 1850, stock: 35, unit: 'rollos', category: 'Producto Terminado' },
-  { sku: 'PT-POP-102', name: 'Lote Producto Terminado Modelo Estándar', price: 2150, stock: 15, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'PT-RIB-103', name: 'Lote Producto Terminado Modelo Reforzado', price: 1950, stock: 22, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'PT-FLE-104', name: 'Lote Producto Terminado Modelo Industrial', price: 2800, stock: 18, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'PT-PIQ-105', name: 'Lote Producto Terminado Modelo Plus', price: 2100, stock: 26, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'SKU-TEL-01', name: 'Lote Producto Terminado Serie 100', price: 1850, stock: 45, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'SKU-TEL-02', name: 'Lote Producto Terminado Serie 200', price: 1850, stock: 32, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'SKU-TEL-03', name: 'Lote Producto Terminado Serie 300', price: 1780, stock: 60, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'SKU-MEZ-01', name: 'Lote Producto Terminado Serie 400', price: 2400, stock: 28, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'SKU-MEZ-02', name: 'Lote Producto Terminado Serie 500', price: 2650, stock: 19, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'SKU-POL-01', name: 'Lote Producto Terminado Compuesto', price: 1450, stock: 55, unit: 'unidades', category: 'Producto Terminado' },
-  { sku: 'MP-HIL-01', name: 'Materia Prima Base MP-01', price: 380, stock: 120, unit: 'kg', category: 'Materia Prima' },
-  { sku: 'MP-POL-02', name: 'Materia Prima Sintética MP-02', price: 240, stock: 450, unit: 'kg', category: 'Materia Prima' },
-  { sku: 'MP-TIN-03', name: 'Compuesto Reactivo Azul Marino', price: 490, stock: 18, unit: 'litros', category: 'Insumo Químico' }
+const DEFAULT_BRANCHES = [
+  'Sucursal Central (San Salvador)',
+  'Sucursal Norte (Santa Ana)',
+  'Sucursal Oriente (San Miguel)',
+  'Sucursal Occidente (Sonsonate)'
 ];
+
+const DEFAULT_CATALOG = [
+  { sku: 'PT-TEL-101', name: 'Lote Producto Terminado Estándar Alfa', price: 1850, stock: 35, minStock: 10, unit: 'rollos', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 20, 'Sucursal Norte (Santa Ana)': 8, 'Sucursal Oriente (San Miguel)': 5, 'Sucursal Occidente (Sonsonate)': 2 } },
+  { sku: 'PT-POP-102', name: 'Lote Producto Terminado Modelo Estándar', price: 2150, stock: 15, minStock: 8, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 8, 'Sucursal Norte (Santa Ana)': 4, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 0 } },
+  { sku: 'PT-RIB-103', name: 'Lote Producto Terminado Modelo Reforzado', price: 1950, stock: 22, minStock: 10, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 12, 'Sucursal Norte (Santa Ana)': 5, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 2 } },
+  { sku: 'PT-FLE-104', name: 'Lote Producto Terminado Modelo Industrial', price: 2800, stock: 18, minStock: 8, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 10, 'Sucursal Norte (Santa Ana)': 5, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 0 } },
+  { sku: 'PT-PIQ-105', name: 'Lote Producto Terminado Modelo Plus', price: 2100, stock: 26, minStock: 10, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 14, 'Sucursal Norte (Santa Ana)': 6, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 2 } },
+  { sku: 'SKU-TEL-01', name: 'Lote Producto Terminado Serie 100', price: 1850, stock: 45, minStock: 15, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 25, 'Sucursal Norte (Santa Ana)': 10, 'Sucursal Oriente (San Miguel)': 6, 'Sucursal Occidente (Sonsonate)': 4 } },
+  { sku: 'SKU-TEL-02', name: 'Lote Producto Terminado Serie 200', price: 1850, stock: 32, minStock: 12, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 18, 'Sucursal Norte (Santa Ana)': 7, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 3 } },
+  { sku: 'SKU-TEL-03', name: 'Lote Producto Terminado Serie 300', price: 1780, stock: 60, minStock: 15, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 35, 'Sucursal Norte (Santa Ana)': 12, 'Sucursal Oriente (San Miguel)': 8, 'Sucursal Occidente (Sonsonate)': 5 } },
+  { sku: 'SKU-MEZ-01', name: 'Lote Producto Terminado Serie 400', price: 2400, stock: 28, minStock: 10, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 16, 'Sucursal Norte (Santa Ana)': 6, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 2 } },
+  { sku: 'SKU-MEZ-02', name: 'Lote Producto Terminado Serie 500', price: 2650, stock: 19, minStock: 8, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 11, 'Sucursal Norte (Santa Ana)': 4, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 0 } },
+  { sku: 'SKU-POL-01', name: 'Lote Producto Terminado Compuesto', price: 1450, stock: 55, minStock: 15, unit: 'unidades', category: 'Producto Terminado', branchStock: { 'Sucursal Central (San Salvador)': 30, 'Sucursal Norte (Santa Ana)': 12, 'Sucursal Oriente (San Miguel)': 8, 'Sucursal Occidente (Sonsonate)': 5 } },
+  { sku: 'MP-HIL-01', name: 'Materia Prima Base MP-01', price: 380, stock: 120, minStock: 50, unit: 'kg', category: 'Materia Prima', branchStock: { 'Sucursal Central (San Salvador)': 75, 'Sucursal Norte (Santa Ana)': 25, 'Sucursal Oriente (San Miguel)': 15, 'Sucursal Occidente (Sonsonate)': 5 } },
+  { sku: 'MP-POL-02', name: 'Materia Prima Sintética MP-02', price: 240, stock: 450, minStock: 100, unit: 'kg', category: 'Materia Prima', branchStock: { 'Sucursal Central (San Salvador)': 260, 'Sucursal Norte (Santa Ana)': 95, 'Sucursal Oriente (San Miguel)': 60, 'Sucursal Occidente (Sonsonate)': 35 } },
+  { sku: 'MP-TIN-03', name: 'Compuesto Reactivo Azul Marino', price: 490, stock: 18, minStock: 10, unit: 'litros', category: 'Insumo Químico', branchStock: { 'Sucursal Central (San Salvador)': 10, 'Sucursal Norte (Santa Ana)': 5, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 0 } }
+];
+
+const getItemBranchStock = (item, branch) => {
+  if (!item) return 0;
+  const bs = item.branchStock;
+  if (bs && typeof bs === 'object' && Object.keys(bs).length > 0) {
+    const val = Number(bs[branch]);
+    return Number.isFinite(val) ? Math.max(0, Math.round(val * 10000) / 10000) : 0;
+  }
+  return branch === DEFAULT_BRANCHES[0] ? Math.max(0, Number(item.stock) || 0) : 0;
+};
+
+const getOtherBranchesStock = (item, currentBranch) => {
+  if (!item || !item.branchStock || typeof item.branchStock !== 'object') return [];
+  return Object.entries(item.branchStock)
+    .filter(([bName, qty]) => bName !== currentBranch && (Number(qty) || 0) > 0)
+    .map(([bName, qty]) => ({ branch: bName, stock: Number(qty) || 0 }));
+};
 
 export default function Ventas() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [partners, setPartners] = useState([]);
-  const [inventoryCatalog, setInventoryCatalog] = useState(DEFAULT_CATALOG);
+  const [branches, setBranches] = useState(DEFAULT_BRANCHES);
+  const [inventoryCatalog, setInventoryCatalog] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('Todas');
   const [actionMessage, setActionMessage] = useState('');
   
   // Modal Crear Orden
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState(DEFAULT_BRANCHES[0]);
   const [deliveryMode, setDeliveryMode] = useState('logistica'); // 'logistica' | 'mostrador' | 'mixto'
   const [selectedPartnerCode, setSelectedPartnerCode] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('Crédito 30 días');
-  const [paymentMethod, setPaymentMethod] = useState('Efectivo');
+  const [paymentMethod, setPaymentMethod] = useState('Crédito en Cuenta');
   const [amountReceived, setAmountReceived] = useState('');
-  const [items, setItems] = useState([
-    { sku: 'SKU-TEL-01', description: 'Lote Producto Terminado Estándar Alfa', quantity: '1', unitPrice: '1850', dispatchLocation: 'Bodega' }
-  ]);
+  const [items, setItems] = useState([]);
+  const [orderError, setOrderError] = useState('');
+  const [submittingOrder, setSubmittingOrder] = useState(false);
 
   // Buscador Rápido en Tabla Principal
   const [tableSearchQuery, setTableSearchQuery] = useState('');
@@ -51,12 +77,42 @@ export default function Ventas() {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [printOrder, setPrintOrder] = useState(null);
 
+  const resetOrderForm = (partnerList = partners, branchList = branches) => {
+    const defaultBr = (branchList && branchList.length > 0 ? branchList[0] : DEFAULT_BRANCHES[0]);
+    const defaultPartner = (partnerList && partnerList.length > 0) ? partnerList[0] : null;
+    setSelectedBranch(defaultBr);
+    setDeliveryMode('logistica');
+    setPaymentTerms('Crédito 30 días');
+    setPaymentMethod('Crédito en Cuenta');
+    setAmountReceived('');
+    setSelectedPartnerCode(defaultPartner ? defaultPartner.code : '');
+    setDeliveryAddress(defaultPartner?.address || 'Dirección de Entrega Predeterminada');
+    setItems([]);
+    setSearchQuery('');
+    setSearchCategory('Todas');
+    setSearchNotification('');
+    setOrderError('');
+    setSubmittingOrder(false);
+  };
+
+  const openCreateModal = () => {
+    resetOrderForm();
+    fetchData();
+    setCreateModalOpen(true);
+  };
+
+  const closeCreateModal = () => {
+    setCreateModalOpen(false);
+    resetOrderForm();
+  };
+
   const fetchData = async () => {
     try {
-      const [resOrders, resPartners, resInv] = await Promise.all([
+      const [resOrders, resPartners, resInv, resBranches] = await Promise.all([
         fetch(`/api/ventas/orders?_t=${Date.now()}`, { cache: 'no-store' }),
-        fetch('/api/business-partners'),
-        fetch('/api/inventario/items')
+        fetch('/api/business-partners', { cache: 'no-store' }),
+        fetch(`/api/inventario/items?_t=${Date.now()}`, { cache: 'no-store' }),
+        fetch('/api/inventario/branches', { cache: 'no-store' }).catch(() => null)
       ]);
       if (resOrders.ok) {
         const dataOrders = await resOrders.json();
@@ -70,29 +126,39 @@ export default function Ventas() {
           setDeliveryAddress(dataPartners[0].address || 'Dirección de Entrega Predeterminada');
         }
       }
+      if (resBranches && resBranches.ok) {
+        const branchData = await resBranches.json();
+        if (Array.isArray(branchData.branches) && branchData.branches.length > 0) {
+          setBranches(branchData.branches);
+        }
+      }
       if (resInv.ok) {
         const dataInv = await resInv.json();
         if (Array.isArray(dataInv) && dataInv.length > 0) {
           const formatted = dataInv.map(it => ({
+            id: it.id,
             sku: it.sku,
             name: it.name,
             price: it.unitCost ? Math.round(it.unitCost * 1.35) : 1500,
             unitCost: it.unitCost,
-            stock: it.stock,
-            unit: it.unit,
-            category: it.category
+            stock: Number(it.stock) || 0,
+            minStock: Number(it.minStock) || 10,
+            branchStock: it.branchStock && typeof it.branchStock === 'object' ? it.branchStock : { [DEFAULT_BRANCHES[0]]: Number(it.stock) || 0 },
+            unit: it.unit || 'unidades',
+            category: it.category || 'Producto Terminado',
+            warehouse: it.warehouse || 'Almacén General Central',
+            location: it.location || ''
           }));
-          const merged = [...formatted];
-          DEFAULT_CATALOG.forEach(def => {
-            if (!merged.some(m => m.sku.toLowerCase() === def.sku.toLowerCase())) {
-              merged.push(def);
-            }
-          });
-          setInventoryCatalog(merged);
+          setInventoryCatalog(formatted);
+        } else {
+          setInventoryCatalog(DEFAULT_CATALOG);
         }
+      } else {
+        setInventoryCatalog(prev => (prev.length > 0 ? prev : DEFAULT_CATALOG));
       }
     } catch (err) {
       console.error('Error fetching data in Ventas:', err);
+      setInventoryCatalog(prev => (prev.length > 0 ? prev : DEFAULT_CATALOG));
     } finally {
       setLoading(false);
     }
@@ -154,14 +220,25 @@ export default function Ventas() {
     }
   };
 
+  const handleBranchChange = (newBranch) => {
+    setSelectedBranch(newBranch);
+    setOrderError('');
+    if (deliveryMode === 'mostrador') {
+      setDeliveryAddress(`Mostrador / Caja (${newBranch})`);
+    } else if (deliveryMode === 'mixto') {
+      setDeliveryAddress(`Caja + Andén Bodega (${newBranch})`);
+    }
+  };
+
   const handleDeliveryModeChange = (mode) => {
     setDeliveryMode(mode);
+    setOrderError('');
     if (mode === 'mostrador') {
-      setDeliveryAddress('Mostrador / Caja Principal (Entrega Inmediata)');
+      setDeliveryAddress(`Mostrador / Caja (${selectedBranch})`);
       setPaymentTerms('Contado / Anticipado');
       setPaymentMethod('Efectivo');
     } else if (mode === 'mixto') {
-      setDeliveryAddress('Caja (Menudeo) + Andén Bodega (Bultos Grandes)');
+      setDeliveryAddress(`Caja + Andén Bodega (${selectedBranch})`);
       setPaymentTerms('Contado / Anticipado');
       setPaymentMethod('Efectivo');
     } else {
@@ -173,12 +250,32 @@ export default function Ventas() {
   };
 
   const handleAddItem = () => {
-    setItems([...items, { sku: 'SKU-NUEVO', description: 'Nuevo Producto / Ítem', quantity: '1', unitPrice: '500', dispatchLocation: 'Caja' }]);
+    setOrderError('');
+    setItems([...items, { sku: '', description: '', quantity: '1', unitPrice: '0', dispatchLocation: 'Caja' }]);
   };
 
   const handleAddCatalogItem = (product) => {
+    setOrderError('');
+    const isService = String(product.category || '').toLowerCase() === 'servicio' || String(product.sku || '').toUpperCase().startsWith('SRV-');
+    const availableInBranch = getItemBranchStock(product, selectedBranch);
+    const existingQtyInOrder = items
+      .filter(it => (it.sku || '').trim().toLowerCase() === (product.sku || '').trim().toLowerCase())
+      .reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+
+    if (!isService && availableInBranch <= 0) {
+      setSearchNotification(`⚠️ Sin existencias de [${product.sku}] en ${selectedBranch} (0 ${product.unit || 'uds'}).`);
+      setTimeout(() => setSearchNotification(''), 4500);
+      return;
+    }
+
+    if (!isService && existingQtyInOrder + 1 > availableInBranch) {
+      setSearchNotification(`⚠️ Tope de inventario alcanzado para [${product.sku}] en ${selectedBranch}: máximo ${availableInBranch} ${product.unit || 'uds'}.`);
+      setTimeout(() => setSearchNotification(''), 4500);
+      return;
+    }
+
     const newPrice = product.price || Math.round((product.unitCost || 1200) * 1.35) || 1850;
-    const defaultLocation = (product.name && product.name.toLowerCase().includes('rollo')) || product.category === 'Materia Prima' ? 'Bodega' : 'Caja';
+    const defaultLocation = (product.name && product.name.toLowerCase().includes('rollo')) || (product.category || '').toLowerCase().includes('materia') ? 'Bodega' : 'Caja';
     
     // Si la lista tiene solo un ítem vacío o con 'SKU-NUEVO', lo reemplazamos
     const hasPlaceholder = items.length === 1 && (!items[0].sku || items[0].sku === 'SKU-NUEVO');
@@ -192,10 +289,13 @@ export default function Ventas() {
       }]);
     } else {
       // Si el SKU ya está en la orden, sumamos +1 a su cantidad
-      const existingIdx = items.findIndex(it => it.sku.toLowerCase() === product.sku.toLowerCase());
+      const existingIdx = items.findIndex(it => (it.sku || '').trim().toLowerCase() === product.sku.toLowerCase());
       if (existingIdx !== -1) {
         const updated = [...items];
-        updated[existingIdx].quantity = String((Number(updated[existingIdx].quantity) || 0) + 1);
+        updated[existingIdx] = {
+          ...updated[existingIdx],
+          quantity: String((Number(updated[existingIdx].quantity) || 0) + 1)
+        };
         setItems(updated);
       } else {
         setItems([...items, {
@@ -207,29 +307,32 @@ export default function Ventas() {
         }]);
       }
     }
-    setSearchNotification(`✓ Agregado: [${product.sku}] ${product.name} (Despacho: ${defaultLocation})`);
+    setSearchNotification(`✓ Agregado: [${product.sku}] ${product.name} • Existencia en ${selectedBranch}: ${availableInBranch} ${product.unit || 'uds'}`);
     setTimeout(() => setSearchNotification(''), 3500);
   };
 
   const toggleDispatchLocation = (index) => {
     const newItems = [...items];
     const current = newItems[index].dispatchLocation || 'Caja';
-    newItems[index].dispatchLocation = current === 'Caja' ? 'Bodega' : 'Caja';
+    newItems[index] = { ...newItems[index], dispatchLocation: current === 'Caja' ? 'Bodega' : 'Caja' };
     setItems(newItems);
   };
 
   const handleRemoveItem = (index) => {
+    setOrderError('');
     setItems(items.filter((_, idx) => idx !== index));
   };
 
   const handleItemChange = (index, field, value) => {
+    setOrderError('');
     const newItems = [...items];
+    const row = { ...newItems[index] };
     if (field === 'quantity') {
       let clean = String(value ?? '').replace(/[^0-9]/g, '');
       if (clean.length > 1 && clean.startsWith('0')) {
         clean = clean.replace(/^0+/, '');
       }
-      newItems[index][field] = clean;
+      row[field] = clean;
     } else if (field === 'unitPrice') {
       let clean = String(value ?? '').replace(/[^0-9.]/g, '');
       const parts = clean.split('.');
@@ -237,31 +340,193 @@ export default function Ventas() {
       if (clean.length > 1 && clean.startsWith('0') && !clean.startsWith('0.')) {
         clean = clean.replace(/^0+/, '');
       }
-      newItems[index][field] = clean;
+      row[field] = clean;
     } else {
-      newItems[index][field] = value;
+      row[field] = value;
       // Autocompletar inteligente al escribir o seleccionar un SKU
       if (field === 'sku') {
         const found = inventoryCatalog.find(c => c.sku.toLowerCase() === value.trim().toLowerCase());
         if (found) {
-          newItems[index].description = found.name;
-          newItems[index].unitPrice = String(found.price || Math.round((found.unitCost || 1200) * 1.35) || 1850);
+          row.description = found.name;
+          row.unitPrice = String(found.price || Math.round((found.unitCost || 1200) * 1.35) || 1850);
         }
       } else if (field === 'description') {
         const found = inventoryCatalog.find(c => c.name.toLowerCase() === value.trim().toLowerCase());
         if (found) {
-          newItems[index].sku = found.sku;
-          newItems[index].unitPrice = String(found.price || Math.round((found.unitCost || 1200) * 1.35) || 1850);
+          row.sku = found.sku;
+          row.unitPrice = String(found.price || Math.round((found.unitCost || 1200) * 1.35) || 1850);
         }
       }
     }
+    newItems[index] = row;
     setItems(newItems);
   };
 
+  const handleAdjustLineToMaxStock = (index, maxAvailable) => {
+    setOrderError('');
+    if (maxAvailable <= 0) return;
+    const targetSku = String(items[index]?.sku || '').trim().toUpperCase();
+    const otherRowsQty = items.reduce((sum, it, i) => {
+      if (i === index) return sum;
+      if (String(it.sku || '').trim().toUpperCase() === targetSku) {
+        return sum + (Number(it.quantity) || 0);
+      }
+      return sum;
+    }, 0);
+    const allowedForRow = Math.max(1, Math.floor(maxAvailable - otherRowsQty));
+    handleItemChange(index, 'quantity', String(allowedForRow));
+  };
+
+  const catalogBySku = useMemo(() => {
+    const map = new Map();
+    inventoryCatalog.forEach(c => {
+      if (c && c.sku) map.set(String(c.sku).trim().toUpperCase(), c);
+    });
+    return map;
+  }, [inventoryCatalog]);
+
+  // Validación en tiempo real de existencias de la sucursal seleccionada por partida y consolidado por SKU
+  const stockValidation = useMemo(() => {
+    const requestedBySku = new Map();
+    items.forEach(it => {
+      const skuKey = String(it.sku || '').trim().toUpperCase();
+      if (!skuKey) return;
+      const qty = it.quantity === '' ? 0 : (Number(it.quantity) || 0);
+      requestedBySku.set(skuKey, (requestedBySku.get(skuKey) || 0) + qty);
+    });
+
+    const insufficientMap = new Map();
+    const lineStates = items.map(it => {
+      const skuKey = String(it.sku || '').trim().toUpperCase();
+      const rowQty = it.quantity === '' ? 0 : (Number(it.quantity) || 0);
+      if (!skuKey) {
+        return {
+          emptySku: true,
+          isService: false,
+          notFound: true,
+          availableInBranch: 0,
+          totalStock: 0,
+          requestedForSku: rowQty,
+          isInsufficient: true,
+          missing: rowQty,
+          remainingAfter: 0,
+          otherBranches: [],
+          unit: 'uds',
+          catalogItem: null
+        };
+      }
+      const catalogItem = catalogBySku.get(skuKey) || null;
+      const isService = skuKey.startsWith('SRV-') || (catalogItem && String(catalogItem.category || '').toLowerCase() === 'servicio');
+      const requestedForSku = requestedBySku.get(skuKey) || rowQty;
+
+      if (isService) {
+        return {
+          emptySku: false,
+          isService: true,
+          notFound: false,
+          availableInBranch: 999999,
+          totalStock: 999999,
+          requestedForSku,
+          isInsufficient: false,
+          missing: 0,
+          remainingAfter: 999999,
+          otherBranches: [],
+          unit: catalogItem?.unit || 'servicio',
+          catalogItem
+        };
+      }
+
+      if (!catalogItem) {
+        if (!insufficientMap.has(skuKey)) {
+          insufficientMap.set(skuKey, {
+            sku: it.sku,
+            description: it.description || 'Producto no encontrado en inventario',
+            requested: requestedForSku,
+            availableInBranch: 0,
+            totalStock: 0,
+            missing: requestedForSku,
+            unit: 'uds',
+            notFound: true,
+            otherBranches: []
+          });
+        }
+        return {
+          emptySku: false,
+          isService: false,
+          notFound: true,
+          availableInBranch: 0,
+          totalStock: 0,
+          requestedForSku,
+          isInsufficient: true,
+          missing: requestedForSku,
+          remainingAfter: 0,
+          otherBranches: [],
+          unit: 'uds',
+          catalogItem: null
+        };
+      }
+
+      const availableInBranch = getItemBranchStock(catalogItem, selectedBranch);
+      const totalStock = Number(catalogItem.stock) || 0;
+      const otherBranches = getOtherBranchesStock(catalogItem, selectedBranch);
+      const isInsufficient = requestedForSku > availableInBranch;
+      const missing = isInsufficient ? Math.round((requestedForSku - availableInBranch) * 10000) / 10000 : 0;
+      const remainingAfter = Math.max(0, Math.round((availableInBranch - requestedForSku) * 10000) / 10000);
+
+      if (isInsufficient && !insufficientMap.has(skuKey)) {
+        insufficientMap.set(skuKey, {
+          sku: catalogItem.sku,
+          description: catalogItem.name || it.description,
+          requested: requestedForSku,
+          availableInBranch,
+          totalStock,
+          missing,
+          unit: catalogItem.unit || 'uds',
+          notFound: false,
+          otherBranches
+        });
+      }
+
+      return {
+        emptySku: false,
+        isService: false,
+        notFound: false,
+        availableInBranch,
+        totalStock,
+        requestedForSku,
+        isInsufficient,
+        missing,
+        remainingAfter,
+        otherBranches,
+        unit: catalogItem.unit || 'uds',
+        catalogItem
+      };
+    });
+
+    return {
+      requestedBySku,
+      lineStates,
+      insufficientItems: Array.from(insufficientMap.values()),
+      hasEmptySku: lineStates.some(s => s.emptySku)
+    };
+  }, [items, catalogBySku, selectedBranch]);
+
+  const branchInventorySummary = useMemo(() => {
+    let skusWithStock = 0;
+    let totalUnits = 0;
+    inventoryCatalog.forEach(item => {
+      const bQty = getItemBranchStock(item, selectedBranch);
+      if (bQty > 0) skusWithStock++;
+      totalUnits += bQty;
+    });
+    return { skusWithStock, totalSkus: inventoryCatalog.length, totalUnits: Math.round(totalUnits * 100) / 100 };
+  }, [inventoryCatalog, selectedBranch]);
+
   const filteredCatalog = inventoryCatalog.filter(item => {
     if (searchCategory !== 'Todas') {
-      if (searchCategory === 'Producto Terminado' && item.category !== 'Producto Terminado') return false;
-      if (searchCategory === 'Materia Prima' && item.category !== 'Materia Prima') return false;
+      const cat = String(item.category || '').toLowerCase();
+      if (searchCategory === 'Producto Terminado' && !cat.includes('terminado') && !cat.includes('vender')) return false;
+      if (searchCategory === 'Materia Prima' && !cat.includes('materia') && !cat.includes('insumo') && !cat.includes('químico') && !cat.includes('quimico')) return false;
     }
     if (!searchQuery.trim()) {
       return true;
@@ -285,11 +550,34 @@ export default function Ventas() {
   const numericAmountReceived = parseFloat(amountReceived) || 0;
   const changeToGive = numericAmountReceived > totalCalc ? Math.round((numericAmountReceived - totalCalc) * 100) / 100 : 0;
 
+  const hasStockBlocker = stockValidation.insufficientItems.length > 0 || stockValidation.hasEmptySku;
+
   const handleCreateOrder = async (e) => {
     e.preventDefault();
+    setOrderError('');
+
+    if (items.length === 0) {
+      setOrderError('Debe agregar al menos un producto del catálogo o una partida válida antes de registrar la orden.');
+      return;
+    }
+    if (stockValidation.hasEmptySku) {
+      setOrderError('Hay partidas sin SKU asignado. Seleccione un SKU del catálogo o elimine las filas vacías.');
+      return;
+    }
+    if (stockValidation.insufficientItems.length > 0) {
+      const detail = stockValidation.insufficientItems
+        .map(it => it.notFound
+          ? `${it.sku} (no existe en inventario)`
+          : `${it.sku}: solicita ${it.requested} ${it.unit}, disponible en ${selectedBranch}: ${it.availableInBranch} ${it.unit}`)
+        .join(' | ');
+      setOrderError(`No hay suficiente inventario en ${selectedBranch} para completar esta venta. ${detail}`);
+      return;
+    }
+
     const partner = partners.find(p => p.code === selectedPartnerCode) || { name: 'Cliente General' };
     const validatedItems = items.map(it => ({
       ...it,
+      sku: String(it.sku || '').trim(),
       quantity: it.quantity === '' || Number(it.quantity) <= 0 ? 1 : Number(it.quantity),
       unitPrice: it.unitPrice === '' || Number(it.unitPrice) < 0 ? 0 : Number(it.unitPrice),
       dispatchLocation: it.dispatchLocation || ((it.description && it.description.toLowerCase().includes('rollo')) ? 'Bodega' : 'Caja')
@@ -301,6 +589,7 @@ export default function Ventas() {
       : totalCalc;
     const finalChangeGiven = finalPaymentMethod === 'Efectivo' ? changeToGive : 0;
 
+    setSubmittingOrder(true);
     try {
       const res = await fetch('/api/ventas/orders', {
         method: 'POST',
@@ -308,6 +597,7 @@ export default function Ventas() {
         body: JSON.stringify({
           clientCode: selectedPartnerCode,
           clientName: partner.name,
+          branch: selectedBranch,
           deliveryAddress,
           paymentTerms,
           deliveryMode,
@@ -320,21 +610,29 @@ export default function Ventas() {
       const newOrd = await res.json();
       if (res.ok) {
         if (deliveryMode === 'mostrador') {
-          setActionMessage(`Venta de Mostrador ${newOrd.orderCode} registrada exitosamente con estado ENTREGADO.`);
+          setActionMessage(`Venta de Mostrador ${newOrd.orderCode} registrada en ${selectedBranch} con estado ENTREGADO y descuento automático en Kardex.`);
         } else if (deliveryMode === 'mixto') {
-          setActionMessage(`Despacho Mixto ${newOrd.orderCode}: Mercancía ligera entregada en caja; bultos mayores enviados a Bodega para entrega en rampa.`);
+          setActionMessage(`Despacho Mixto ${newOrd.orderCode} (${selectedBranch}): Mercancía ligera entregada en caja; bultos mayores enviados a Bodega y stock rebajado en Kardex.`);
         } else {
-          setActionMessage(`Cotización ${newOrd.orderCode} creada exitosamente.`);
+          setActionMessage(`Cotización ${newOrd.orderCode} creada exitosamente en ${selectedBranch}.`);
         }
-        setTimeout(() => setActionMessage(''), 6000);
-        setCreateModalOpen(false);
-        setAmountReceived('');
+        setTimeout(() => setActionMessage(''), 7000);
+        closeCreateModal();
+        try {
+          const channel = new BroadcastChannel('nytex_sales_sync');
+          channel.postMessage({ type: 'ORDER_CREATED', orderCode: newOrd.orderCode, time: Date.now() });
+          channel.close();
+        } catch (_) {}
         fetchData();
       } else {
-        alert(newOrd.error || 'Error al crear orden');
+        setOrderError(newOrd.error || 'Error al crear orden');
+        fetchData();
       }
     } catch (err) {
       console.error(err);
+      setOrderError('Error de conexión al intentar registrar la orden.');
+    } finally {
+      setSubmittingOrder(false);
     }
   };
 
@@ -491,7 +789,8 @@ export default function Ventas() {
       (it.sku || '').toLowerCase().includes(q) || (it.description || '').toLowerCase().includes(q)
     );
     const crmMatch = (o.originCrmTitle || '').toLowerCase().includes(q);
-    return orderCodeMatch || clientNameMatch || clientCodeMatch || invoiceMatch || paymentMatch || itemsMatch || crmMatch;
+    const branchMatch = (o.branch || '').toLowerCase().includes(q);
+    return orderCodeMatch || clientNameMatch || clientCodeMatch || invoiceMatch || paymentMatch || itemsMatch || crmMatch || branchMatch;
   });
 
   const totalFacturado = orders.filter(o => o.isInvoiced).reduce((sum, o) => sum + (o.total || 0), 0);
@@ -534,7 +833,7 @@ export default function Ventas() {
               ⚡ Monitor Trazabilidad O2C
             </button>
             <button 
-              onClick={() => setCreateModalOpen(true)}
+              onClick={openCreateModal}
               className="bg-[#006EAD] hover:bg-[#005587] text-white px-4 py-2 rounded-md text-sm font-bold shadow-sm transition flex items-center gap-1.5"
             >
               <span>+</span> NUEVA ORDEN / COTIZACIÓN
@@ -686,6 +985,11 @@ export default function Ventas() {
                     <tr key={order.id} className="hover:bg-blue-50/30 transition">
                       <td className="px-6 py-4 font-mono font-bold text-[#006EAD]">
                         <div>{order.orderCode}</div>
+                        {order.branch && (
+                          <div className="mt-1 text-[10px] font-sans font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded inline-block">
+                            🏢 {order.branch}
+                          </div>
+                        )}
                         {order.originCrmTitle && (
                           <span className="inline-block mt-1 text-[10px] bg-purple-50 text-purple-700 font-bold px-1.5 py-0.5 rounded border border-purple-200" title={`Generado desde Oportunidad CRM: ${order.originCrmTitle}`}>
                             CRM: {order.originCrmTitle.length > 25 ? order.originCrmTitle.substring(0, 25) + '...' : order.originCrmTitle}
@@ -797,17 +1101,45 @@ export default function Ventas() {
         {/* Modal Crear Orden */}
         {createModalOpen && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
               <div className="flex justify-between items-center border-b pb-3">
                 <div>
                   <h3 className="text-lg font-bold text-[#0A2540]">Crear Nueva Cotización / Orden de Venta</h3>
-                  <p className="text-xs text-gray-500">Integrada con Business Partners e Inventario</p>
+                  <p className="text-xs text-gray-500">Integrada en tiempo real con Business Partners e Inventario por Sucursal</p>
                 </div>
-                <button onClick={() => setCreateModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+                <button type="button" onClick={closeCreateModal} className="text-gray-400 hover:text-gray-600 text-xl font-bold cursor-pointer">✕</button>
               </div>
 
               <form onSubmit={handleCreateOrder} className="space-y-4 text-sm">
-                <div className="grid grid-cols-2 gap-4">
+                {/* SELECTOR DE SUCURSAL DE VENTA / INVENTARIO EN VIVO */}
+                <div className="p-3 bg-indigo-50/80 border border-indigo-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex-1">
+                    <label className="block text-xs font-extrabold text-indigo-950 uppercase mb-1 flex items-center gap-1.5">
+                      <span>🏢</span>
+                      <span>Sucursal de Venta / Existencias en Vivo</span>
+                    </label>
+                    <select
+                      value={selectedBranch}
+                      onChange={(e) => handleBranchChange(e.target.value)}
+                      className="w-full px-3 py-2 border-2 border-indigo-300 bg-white rounded-lg text-gray-900 font-bold text-xs focus:outline-none focus:border-indigo-600 shadow-2xs"
+                    >
+                      {branches.map(b => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="bg-white border border-indigo-200 rounded-lg px-3 py-2 text-xs shrink-0 shadow-2xs">
+                    <div className="text-[10px] font-bold uppercase text-indigo-700">Existencias Actuales Sucursal</div>
+                    <div className="font-extrabold text-[#0A2540] mt-0.5">
+                      {branchInventorySummary.skusWithStock}/{branchInventorySummary.totalSkus} SKUs con stock
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-mono font-bold">
+                      {branchInventorySummary.totalUnits.toLocaleString('es-MX')} uds disponibles
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Cliente (Business Partner)</label>
                     <select
@@ -944,7 +1276,7 @@ export default function Ventas() {
                     <div className="col-span-full text-[11px] bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold px-3 py-2 rounded-lg flex items-center gap-2">
                       <span className="text-base">🏪</span>
                       <span>
-                        <strong>Modalidad Supermercado / Retail activada:</strong> Los artículos se entregan en el acto al cliente en caja. La orden se guardará automáticamente con el estado verde <strong>«Entregado»</strong>, lista para emitir el ticket/factura al instante sin pasar por flete ni bodega.
+                        <strong>Modalidad Supermercado / Retail activada:</strong> Los artículos se entregan en el acto al cliente en caja y se rebajan de las existencias de <strong>{selectedBranch}</strong>. La orden se guardará automáticamente con el estado verde <strong>«Entregado»</strong>.
                       </span>
                     </div>
                   )}
@@ -953,7 +1285,7 @@ export default function Ventas() {
                     <div className="col-span-full text-[11px] bg-amber-50 border border-amber-300 text-amber-900 font-semibold px-3 py-2 rounded-lg flex items-center gap-2">
                       <span className="text-base">📦</span>
                       <span>
-                        <strong>Modalidad Despacho Mixto activada:</strong> La mercancía pequeña/menudeo se entrega en la misma caja, y los bultos mayores (cajas, sacos o rollos) se alistan en el andén de Bodega. La orden se envía a Bodega en preparación y podrá confirmarse como <strong>«Entregado»</strong> con el botón <em>«✓ Entrega Bodega»</em> una vez que el cliente retire los bultos con su comprobante de pago.
+                        <strong>Modalidad Despacho Mixto activada:</strong> La mercancía pequeña/menudeo se entrega en caja y los bultos mayores se alistan en bodega de <strong>{selectedBranch}</strong> (con rebaja inmediata de existencias). Podrá confirmarse como <strong>«Entregado»</strong> con <em>«✓ Entrega Bodega»</em>.
                       </span>
                     </div>
                   )}
@@ -962,13 +1294,13 @@ export default function Ventas() {
                 {/* BUSCADOR RÁPIDO DE CATÁLOGO (SKU / DESCRIPCIÓN) CON PESTAÑAS */}
                 <div className="bg-slate-50 border-2 border-blue-200/80 rounded-xl p-3.5 space-y-2.5 shadow-xs">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center flex-wrap gap-2">
                       <span className="text-base">🏷️</span>
                       <span className="text-xs font-black text-[#0A2540] uppercase tracking-wide">
                         Buscar Producto en Catálogo (SKU / Descripción)
                       </span>
-                      <span className="text-[10px] bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded-full">
-                        Escriba letra o número
+                      <span className="text-[10px] bg-indigo-100 text-indigo-800 font-bold px-2 py-0.5 rounded-full border border-indigo-200">
+                        🏢 Stock: {selectedBranch}
                       </span>
                     </div>
 
@@ -1016,60 +1348,121 @@ export default function Ventas() {
                     )}
                   </div>
 
-                  {/* Notificación de Producto Agregado */}
+                  {/* Notificación de Producto Agregado / Alerta */}
                   {searchNotification && (
-                    <div className="text-xs bg-emerald-100 border border-emerald-300 text-emerald-800 font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 animate-fadeIn">
-                      <span>✓</span>
+                    <div className={`text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 animate-fadeIn border ${
+                      searchNotification.startsWith('⚠️')
+                        ? 'bg-rose-50 border-rose-300 text-rose-800'
+                        : 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                    }`}>
                       <span>{searchNotification}</span>
                     </div>
                   )}
 
                   {/* Resultados Encontrados por Letra / Número */}
                   {filteredCatalog.length > 0 && (
-                    <div className="bg-white border border-blue-200 rounded-lg p-1.5 max-h-48 overflow-y-auto divide-y divide-gray-100 shadow-xs">
+                    <div className="bg-white border border-blue-200 rounded-lg p-1.5 max-h-52 overflow-y-auto divide-y divide-gray-100 shadow-xs">
                       <div className="text-[10px] text-gray-400 uppercase font-bold px-2 py-1 flex justify-between bg-slate-50/50 rounded">
-                        <span>{searchQuery ? `Resultados para "${searchQuery}" (${filteredCatalog.length})` : `Catálogo Disponible (${filteredCatalog.length} productos)`}</span>
+                        <span>{searchQuery ? `Resultados para "${searchQuery}" (${filteredCatalog.length})` : `Catálogo en ${selectedBranch} (${filteredCatalog.length} productos)`}</span>
                         <span className="text-blue-600 font-black">Haga clic o pulse "+ Agregar"</span>
                       </div>
-                      {filteredCatalog.map(p => (
-                        <div
-                          key={p.sku}
-                          onClick={() => handleAddCatalogItem(p)}
-                          className="p-2 hover:bg-blue-50/80 rounded-md cursor-pointer transition-colors flex items-center justify-between gap-3 group"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="font-mono font-black text-xs text-blue-900 bg-blue-100 px-2 py-0.5 rounded border border-blue-200 shrink-0">
-                              {p.sku}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="font-bold text-xs text-gray-800 truncate group-hover:text-blue-700 transition-colors">
-                                {p.name}
-                              </p>
-                              <div className="flex items-center gap-2 text-[10px] text-gray-500">
-                                <span className="bg-gray-100 px-1.5 py-0.2 rounded text-gray-600 font-semibold">{p.category}</span>
-                                <span>•</span>
-                                <span className="font-semibold text-emerald-700">Stock: {p.stock} {p.unit || 'uds'}</span>
+                      {filteredCatalog.map(p => {
+                        const branchQty = getItemBranchStock(p, selectedBranch);
+                        const totalQty = Number(p.stock) || 0;
+                        const minThreshold = Number(p.minStock) || 10;
+                        const inOrderQty = stockValidation.requestedBySku.get(String(p.sku || '').trim().toUpperCase()) || 0;
+                        const otherBranches = getOtherBranchesStock(p, selectedBranch);
+                        const outOfStock = branchQty <= 0;
+                        const atLimit = !outOfStock && inOrderQty >= branchQty;
+                        const lowStock = !outOfStock && branchQty <= Math.max(3, Math.ceil(minThreshold * 0.35));
+
+                        return (
+                          <div
+                            key={p.sku}
+                            onClick={() => handleAddCatalogItem(p)}
+                            className={`p-2 rounded-md transition-colors flex items-center justify-between gap-3 group ${
+                              outOfStock
+                                ? 'bg-rose-50/40 hover:bg-rose-50/80 cursor-not-allowed'
+                                : 'hover:bg-blue-50/80 cursor-pointer'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className={`font-mono font-black text-xs px-2 py-0.5 rounded border shrink-0 ${
+                                outOfStock
+                                  ? 'text-rose-800 bg-rose-100 border-rose-200'
+                                  : 'text-blue-900 bg-blue-100 border-blue-200'
+                              }`}>
+                                {p.sku}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="font-bold text-xs text-gray-800 truncate group-hover:text-blue-700 transition-colors">
+                                  {p.name}
+                                </p>
+                                <div className="flex items-center flex-wrap gap-1.5 text-[10px] text-gray-500 mt-0.5">
+                                  <span className="bg-gray-100 px-1.5 py-0.2 rounded text-gray-600 font-semibold">{p.category}</span>
+                                  <span>•</span>
+                                  <span className={`font-bold px-1.5 py-0.2 rounded border ${
+                                    outOfStock
+                                      ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                      : lowStock
+                                      ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  }`}>
+                                    {outOfStock
+                                      ? `Sin stock en sucursal (0 ${p.unit || 'uds'})`
+                                      : `Sucursal: ${branchQty} ${p.unit || 'uds'}`}
+                                  </span>
+                                  {totalQty !== branchQty && (
+                                    <span className="text-[10px] text-slate-500 font-medium">
+                                      (Total red: {totalQty})
+                                    </span>
+                                  )}
+                                  {inOrderQty > 0 && (
+                                    <span className="bg-blue-50 text-blue-700 border border-blue-200 px-1.5 py-0.2 rounded font-bold">
+                                      En orden: {inOrderQty}
+                                    </span>
+                                  )}
+                                </div>
+                                {outOfStock && otherBranches.length > 0 && (
+                                  <div className="text-[10px] text-indigo-700 font-semibold mt-0.5">
+                                    Disponible en: {otherBranches.map(ob => `${ob.branch.split(' (')[0]} (${ob.stock})`).join(', ')}
+                                  </div>
+                                )}
                               </div>
                             </div>
-                          </div>
 
-                          <div className="flex items-center gap-3 shrink-0">
-                            <div className="text-right">
-                              <span className="text-[10px] text-gray-400 block leading-tight">Precio Ref:</span>
-                              <span className="font-mono font-extrabold text-xs text-gray-900">
-                                ${(p.price || Math.round((p.unitCost || 1200) * 1.35) || 1850).toLocaleString('es-MX')} USD
-                              </span>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <div className="text-right">
+                                <span className="text-[10px] text-gray-400 block leading-tight">Precio Ref:</span>
+                                <span className="font-mono font-extrabold text-xs text-gray-900">
+                                  ${(p.price || Math.round((p.unitCost || 1200) * 1.35) || 1850).toLocaleString('es-MX')} USD
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={outOfStock || atLimit}
+                                onClick={(e) => { e.stopPropagation(); handleAddCatalogItem(p); }}
+                                title={
+                                  outOfStock
+                                    ? `Sin existencias disponibles en ${selectedBranch}`
+                                    : atLimit
+                                    ? `Ya agregó el máximo disponible (${branchQty}) en ${selectedBranch}`
+                                    : 'Agregar a la orden'
+                                }
+                                className={`px-2.5 py-1 text-xs font-bold rounded shadow-xs transition-transform whitespace-nowrap ${
+                                  outOfStock
+                                    ? 'bg-rose-100 text-rose-600 border border-rose-200 cursor-not-allowed'
+                                    : atLimit
+                                    ? 'bg-amber-100 text-amber-700 border border-amber-200 cursor-not-allowed'
+                                    : 'bg-blue-600 hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
+                                }`}
+                              >
+                                {outOfStock ? 'Sin stock' : atLimit ? 'Tope stock' : '+ Agregar'}
+                              </button>
                             </div>
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); handleAddCatalogItem(p); }}
-                              className="px-2.5 py-1 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded shadow-xs transition-transform active:scale-95 whitespace-nowrap"
-                            >
-                              + Agregar
-                            </button>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -1083,12 +1476,12 @@ export default function Ventas() {
                 {/* Datalists para Autocompletado Nativo en las partidas */}
                 <datalist id="inventory-sku-datalist">
                   {inventoryCatalog.map(c => (
-                    <option key={c.sku} value={c.sku}>{c.name}</option>
+                    <option key={c.sku} value={c.sku}>{c.name} — Stock {selectedBranch}: {getItemBranchStock(c, selectedBranch)} {c.unit}</option>
                   ))}
                 </datalist>
                 <datalist id="inventory-desc-datalist">
                   {inventoryCatalog.map(c => (
-                    <option key={c.sku} value={c.name}>{c.sku} - ${c.price || Math.round((c.unitCost || 1200) * 1.35) || 1850}</option>
+                    <option key={c.sku} value={c.name}>{c.sku} — Stock {selectedBranch}: {getItemBranchStock(c, selectedBranch)} {c.unit}</option>
                   ))}
                 </datalist>
 
@@ -1096,9 +1489,16 @@ export default function Ventas() {
                 <div>
                   <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1 mb-2">
                     <div>
-                      <label className="text-xs font-bold text-gray-700 uppercase">Partidas de la Orden</label>
+                      <div className="flex items-center flex-wrap gap-2">
+                        <label className="text-xs font-bold text-gray-700 uppercase">
+                          Partidas de la Orden ({items.length})
+                        </label>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                          Existencias verificadas en: {selectedBranch}
+                        </span>
+                      </div>
                       {deliveryMode === 'mixto' && (
-                        <p className="text-[11px] text-amber-800 font-semibold">
+                        <p className="text-[11px] text-amber-800 font-semibold mt-0.5">
                           💡 En cada fila puede hacer clic en <strong>[🏪 Caja]</strong> o <strong>[📦 Bodega]</strong> si el producto no está en mostrador y el cliente debe recogerlo en bodega.
                         </p>
                       )}
@@ -1106,109 +1506,231 @@ export default function Ventas() {
                     <button
                       type="button"
                       onClick={handleAddItem}
-                      className="text-xs text-[#006EAD] hover:underline font-bold self-start sm:self-auto"
+                      className="text-xs text-[#006EAD] hover:underline font-bold self-start sm:self-auto cursor-pointer"
                     >
                       + Agregar Fila Manual
                     </button>
                   </div>
 
-                  <div className="space-y-2 border border-gray-200 rounded-lg p-3 bg-gray-50 max-h-56 overflow-y-auto">
-                    {items.map((it, idx) => {
-                      const loc = it.dispatchLocation || ((it.description && it.description.toLowerCase().includes('rollo')) ? 'Bodega' : 'Caja');
-                      return (
-                        <div key={idx} className="flex flex-wrap md:flex-nowrap gap-2 items-center text-xs bg-white p-2 rounded-md border border-gray-200 shadow-2xs">
-                          {/* SKU */}
-                          <input
-                            type="text"
-                            list="inventory-sku-datalist"
-                            placeholder="SKU"
-                            value={it.sku}
-                            onChange={(e) => handleItemChange(idx, 'sku', e.target.value)}
-                            className="w-28 px-2 py-1.5 border border-gray-300 rounded bg-white font-mono font-bold text-blue-900 shrink-0"
-                          />
-
-                          {/* Descripción */}
-                          <input
-                            type="text"
-                            list="inventory-desc-datalist"
-                            placeholder="Descripción"
-                            value={it.description}
-                            onChange={(e) => handleItemChange(idx, 'description', e.target.value)}
-                            className="flex-1 min-w-[130px] px-2 py-1.5 border border-gray-300 rounded bg-white"
-                          />
-
-                          {/* BOTÓN INTERACTIVO DEL CAJERO: CAJA VS BODEGA */}
-                          {deliveryMode === 'mixto' && (
-                            <button
-                              type="button"
-                              onClick={() => toggleDispatchLocation(idx)}
-                              title="Haga clic si el producto no está en piso de venta y el cliente debe retirarlo en bodega"
-                              className={`px-2 py-1.5 rounded-md font-bold text-[11px] border shrink-0 transition-all flex items-center gap-1 cursor-pointer ${
-                                loc === 'Bodega'
-                                  ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
-                                  : 'bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-200'
-                              }`}
-                            >
-                              <span>{loc === 'Bodega' ? '📦 Bodega' : '🏪 Caja'}</span>
-                              <span className="text-[9px] text-gray-500 font-normal underline">cambiar</span>
-                            </button>
-                          )}
-
-                          {/* Cantidad */}
-                          <div className="w-16 shrink-0">
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              placeholder="Cant"
-                              value={it.quantity}
-                              onFocus={(e) => e.target.select()}
-                              onBlur={() => {
-                                if (!it.quantity || Number(it.quantity) <= 0) {
-                                  handleItemChange(idx, 'quantity', '1');
-                                }
-                              }}
-                              onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
-                              className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white font-mono text-right"
-                            />
-                          </div>
-
-                          {/* Precio */}
-                          <div className="w-20 shrink-0">
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              placeholder="P. Unit"
-                              value={it.unitPrice}
-                              onFocus={(e) => e.target.select()}
-                              onBlur={() => {
-                                if (it.unitPrice === '' || Number(it.unitPrice) < 0) {
-                                  handleItemChange(idx, 'unitPrice', '0');
-                                }
-                              }}
-                              onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.value)}
-                              className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white font-mono text-right"
-                            />
-                          </div>
-
-                          {/* Subtotal */}
-                          <div className="w-16 text-right font-mono font-bold text-gray-700 text-xs shrink-0">
-                            ${((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0)).toLocaleString('es-MX')}
-                          </div>
-
-                          {/* Eliminar */}
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveItem(idx)}
-                            className="text-red-500 hover:text-red-700 font-bold px-1 text-center shrink-0 cursor-pointer"
+                  <div className="space-y-2 border border-gray-200 rounded-lg p-3 bg-gray-50 max-h-64 overflow-y-auto">
+                    {items.length === 0 ? (
+                      <div className="py-6 text-center text-xs text-gray-500 border border-dashed border-gray-300 rounded-lg bg-white">
+                        <div className="text-lg mb-1">🛒</div>
+                        <p className="font-semibold text-gray-700">No hay partidas agregadas a esta orden.</p>
+                        <p className="text-[11px] text-gray-400 mt-0.5">
+                          Seleccione productos en el buscador superior o pulse <strong>"+ Agregar Fila Manual"</strong>.
+                        </p>
+                      </div>
+                    ) : (
+                      items.map((it, idx) => {
+                        const loc = it.dispatchLocation || ((it.description && it.description.toLowerCase().includes('rollo')) ? 'Bodega' : 'Caja');
+                        const st = stockValidation.lineStates[idx] || {};
+                        const isRowError = Boolean(st.isInsufficient || st.emptySku);
+                        return (
+                          <div
+                            key={idx}
+                            className={`rounded-lg border p-2.5 shadow-2xs space-y-2 transition-colors ${
+                              isRowError
+                                ? 'bg-rose-50/70 border-rose-400'
+                                : 'bg-white border-gray-200'
+                            }`}
                           >
-                            ✕
-                          </button>
-                        </div>
-                      );
-                    })}
+                            <div className="flex flex-wrap md:flex-nowrap gap-2 items-center text-xs">
+                              {/* SKU */}
+                              <input
+                                type="text"
+                                list="inventory-sku-datalist"
+                                placeholder="SKU"
+                                value={it.sku}
+                                onChange={(e) => handleItemChange(idx, 'sku', e.target.value)}
+                                className={`w-28 px-2 py-1.5 border rounded bg-white font-mono font-bold shrink-0 ${
+                                  st.emptySku || st.notFound ? 'border-rose-500 text-rose-800' : 'border-gray-300 text-blue-900'
+                                }`}
+                              />
+
+                              {/* Descripción */}
+                              <input
+                                type="text"
+                                list="inventory-desc-datalist"
+                                placeholder="Descripción"
+                                value={it.description}
+                                onChange={(e) => handleItemChange(idx, 'description', e.target.value)}
+                                className="flex-1 min-w-[130px] px-2 py-1.5 border border-gray-300 rounded bg-white"
+                              />
+
+                              {/* BOTÓN INTERACTIVO DEL CAJERO: CAJA VS BODEGA */}
+                              {deliveryMode === 'mixto' && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDispatchLocation(idx)}
+                                  title="Haga clic si el producto no está en piso de venta y el cliente debe retirarlo en bodega"
+                                  className={`px-2 py-1.5 rounded-md font-bold text-[11px] border shrink-0 transition-all flex items-center gap-1 cursor-pointer ${
+                                    loc === 'Bodega'
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
+                                      : 'bg-emerald-100 text-emerald-900 border-emerald-300 hover:bg-emerald-200'
+                                  }`}
+                                >
+                                  <span>{loc === 'Bodega' ? '📦 Bodega' : '🏪 Caja'}</span>
+                                  <span className="text-[9px] text-gray-500 font-normal underline">cambiar</span>
+                                </button>
+                              )}
+
+                              {/* Cantidad */}
+                              <div className="w-20 shrink-0">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  pattern="[0-9]*"
+                                  placeholder="Cant"
+                                  value={it.quantity}
+                                  onFocus={(e) => e.target.select()}
+                                  onBlur={() => {
+                                    if (!it.quantity || Number(it.quantity) <= 0) {
+                                      handleItemChange(idx, 'quantity', '1');
+                                    }
+                                  }}
+                                  onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
+                                  className={`w-full px-2 py-1.5 border rounded font-mono text-right ${
+                                    st.isInsufficient && !st.emptySku
+                                      ? 'border-rose-500 bg-rose-50 text-rose-800 font-extrabold ring-1 ring-rose-300'
+                                      : 'border-gray-300 bg-white'
+                                  }`}
+                                />
+                              </div>
+
+                              {/* Precio */}
+                              <div className="w-20 shrink-0">
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="P. Unit"
+                                  value={it.unitPrice}
+                                  onFocus={(e) => e.target.select()}
+                                  onBlur={() => {
+                                    if (it.unitPrice === '' || Number(it.unitPrice) < 0) {
+                                      handleItemChange(idx, 'unitPrice', '0');
+                                    }
+                                  }}
+                                  onChange={(e) => handleItemChange(idx, 'unitPrice', e.target.value)}
+                                  className="w-full px-2 py-1.5 border border-gray-300 rounded bg-white font-mono text-right"
+                                />
+                              </div>
+
+                              {/* Subtotal */}
+                              <div className="w-20 text-right font-mono font-bold text-gray-700 text-xs shrink-0">
+                                ${((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0)).toLocaleString('es-MX')}
+                              </div>
+
+                              {/* Eliminar */}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveItem(idx)}
+                                className="text-red-500 hover:text-red-700 font-bold px-1 text-center shrink-0 cursor-pointer"
+                                title="Eliminar partida"
+                              >
+                                ✕
+                              </button>
+                            </div>
+
+                            {/* BARRA DE EXISTENCIAS ACTUALES DE LA SUCURSAL POR PARTIDA */}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-gray-200/70 text-[11px]">
+                              {st.emptySku ? (
+                                <span className="text-rose-700 font-bold">
+                                  ⚠️ Ingrese o seleccione un SKU válido del catálogo para verificar existencias en {selectedBranch}.
+                                </span>
+                              ) : st.isService ? (
+                                <span className="text-indigo-700 font-semibold">
+                                  🛠️ Servicio (no requiere inventario físico en sucursal).
+                                </span>
+                              ) : st.notFound ? (
+                                <span className="text-rose-700 font-bold">
+                                  ❌ SKU "{it.sku}" no registrado en el inventario de {selectedBranch} (0 existencias disponibles).
+                                </span>
+                              ) : st.isInsufficient ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                                  <div className="text-rose-800 font-bold">
+                                    ⚠️ Inventario insuficiente en <span className="underline">{selectedBranch}</span>: solicita <span className="font-mono">{st.requestedForSku.toLocaleString('es-MX')}</span>, existencia actual: <span className="font-mono">{st.availableInBranch.toLocaleString('es-MX')} {st.unit}</span> (faltan <span className="font-mono">{st.missing.toLocaleString('es-MX')}</span>).
+                                  </div>
+                                  <div className="flex items-center flex-wrap gap-1.5">
+                                    {st.availableInBranch > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleAdjustLineToMaxStock(idx, st.availableInBranch)}
+                                        className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
+                                      >
+                                        Ajustar a máx. ({st.availableInBranch})
+                                      </button>
+                                    )}
+                                    {st.otherBranches && st.otherBranches.length > 0 && (
+                                      <span className="text-[10px] text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded font-semibold">
+                                        Otras sucursales: {st.otherBranches.map(ob => `${ob.branch.split(' (')[0]} (${ob.stock})`).join(' · ')}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap items-center justify-between gap-2 w-full text-emerald-800">
+                                  <span className="font-bold">
+                                    ✓ Existencia en {selectedBranch}: <span className="font-mono">{st.availableInBranch.toLocaleString('es-MX')} {st.unit}</span>
+                                  </span>
+                                  <div className="flex items-center gap-2 text-[10px]">
+                                    <span className="bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-semibold">
+                                      Quedarán tras venta: <span className="font-mono font-bold">{st.remainingAfter.toLocaleString('es-MX')} {st.unit}</span>
+                                    </span>
+                                    {st.totalStock !== st.availableInBranch && (
+                                      <span className="text-slate-500 font-medium">
+                                        Total empresa: {st.totalStock.toLocaleString('es-MX')} {st.unit}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
+
+                {/* ALERTA CONSOLIDADA DE INVENTARIO INSUFICIENTE EN SUCURSAL */}
+                {stockValidation.insufficientItems.length > 0 && (
+                  <div className="bg-rose-50 border-2 border-rose-400 rounded-xl p-3.5 text-xs text-rose-900 space-y-1.5 shadow-xs">
+                    <div className="font-extrabold text-rose-950 flex items-center gap-2">
+                      <span className="text-base">🚫</span>
+                      <span>No hay suficiente inventario en {selectedBranch} para realizar esta venta</span>
+                    </div>
+                    <ul className="list-disc pl-5 space-y-1 text-[11px]">
+                      {stockValidation.insufficientItems.map(ins => (
+                        <li key={ins.sku}>
+                          <strong className="font-mono">{ins.sku}</strong> ({ins.description}):{' '}
+                          {ins.notFound ? (
+                            <span>No existe en el catálogo de inventario (0 existencias en sucursal).</span>
+                          ) : (
+                            <span>
+                              Solicita <strong>{ins.requested.toLocaleString('es-MX')} {ins.unit}</strong>, pero la existencia actual en sucursal es <strong>{ins.availableInBranch.toLocaleString('es-MX')} {ins.unit}</strong> (faltan <strong>{ins.missing.toLocaleString('es-MX')} {ins.unit}</strong>).
+                              {ins.otherBranches && ins.otherBranches.length > 0 && (
+                                <span className="text-indigo-800 font-semibold">
+                                  {' '}Stock en otras sucursales: {ins.otherBranches.map(ob => `${ob.branch.split(' (')[0]} (${ob.stock})`).join(', ')}.
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] text-rose-700 font-semibold pt-0.5">
+                      Reduzca la cantidad solicitada, cambie de sucursal o registre una entrada en el Módulo de Inventario para continuar.
+                    </p>
+                  </div>
+                )}
+
+                {orderError && (
+                  <div className="bg-red-50 border border-red-300 text-red-800 rounded-lg px-3 py-2 text-xs font-bold flex items-center justify-between gap-2">
+                    <span>⚠️ {orderError}</span>
+                    <button type="button" onClick={() => setOrderError('')} className="text-red-700 hover:text-red-900 font-black">✕</button>
+                  </div>
+                )}
 
                 {/* Resumen Totales */}
                 <div className="bg-blue-50/50 p-4 rounded-lg space-y-1 text-right text-xs">
@@ -1222,22 +1744,31 @@ export default function Ventas() {
                 <div className="flex justify-end gap-2 pt-3 border-t">
                   <button
                     type="button"
-                    onClick={() => setCreateModalOpen(false)}
-                    className="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg"
+                    onClick={closeCreateModal}
+                    className="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
+                    disabled={items.length === 0 || hasStockBlocker || submittingOrder}
                     className={`px-5 py-2 text-sm text-white font-bold rounded-lg shadow-sm transition ${
-                      deliveryMode === 'mostrador' 
-                        ? 'bg-emerald-600 hover:bg-emerald-700' 
+                      items.length === 0 || hasStockBlocker || submittingOrder
+                        ? 'bg-gray-400 cursor-not-allowed opacity-80'
+                        : deliveryMode === 'mostrador' 
+                        ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer' 
                         : deliveryMode === 'mixto'
-                        ? 'bg-amber-600 hover:bg-amber-700'
-                        : 'bg-[#006EAD] hover:bg-[#005587]'
+                        ? 'bg-amber-600 hover:bg-amber-700 cursor-pointer'
+                        : 'bg-[#006EAD] hover:bg-[#005587] cursor-pointer'
                     }`}
                   >
-                    {deliveryMode === 'mostrador' 
+                    {submittingOrder
+                      ? 'Procesando...'
+                      : hasStockBlocker
+                      ? '🚫 Inventario Insuficiente en Sucursal'
+                      : items.length === 0
+                      ? 'Agregue al menos 1 producto'
+                      : deliveryMode === 'mostrador' 
                       ? '🏪 Registrar Venta Entregada en Caja' 
                       : deliveryMode === 'mixto'
                       ? '📦 Registrar Despacho Mixto (Caja + Bodega)'
@@ -1262,9 +1793,17 @@ export default function Ventas() {
               </div>
 
               <div className="space-y-3 text-xs">
-                <div className="p-3 bg-gray-50 rounded-lg">
-                  <span className="font-bold text-gray-400 uppercase">Destino de Entrega:</span>
-                  <p className="text-gray-800 text-sm mt-0.5">{selectedOrder.deliveryAddress}</p>
+                <div className="p-3 bg-gray-50 rounded-lg space-y-1">
+                  {selectedOrder.branch && (
+                    <div>
+                      <span className="font-bold text-gray-400 uppercase">Sucursal de Venta / Inventario:</span>
+                      <p className="text-indigo-900 font-bold text-xs mt-0.5">🏢 {selectedOrder.branch}</p>
+                    </div>
+                  )}
+                  <div>
+                    <span className="font-bold text-gray-400 uppercase">Destino de Entrega:</span>
+                    <p className="text-gray-800 text-sm mt-0.5">{selectedOrder.deliveryAddress}</p>
+                  </div>
                 </div>
 
                 <div>
@@ -1406,6 +1945,10 @@ export default function Ventas() {
                   <div className="flex justify-between">
                     <span>CÓDIGO:</span>
                     <span>{printOrder.clientCode}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>SUCURSAL:</span>
+                    <span className="font-bold truncate max-w-[190px] text-[9px]">{printOrder.branch || DEFAULT_BRANCHES[0]}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>ENTREGA:</span>

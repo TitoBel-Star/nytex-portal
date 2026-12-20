@@ -2,9 +2,35 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import DteKardexReceptionPanel from '../components/DteKardexReceptionPanel';
 
+const DEFAULT_BRANCHES = [
+  'Sucursal Central (San Salvador)',
+  'Sucursal Norte (Santa Ana)',
+  'Sucursal Oriente (San Miguel)',
+  'Sucursal Occidente (Sonsonate)'
+];
+
+const getShortBranchLabel = (branchName) => {
+  if (!branchName) return 'Central';
+  if (branchName.includes('Central')) return 'Central';
+  if (branchName.includes('Norte')) return 'Norte';
+  if (branchName.includes('Oriente')) return 'Oriente';
+  if (branchName.includes('Occidente')) return 'Occidente';
+  return branchName.split(' (')[0];
+};
+
+const getItemBranchQty = (item, branch) => {
+  if (!item) return 0;
+  if (item.branchStock && typeof item.branchStock === 'object' && Object.keys(item.branchStock).length > 0) {
+    return Number(item.branchStock[branch]) || 0;
+  }
+  return branch === DEFAULT_BRANCHES[0] ? (Number(item.stock) || 0) : 0;
+};
+
 export default function InventoryView() {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
+  const [branches, setBranches] = useState(DEFAULT_BRANCHES);
+  const [branchFilter, setBranchFilter] = useState('Todas');
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState('Todas');
   const [searchTerm, setSearchTerm] = useState('');
@@ -22,18 +48,21 @@ export default function InventoryView() {
   const [newMinStock, setNewMinStock] = useState(50);
   const [newUnit, setNewUnit] = useState('kg');
   const [newUnitCost, setNewUnitCost] = useState(120);
+  const [newBranch, setNewBranch] = useState(DEFAULT_BRANCHES[0]);
   const [newWarehouse, setNewWarehouse] = useState('Almacén de Materias Primas');
   const [newLocation, setNewLocation] = useState('Rack A-05');
 
   // Modal Ingreso / Entrada de Stock a SKU Existente
   const [inboundModalOpen, setInboundModalOpen] = useState(false);
   const [inboundItemId, setInboundItemId] = useState('');
+  const [inboundBranch, setInboundBranch] = useState(DEFAULT_BRANCHES[0]);
   const [inboundQuantity, setInboundQuantity] = useState('');
   const [inboundReason, setInboundReason] = useState('Entrada Directa / Recepción de Almacén');
 
   // Modal Salida / Ajuste de Merma
   const [outboundModalOpen, setOutboundModalOpen] = useState(false);
   const [outboundItemId, setOutboundItemId] = useState('');
+  const [outboundBranch, setOutboundBranch] = useState(DEFAULT_BRANCHES[0]);
   const [outboundQuantity, setOutboundQuantity] = useState('');
   const [outboundReason, setOutboundReason] = useState('Merma por Defecto de Calidad / Desecho');
   const [outboundReference, setOutboundReference] = useState('');
@@ -169,10 +198,19 @@ export default function InventoryView() {
 
   const fetchItems = async () => {
     try {
-      const res = await fetch('/api/inventario/items');
+      const [res, resBr] = await Promise.all([
+        fetch(`/api/inventario/items?_t=${Date.now()}`, { cache: 'no-store' }),
+        fetch('/api/inventario/branches', { cache: 'no-store' }).catch(() => null)
+      ]);
       if (res.ok) {
         const data = await res.json();
         setItems(data);
+      }
+      if (resBr && resBr.ok) {
+        const brData = await resBr.json();
+        if (Array.isArray(brData.branches) && brData.branches.length > 0) {
+          setBranches(brData.branches);
+        }
       }
     } catch (err) {
       console.error('Error fetching inventory items:', err);
@@ -190,7 +228,8 @@ export default function InventoryView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           quantity: parseFloat(inboundQuantity),
-          reason: inboundReason
+          reason: inboundReason,
+          branch: inboundBranch
         })
       });
       const data = await res.json();
@@ -218,7 +257,8 @@ export default function InventoryView() {
         body: JSON.stringify({
           quantity: parseFloat(outboundQuantity),
           reason: outboundReason,
-          reference: outboundReference
+          reference: outboundReference,
+          branch: outboundBranch
         })
       });
       const data = await res.json();
@@ -303,7 +343,15 @@ export default function InventoryView() {
       fetchDtePendingCount();
     };
     window.addEventListener('nytex:data-sync', onSync);
-    return () => window.removeEventListener('nytex:data-sync', onSync);
+    let channel;
+    try {
+      channel = new BroadcastChannel('nytex_sales_sync');
+      channel.onmessage = () => fetchItems();
+    } catch (_) {}
+    return () => {
+      window.removeEventListener('nytex:data-sync', onSync);
+      if (channel) channel.close();
+    };
   }, []);
 
   const handleCreateItem = async (e) => {
@@ -320,6 +368,7 @@ export default function InventoryView() {
           minStock: parseFloat(newMinStock),
           unit: newUnit,
           unitCost: parseFloat(newUnitCost),
+          branch: newBranch,
           warehouse: newWarehouse,
           location: newLocation,
           status: parseFloat(newStock) > parseFloat(newMinStock) ? 'Óptimo' : 'Bajo Stock'
@@ -639,16 +688,30 @@ export default function InventoryView() {
                 <option value="Óptimo">Solo Óptimo</option>
                 <option value="Bajo Stock">Solo Bajo Stock (Críticos)</option>
               </select>
+
+              {/* Filtro Sucursal */}
+              <select
+                value={branchFilter}
+                onChange={(e) => setBranchFilter(e.target.value)}
+                className="px-2.5 py-1.5 bg-indigo-50 border border-indigo-200 rounded-lg text-xs font-bold text-indigo-900 focus:outline-none focus:border-indigo-500"
+                title="Ver existencias consolidadas o por sucursal específica"
+              >
+                <option value="Todas">🏢 Todas las Sucursales (Total)</option>
+                {branches.map(b => (
+                  <option key={b} value={b}>🏢 {b}</option>
+                ))}
+              </select>
             </div>
 
             <div className="text-xs text-gray-500 flex items-center gap-2">
               <span>Mostrando <strong className="text-gray-800">{filteredItems.length}</strong> de <strong className="text-gray-800">{items.length}</strong> items</span>
-              {(searchTerm || activeCategory !== 'Todas' || statusFilter !== 'Todos') && (
+              {(searchTerm || activeCategory !== 'Todas' || statusFilter !== 'Todos' || branchFilter !== 'Todas') && (
                 <button
                   onClick={() => {
                     setSearchTerm('');
                     setActiveCategory('Todas');
                     setStatusFilter('Todos');
+                    setBranchFilter('Todas');
                   }}
                   className="text-xs text-[#006EAD] hover:underline font-bold"
                 >
@@ -697,7 +760,42 @@ export default function InventoryView() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right font-mono font-extrabold text-gray-900 text-base">
-                        {it.stock} <span className="text-xs font-normal text-gray-500">{it.unit}</span>
+                        {branchFilter === 'Todas' ? (
+                          <div>
+                            <div>
+                              {it.stock} <span className="text-xs font-normal text-gray-500">{it.unit}</span>
+                            </div>
+                            {it.branchStock && typeof it.branchStock === 'object' && Object.keys(it.branchStock).length > 0 && (
+                              <div className="flex flex-wrap justify-end gap-1 mt-1 font-sans">
+                                {branches.map(b => {
+                                  const q = getItemBranchQty(it, b);
+                                  return (
+                                    <span
+                                      key={b}
+                                      title={`${b}: ${q} ${it.unit}`}
+                                      className={`text-[9px] px-1.5 py-0.5 rounded border font-bold ${
+                                        q > 0
+                                          ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                          : 'bg-gray-50 text-gray-400 border-gray-200'
+                                      }`}
+                                    >
+                                      {getShortBranchLabel(b)}: {q}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div>
+                            <div className={getItemBranchQty(it, branchFilter) <= 0 ? 'text-rose-600' : 'text-indigo-900'}>
+                              {getItemBranchQty(it, branchFilter)} <span className="text-xs font-normal text-gray-500">{it.unit}</span>
+                            </div>
+                            <div className="text-[10px] font-sans font-semibold text-gray-400">
+                              Total red: {it.stock} {it.unit}
+                            </div>
+                          </div>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-right font-mono text-xs text-gray-500">
                         {it.minStock} {it.unit}
@@ -911,17 +1009,18 @@ export default function InventoryView() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Costo Unitario ($ USD)</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      required
-                      value={newUnitCost}
-                      onChange={(e) => setNewUnitCost(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm"
-                    />
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Sucursal Inicial</label>
+                    <select
+                      value={newBranch}
+                      onChange={(e) => setNewBranch(e.target.value)}
+                      className="w-full px-3 py-2 border border-indigo-300 bg-indigo-50/40 rounded-lg text-gray-900 font-semibold text-xs focus:outline-none focus:border-indigo-600"
+                    >
+                      {branches.map(b => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Ubicación / Rack</label>
@@ -932,6 +1031,18 @@ export default function InventoryView() {
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Costo Unitario ($ USD)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    required
+                    value={newUnitCost}
+                    onChange={(e) => setNewUnitCost(e.target.value)}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm"
+                  />
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t">
@@ -986,9 +1097,23 @@ export default function InventoryView() {
                   </select>
                 </div>
 
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Sucursal Destino</label>
+                  <select
+                    value={inboundBranch}
+                    onChange={(e) => setInboundBranch(e.target.value)}
+                    className="w-full px-3 py-2 border border-indigo-300 bg-indigo-50/40 rounded-lg text-gray-900 font-semibold text-sm focus:outline-none focus:border-indigo-600"
+                  >
+                    {branches.map(b => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </div>
+
                 {(() => {
                   const selected = items.find(it => String(it.id) === String(inboundItemId));
                   if (!selected) return null;
+                  const branchQty = getItemBranchQty(selected, inboundBranch);
                   return (
                     <div className="bg-blue-50/60 p-3 rounded-lg border border-blue-200 text-xs space-y-1">
                       <div className="flex justify-between">
@@ -1000,8 +1125,12 @@ export default function InventoryView() {
                         <span className="font-mono text-gray-800">{selected.warehouse} ({selected.location})</span>
                       </div>
                       <div className="flex justify-between border-t border-blue-200 pt-1">
-                        <span className="text-gray-600">Existencia previa:</span>
-                        <span className="font-mono font-bold text-[#006EAD] text-sm">{selected.stock} {selected.unit}</span>
+                        <span className="text-gray-600">Existencia en {inboundBranch}:</span>
+                        <span className="font-mono font-bold text-[#006EAD] text-sm">{branchQty} {selected.unit}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-gray-500">
+                        <span>Total consolidado empresa:</span>
+                        <span className="font-mono font-semibold">{selected.stock} {selected.unit}</span>
                       </div>
                     </div>
                   );
@@ -1088,9 +1217,23 @@ export default function InventoryView() {
                   </select>
                 </div>
 
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Sucursal Origen</label>
+                  <select
+                    value={outboundBranch}
+                    onChange={(e) => setOutboundBranch(e.target.value)}
+                    className="w-full px-3 py-2 border border-rose-300 bg-rose-50/30 rounded-lg text-gray-900 font-semibold text-sm focus:outline-none focus:border-rose-600"
+                  >
+                    {branches.map(b => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </div>
+
                 {(() => {
                   const selected = items.find(it => String(it.id) === String(outboundItemId));
                   if (!selected) return null;
+                  const branchQty = getItemBranchQty(selected, outboundBranch);
                   return (
                     <div className="bg-rose-50/60 p-3 rounded-lg border border-rose-200 text-xs space-y-1">
                       <div className="flex justify-between">
@@ -1102,8 +1245,12 @@ export default function InventoryView() {
                         <span className="font-mono text-gray-800">{selected.warehouse} ({selected.location})</span>
                       </div>
                       <div className="flex justify-between border-t border-rose-200 pt-1">
-                        <span className="text-gray-600">Existencia actual disponible:</span>
-                        <span className="font-mono font-bold text-rose-700 text-sm">{selected.stock} {selected.unit}</span>
+                        <span className="text-gray-600">Disponible en {outboundBranch}:</span>
+                        <span className="font-mono font-bold text-rose-700 text-sm">{branchQty} {selected.unit}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-gray-500">
+                        <span>Total consolidado empresa:</span>
+                        <span className="font-mono font-semibold">{selected.stock} {selected.unit}</span>
                       </div>
                     </div>
                   );
@@ -1222,6 +1369,23 @@ export default function InventoryView() {
                       <span className="block text-gray-500">Costo Prom. (CPP): ${Number(kardexData.item.unitCost || 0).toFixed(4)}</span>
                     </div>
                   </div>
+
+                  {/* Existencias Actuales por Sucursal */}
+                  {kardexData.item.branchStock && typeof kardexData.item.branchStock === 'object' && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      {branches.map(b => {
+                        const qty = getItemBranchQty(kardexData.item, b);
+                        return (
+                          <div key={b} className={`p-2.5 rounded-lg border ${qty > 0 ? 'bg-indigo-50/60 border-indigo-200' : 'bg-gray-50 border-gray-200'}`}>
+                            <div className="text-[10px] font-bold text-gray-500 truncate" title={b}>🏢 {b}</div>
+                            <div className={`text-sm font-mono font-extrabold mt-0.5 ${qty > 0 ? 'text-indigo-900' : 'text-rose-600'}`}>
+                              {qty} <span className="text-[10px] font-normal">{kardexData.item.unit}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* Tabla de Movimientos */}
                   <div className="border border-gray-200 rounded-xl overflow-hidden">

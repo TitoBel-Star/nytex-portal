@@ -158,10 +158,19 @@ const BusinessPartner = sequelize.define('BusinessPartner', {
 // --- MODELOS DEL CIRCUITO COMERCIAL (O2C) ---
 // ==========================================
 
+const DEFAULT_BRANCHES = [
+  'Sucursal Central (San Salvador)',
+  'Sucursal Norte (Santa Ana)',
+  'Sucursal Oriente (San Miguel)',
+  'Sucursal Occidente (Sonsonate)'
+];
+const DEFAULT_BRANCH = DEFAULT_BRANCHES[0];
+
 const SaleOrder = sequelize.define('SaleOrder', {
   orderCode: { type: DataTypes.STRING, unique: true, allowNull: false },
   clientCode: { type: DataTypes.STRING, allowNull: false },
   clientName: { type: DataTypes.STRING, allowNull: false },
+  branch: { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH },
   deliveryAddress: { type: DataTypes.STRING },
   items: { type: DataTypes.JSON, defaultValue: [] },
   subtotal: { type: DataTypes.FLOAT, defaultValue: 0 },
@@ -177,6 +186,7 @@ const SaleOrder = sequelize.define('SaleOrder', {
   paymentMethod: { type: DataTypes.STRING, defaultValue: 'Por Definir' },
   amountReceived: { type: DataTypes.FLOAT, defaultValue: 0 },
   changeGiven: { type: DataTypes.FLOAT, defaultValue: 0 },
+  stockDeducted: { type: DataTypes.BOOLEAN, defaultValue: false },
   originDealId: { type: DataTypes.INTEGER, allowNull: true },
   originCrmTitle: { type: DataTypes.STRING, allowNull: true }
 });
@@ -242,6 +252,7 @@ const InventoryItem = sequelize.define('InventoryItem', {
     defaultValue: 'Materia Prima' 
   },
   stock: { type: DataTypes.FLOAT, defaultValue: 0 },
+  branchStock: { type: DataTypes.JSON, defaultValue: {} },
   reserved: { type: DataTypes.FLOAT, defaultValue: 0 },
   minStock: { type: DataTypes.FLOAT, defaultValue: 10 },
   unit: { type: DataTypes.STRING, defaultValue: 'unidades' },
@@ -257,7 +268,8 @@ const InventoryItem = sequelize.define('InventoryItem', {
 const InventoryMovement = sequelize.define('InventoryMovement', {
   itemId: { type: DataTypes.INTEGER, allowNull: false },
   sku: { type: DataTypes.STRING, allowNull: false },
-  type: { type: DataTypes.STRING, allowNull: false }, // 'ENTRADA', 'SALIDA_MERMA', 'ALTA_CATALOGO', 'AJUSTE'
+  branch: { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH },
+  type: { type: DataTypes.STRING, allowNull: false }, // 'ENTRADA', 'SALIDA_MERMA', 'SALIDA_VENTA', 'ENTRADA_ANULACION', 'ALTA_CATALOGO', 'AJUSTE'
   quantity: { type: DataTypes.FLOAT, allowNull: false },
   previousStock: { type: DataTypes.FLOAT, allowNull: false },
   newStock: { type: DataTypes.FLOAT, allowNull: false },
@@ -266,6 +278,238 @@ const InventoryMovement = sequelize.define('InventoryMovement', {
   reference: { type: DataTypes.STRING, defaultValue: '' },
   user: { type: DataTypes.STRING, defaultValue: 'Operador Almacén' }
 });
+
+// =========================================================================
+// --- HELPERS DE EXISTENCIAS POR SUCURSAL & VALIDACIÓN DE VENTAS ---
+// =========================================================================
+
+function inferBranchFromWarehouse(warehouseName) {
+  const w = String(warehouseName || '').toLowerCase();
+  if (w.includes('norte') || w.includes('santa ana')) return DEFAULT_BRANCHES[1];
+  if (w.includes('oriente') || w.includes('san miguel')) return DEFAULT_BRANCHES[2];
+  if (w.includes('occidente') || w.includes('sonsonate')) return DEFAULT_BRANCHES[3];
+  return DEFAULT_BRANCH;
+}
+
+function parseRawBranchStock(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return { ...raw };
+  }
+  return {};
+}
+
+function normalizeBranchStock(rawBranchStock, totalStock = 0, warehouse = '') {
+  const parsed = parseRawBranchStock(rawBranchStock);
+  const result = {};
+  DEFAULT_BRANCHES.forEach(b => {
+    result[b] = 0;
+  });
+
+  const existingKeys = Object.keys(parsed).filter(k => k && String(k).trim());
+  if (existingKeys.length === 0) {
+    const targetBranch = inferBranchFromWarehouse(warehouse);
+    result[targetBranch] = Math.max(0, Math.round((Number(totalStock) || 0) * 10000) / 10000);
+    return result;
+  }
+
+  for (const [k, v] of Object.entries(parsed)) {
+    const cleanKey = String(k || '').trim();
+    if (!cleanKey) continue;
+    const num = Number(v);
+    result[cleanKey] = Number.isFinite(num) && num > 0 ? Math.round(num * 10000) / 10000 : 0;
+  }
+
+  return result;
+}
+
+function sumBranchStock(branchStockObj) {
+  const total = Object.values(branchStockObj || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
+  return Math.max(0, Math.round(total * 10000) / 10000);
+}
+
+function getStockForBranch(item, branch = DEFAULT_BRANCH) {
+  const bs = normalizeBranchStock(item.branchStock, item.stock, item.warehouse);
+  const cleanBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const val = Number(bs[cleanBranch]);
+  return Number.isFinite(val) ? Math.max(0, Math.round(val * 10000) / 10000) : 0;
+}
+
+function applyBranchStockDelta(item, branch, delta) {
+  const cleanBranch = String(branch || inferBranchFromWarehouse(item.warehouse) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const bs = normalizeBranchStock(item.branchStock, item.stock, item.warehouse);
+  const prevBranchQty = Number(bs[cleanBranch]) || 0;
+  const nextBranchQty = Math.max(0, Math.round((prevBranchQty + (Number(delta) || 0)) * 10000) / 10000);
+  bs[cleanBranch] = nextBranchQty;
+  const newTotal = sumBranchStock(bs);
+  item.branchStock = bs;
+  if (typeof item.changed === 'function') {
+    item.changed('branchStock', true);
+  }
+  item.stock = newTotal;
+  item.status = newTotal <= 0 ? 'Agotado' : (newTotal <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
+  return { branch: cleanBranch, prevBranchQty, nextBranchQty, newTotal, branchStock: bs };
+}
+
+function serializeInventoryItem(item) {
+  const plain = typeof item.toJSON === 'function' ? item.toJSON() : { ...item };
+  plain.branchStock = normalizeBranchStock(plain.branchStock, plain.stock, plain.warehouse);
+  return plain;
+}
+
+async function validateOrderStockForBranch(items, branch = DEFAULT_BRANCH, transaction = null) {
+  const cleanBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const allItems = await InventoryItem.findAll(transaction ? { transaction } : {});
+  const bySku = new Map();
+  for (const inv of allItems) {
+    bySku.set(String(inv.sku || '').trim().toUpperCase(), inv);
+  }
+
+  // Agrupar cantidades solicitadas por SKU (por si el mismo SKU aparece en múltiples filas)
+  const aggregated = new Map();
+  for (const line of (items || [])) {
+    const rawSku = String(line.sku || '').trim();
+    const skuKey = rawSku.toUpperCase();
+    const qty = Number(line.quantity) || 0;
+    if (!skuKey || qty <= 0) continue;
+    if (skuKey.startsWith('SRV-')) continue;
+    if (!aggregated.has(skuKey)) {
+      aggregated.set(skuKey, {
+        sku: rawSku,
+        description: line.description || line.name || rawSku,
+        requested: 0
+      });
+    }
+    aggregated.get(skuKey).requested = Math.round((aggregated.get(skuKey).requested + qty) * 10000) / 10000;
+  }
+
+  const insufficientItems = [];
+  const matchedPlan = [];
+
+  for (const [skuKey, reqLine] of aggregated.entries()) {
+    const inv = bySku.get(skuKey);
+    if (!inv) {
+      insufficientItems.push({
+        sku: reqLine.sku,
+        description: reqLine.description,
+        requested: reqLine.requested,
+        availableInBranch: 0,
+        totalStock: 0,
+        missing: reqLine.requested,
+        unit: 'unidades',
+        notFound: true,
+        otherBranches: []
+      });
+      continue;
+    }
+
+    if (String(inv.category || '').toLowerCase() === 'servicio') {
+      continue;
+    }
+
+    const bs = normalizeBranchStock(inv.branchStock, inv.stock, inv.warehouse);
+    const availableInBranch = Number(bs[cleanBranch]) || 0;
+    const totalStock = sumBranchStock(bs);
+    const otherBranches = Object.entries(bs)
+      .filter(([bName, bQty]) => bName !== cleanBranch && (Number(bQty) || 0) > 0)
+      .map(([bName, bQty]) => ({ branch: bName, stock: Number(bQty) || 0 }));
+
+    if (reqLine.requested > availableInBranch) {
+      insufficientItems.push({
+        sku: inv.sku,
+        description: inv.name || reqLine.description,
+        requested: reqLine.requested,
+        availableInBranch,
+        totalStock,
+        missing: Math.round((reqLine.requested - availableInBranch) * 10000) / 10000,
+        unit: inv.unit || 'unidades',
+        notFound: false,
+        otherBranches
+      });
+    } else {
+      matchedPlan.push({ inv, requested: reqLine.requested, branch: cleanBranch });
+    }
+  }
+
+  return {
+    ok: insufficientItems.length === 0,
+    branch: cleanBranch,
+    insufficientItems,
+    matchedPlan
+  };
+}
+
+async function deductOrderStockForBranch(order, branch, reasonPrefix, transaction = null) {
+  const cleanBranch = String(branch || order.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const check = await validateOrderStockForBranch(order.items || [], cleanBranch, transaction);
+  if (!check.ok) {
+    return check;
+  }
+
+  for (const step of check.matchedPlan) {
+    const inv = step.inv;
+    const prevTotal = Number(inv.stock) || 0;
+    const deltaRes = applyBranchStockDelta(inv, cleanBranch, -step.requested);
+    await inv.save(transaction ? { transaction } : {});
+
+    await InventoryMovement.create({
+      itemId: inv.id,
+      sku: inv.sku,
+      branch: cleanBranch,
+      type: 'SALIDA_VENTA',
+      quantity: step.requested,
+      previousStock: prevTotal,
+      newStock: deltaRes.newTotal,
+      unitCost: inv.unitCost || 0,
+      reason: `${reasonPrefix} (${cleanBranch}) | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty} ${inv.unit}`,
+      reference: order.orderCode,
+      user: 'NyTEX Ventas'
+    }, transaction ? { transaction } : {});
+  }
+
+  return { ok: true, branch: cleanBranch, insufficientItems: [], matchedPlan: check.matchedPlan };
+}
+
+async function restoreOrderStockForBranch(order, reasonPrefix) {
+  if (!order || !order.stockDeducted) return;
+  const cleanBranch = String(order.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+  const allItems = await InventoryItem.findAll();
+  const bySku = new Map(allItems.map(i => [String(i.sku || '').trim().toUpperCase(), i]));
+
+  for (const line of (order.items || [])) {
+    const skuKey = String(line.sku || '').trim().toUpperCase();
+    const qty = Number(line.quantity) || 0;
+    if (!skuKey || qty <= 0) continue;
+    const inv = bySku.get(skuKey);
+    if (!inv || String(inv.category || '').toLowerCase() === 'servicio') continue;
+
+    const prevTotal = Number(inv.stock) || 0;
+    const deltaRes = applyBranchStockDelta(inv, cleanBranch, qty);
+    await inv.save();
+
+    await InventoryMovement.create({
+      itemId: inv.id,
+      sku: inv.sku,
+      branch: cleanBranch,
+      type: 'ENTRADA_ANULACION',
+      quantity: qty,
+      previousStock: prevTotal,
+      newStock: deltaRes.newTotal,
+      unitCost: inv.unitCost || 0,
+      reason: `${reasonPrefix} (${cleanBranch}) | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty} ${inv.unit}`,
+      reference: order.orderCode,
+      user: 'NyTEX Ventas'
+    });
+  }
+}
 
 const PurchaseOrder = sequelize.define('PurchaseOrder', {
   poCode: { type: DataTypes.STRING, unique: true, allowNull: false },
@@ -2454,25 +2698,55 @@ app.delete('/api/ventas/orders/clear-all', handleClearAllVentas);
 app.post('/api/ventas/orders', async (req, res) => {
   try {
     const { 
-      clientCode, clientName, deliveryAddress, items, paymentTerms, deliveryMode,
+      clientCode, clientName, branch, deliveryAddress, items, paymentTerms, deliveryMode,
       paymentMethod, amountReceived, changeGiven, originDealId, originCrmTitle, status: reqStatus
     } = req.body;
-    const count = await SaleOrder.count();
-    const orderCode = `SO-2026-${String(count + 1).padStart(3, '0')}`;
+
+    const selectedBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Debe agregar al menos una partida (producto) a la orden de venta.' });
+    }
 
     let subtotal = 0;
     const formattedItems = (items || []).map(item => {
-      const itemSub = (Number(item.quantity) || 1) * (Number(item.unitPrice) || 0);
+      const qty = Number(item.quantity) || 1;
+      const price = Number(item.unitPrice) || 0;
+      const itemSub = Math.round(qty * price * 100) / 100;
       subtotal += itemSub;
       return { 
-        sku: item.sku || 'SKU-GEN',
+        sku: String(item.sku || 'SKU-GEN').trim(),
         description: item.description || item.name || 'Producto / Servicio',
-        quantity: Number(item.quantity) || 1,
-        unitPrice: Number(item.unitPrice) || 0,
+        quantity: qty,
+        unitPrice: price,
         dispatchLocation: item.dispatchLocation || 'Caja',
         subtotal: itemSub 
       };
     });
+
+    // Validación estricta de existencias actuales de la sucursal (evita sobreventa)
+    const shouldEnforceStock = !originDealId;
+    if (shouldEnforceStock) {
+      const stockCheck = await validateOrderStockForBranch(formattedItems, selectedBranch);
+      if (!stockCheck.ok) {
+        const detailLines = stockCheck.insufficientItems.map(it => (
+          it.notFound
+            ? `${it.sku} (no registrado en catálogo de inventario)`
+            : `${it.sku} (${it.description}): solicita ${it.requested} ${it.unit}, existencia en ${selectedBranch}: ${it.availableInBranch} ${it.unit}`
+        ));
+        return res.status(400).json({
+          error: `Inventario insuficiente en ${selectedBranch}. ${detailLines.join(' | ')}`,
+          code: 'INSUFFICIENT_STOCK',
+          branch: selectedBranch,
+          insufficientItems: stockCheck.insufficientItems
+        });
+      }
+    }
+
+    const maxId = (await SaleOrder.max('id')) || 0;
+    const count = await SaleOrder.count();
+    const nextSeq = Math.max(count, maxId) + 1;
+    const orderCode = `SO-2026-${String(nextSeq).padStart(3, '0')}`;
 
     const tax = Math.round(subtotal * 0.13 * 100) / 100;
     const total = Math.round((subtotal + tax) * 100) / 100;
@@ -2484,19 +2758,22 @@ app.post('/api/ventas/orders', async (req, res) => {
     if (!reqStatus) {
       if (deliveryMode === 'mostrador') {
         status = 'Entregado';
-        defaultAddress = 'Mostrador / Caja Principal (Entrega Inmediata)';
+        defaultAddress = `Mostrador / Caja (${selectedBranch})`;
         defaultTerms = 'Contado / Anticipado';
       } else if (deliveryMode === 'mixto') {
         status = 'En Preparación WMS';
-        defaultAddress = 'Caja (Menudeo) + Andén Bodega (Bultos Grandes)';
+        defaultAddress = `Caja + Andén Bodega (${selectedBranch})`;
         defaultTerms = 'Contado / Anticipado';
       }
     }
+
+    const deductImmediately = shouldEnforceStock && (deliveryMode === 'mostrador' || deliveryMode === 'mixto');
 
     const newOrder = await SaleOrder.create({
       orderCode,
       clientCode: clientCode || 'BP-001',
       clientName: clientName || 'Cliente General',
+      branch: selectedBranch,
       deliveryAddress: deliveryAddress || defaultAddress,
       items: formattedItems,
       subtotal,
@@ -2508,9 +2785,21 @@ app.post('/api/ventas/orders', async (req, res) => {
       paymentMethod: paymentMethod || (paymentTerms === 'Contado / Anticipado' || paymentTerms === 'Contado' ? 'Efectivo' : 'Crédito'),
       amountReceived: Number(amountReceived) || 0,
       changeGiven: Number(changeGiven) || 0,
+      stockDeducted: false,
       originDealId: originDealId || null,
       originCrmTitle: originCrmTitle || null
     });
+
+    if (deductImmediately) {
+      const reasonPrefix = deliveryMode === 'mostrador'
+        ? `Venta Mostrador - Orden ${orderCode}`
+        : `Venta Despacho Mixto - Orden ${orderCode}`;
+      const deductRes = await deductOrderStockForBranch(newOrder, selectedBranch, reasonPrefix);
+      if (deductRes.ok) {
+        newOrder.stockDeducted = true;
+        await newOrder.save();
+      }
+    }
 
     // Si es despacho mixto, se genera la orden de alistamiento en rampa en WMS (solo para los productos de Bodega)
     if (deliveryMode === 'mixto') {
@@ -2522,7 +2811,7 @@ app.post('/api/ventas/orders', async (req, res) => {
         taskCode,
         orderCode,
         clientName: clientName || 'Cliente General',
-        warehouse: 'Bodega Central - Andén Rampa Retiro',
+        warehouse: `${selectedBranch} - Andén Rampa Retiro`,
         zone: 'Rampa de Entrega Mostrador',
         items: itemsForWms,
         operator: 'Carlos Almacenista',
@@ -2548,6 +2837,13 @@ app.post('/api/ventas/orders/:orderCode/cancel', async (req, res) => {
       return res.status(400).json({ error: 'No se puede cancelar una orden ya facturada (Folio: ' + order.invoiceCode + '). Requiere nota de crédito en CxC.' });
     }
 
+    let restoredStock = false;
+    if (order.stockDeducted && order.status !== 'Cancelada') {
+      await restoreOrderStockForBranch(order, `Reingreso por Anulación de Orden ${orderCode}`);
+      order.stockDeducted = false;
+      restoredStock = true;
+    }
+
     order.status = 'Cancelada';
     await order.save();
 
@@ -2560,7 +2856,9 @@ app.post('/api/ventas/orders/:orderCode/cancel', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Orden ${orderCode} ha sido cancelada exitosamente.` + (reason ? ` Motivo: ${reason}` : ''),
+      message: `Orden ${orderCode} ha sido cancelada exitosamente.` +
+        (restoredStock ? ` Se reintegró el stock a ${order.branch || DEFAULT_BRANCH}.` : '') +
+        (reason ? ` Motivo: ${reason}` : ''),
       order
     });
   } catch (error) {
@@ -2601,6 +2899,23 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
     const order = await SaleOrder.findOne({ where: { orderCode } });
     if (!order) return res.status(404).json({ error: 'Orden no encontrada' });
 
+    const orderBranch = order.branch || DEFAULT_BRANCH;
+    if (!order.stockDeducted && !order.originDealId) {
+      const deductRes = await deductOrderStockForBranch(order, orderBranch, `Confirmación Orden de Venta ${orderCode}`);
+      if (!deductRes.ok) {
+        const detailLines = deductRes.insufficientItems.map(it =>
+          `${it.sku}: solicita ${it.requested} ${it.unit}, disponible en ${orderBranch}: ${it.availableInBranch} ${it.unit}`
+        );
+        return res.status(400).json({
+          error: `No se puede confirmar ${orderCode}: inventario insuficiente en ${orderBranch}. ${detailLines.join(' | ')}`,
+          code: 'INSUFFICIENT_STOCK',
+          branch: orderBranch,
+          insufficientItems: deductRes.insufficientItems
+        });
+      }
+      order.stockDeducted = true;
+    }
+
     order.status = 'En Preparación WMS';
     await order.save();
 
@@ -2613,7 +2928,7 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
         taskCode,
         orderCode,
         clientName: order.clientName,
-        warehouse: 'Bodega Central Monterrey',
+        warehouse: orderBranch,
         zone: 'Zona A - Racks 02-05',
         items: order.items,
         operator: 'Carlos Almacenista',
@@ -2623,7 +2938,7 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Orden ${orderCode} confirmada exitosamente. Se generó la orden de preparación ${wmsTask.taskCode} en WMS.`,
+      message: `Orden ${orderCode} confirmada exitosamente en ${orderBranch}. Stock descontado en Kardex y tarea ${wmsTask.taskCode} creada en WMS.`,
       order,
       wmsTask
     });
@@ -2641,6 +2956,23 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
 
     if (order.isInvoiced) {
       return res.status(400).json({ error: 'Esta orden ya fue facturada con folio ' + order.invoiceCode });
+    }
+
+    const orderBranch = order.branch || DEFAULT_BRANCH;
+    if (!order.stockDeducted && !order.originDealId) {
+      const deductRes = await deductOrderStockForBranch(order, orderBranch, `Facturación Orden de Venta ${orderCode}`);
+      if (!deductRes.ok) {
+        const detailLines = deductRes.insufficientItems.map(it =>
+          `${it.sku}: solicita ${it.requested} ${it.unit}, disponible en ${orderBranch}: ${it.availableInBranch} ${it.unit}`
+        );
+        return res.status(400).json({
+          error: `No se puede facturar ${orderCode}: inventario insuficiente en ${orderBranch}. ${detailLines.join(' | ')}`,
+          code: 'INSUFFICIENT_STOCK',
+          branch: orderBranch,
+          insufficientItems: deductRes.insufficientItems
+        });
+      }
+      order.stockDeducted = true;
     }
 
     const cxcCount = await AccountReceivable.count();
@@ -3034,10 +3366,26 @@ app.get('/api/circuit/produccion/summary', async (req, res) => {
   }
 });
 
+app.get('/api/inventario/branches', async (req, res) => {
+  try {
+    const items = await InventoryItem.findAll({ attributes: ['branchStock', 'warehouse'] });
+    const branchSet = new Set(DEFAULT_BRANCHES);
+    for (const it of items) {
+      const bs = parseRawBranchStock(it.branchStock);
+      Object.keys(bs).forEach(k => {
+        if (k && String(k).trim()) branchSet.add(String(k).trim());
+      });
+    }
+    res.json({ branches: Array.from(branchSet), defaultBranch: DEFAULT_BRANCH });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.get('/api/inventario/items', async (req, res) => {
   try {
     const items = await InventoryItem.findAll({ order: [['id', 'ASC']] });
-    res.json(items);
+    res.json(items.map(serializeInventoryItem));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -3045,22 +3393,40 @@ app.get('/api/inventario/items', async (req, res) => {
 
 app.post('/api/inventario/items', async (req, res) => {
   try {
-    const newItem = await InventoryItem.create(req.body);
+    const body = { ...(req.body || {}) };
+    const targetBranch = String(body.branch || inferBranchFromWarehouse(body.warehouse) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+    const rawStock = parseFloat(body.stock) || 0;
+    let bs;
+    if (body.branchStock && typeof body.branchStock === 'object' && Object.keys(body.branchStock).length > 0) {
+      bs = normalizeBranchStock(body.branchStock, rawStock, body.warehouse);
+    } else {
+      bs = {};
+      DEFAULT_BRANCHES.forEach(b => { bs[b] = 0; });
+      bs[targetBranch] = Math.max(0, Math.round(rawStock * 10000) / 10000);
+    }
+    const finalStock = sumBranchStock(bs);
+    const minStock = parseFloat(body.minStock) || 10;
+    body.branchStock = bs;
+    body.stock = finalStock;
+    body.status = finalStock <= 0 ? 'Agotado' : (finalStock <= minStock ? 'Bajo Stock' : 'Óptimo');
+
+    const newItem = await InventoryItem.create(body);
     if (newItem.stock > 0) {
       await InventoryMovement.create({
         itemId: newItem.id,
         sku: newItem.sku,
+        branch: targetBranch,
         type: 'ALTA_CATALOGO',
         quantity: newItem.stock,
         previousStock: 0,
         newStock: newItem.stock,
         unitCost: newItem.unitCost || 0,
-        reason: 'Alta de SKU con Existencia Inicial',
+        reason: `Alta de SKU con Existencia Inicial (${targetBranch})`,
         reference: `ALTA-${newItem.sku}`,
         user: 'Control de Inventarios'
       });
     }
-    res.status(201).json(newItem);
+    res.status(201).json(serializeInventoryItem(newItem));
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
@@ -3069,7 +3435,7 @@ app.post('/api/inventario/items', async (req, res) => {
 app.post('/api/inventario/items/:id/inbound', async (req, res) => {
   try {
     const { id } = req.params;
-    const { quantity, reason = 'Ingreso Directo de Almacén' } = req.body;
+    const { quantity, reason = 'Ingreso Directo de Almacén', branch } = req.body;
     const qty = parseFloat(quantity);
     if (isNaN(qty) || qty <= 0) {
       return res.status(400).json({ error: 'La cantidad ingresada debe ser un número mayor a cero' });
@@ -3079,28 +3445,29 @@ app.post('/api/inventario/items/:id/inbound', async (req, res) => {
       return res.status(404).json({ error: 'SKU / Material no encontrado en inventario' });
     }
 
-    const prevStock = item.stock;
-    item.stock = Math.round((item.stock + qty) * 100) / 100;
-    item.status = item.stock > item.minStock ? 'Óptimo' : 'Bajo Stock';
+    const targetBranch = String(branch || inferBranchFromWarehouse(item.warehouse) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+    const prevStock = Number(item.stock) || 0;
+    const deltaRes = applyBranchStockDelta(item, targetBranch, qty);
     await item.save();
 
     await InventoryMovement.create({
       itemId: item.id,
       sku: item.sku,
+      branch: targetBranch,
       type: 'ENTRADA',
       quantity: qty,
       previousStock: prevStock,
-      newStock: item.stock,
+      newStock: deltaRes.newTotal,
       unitCost: item.unitCost || 0,
-      reason,
+      reason: `${reason} (${targetBranch} | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty})`,
       reference: `REC-${Date.now().toString().slice(-4)}`,
       user: 'Operador Almacén'
     });
 
     res.json({
       success: true,
-      message: `Se registraron exitosamente +${qty} ${item.unit} al SKU ${item.sku} (${item.name}). Existencia actual: ${item.stock} ${item.unit}. Motivo: ${reason}`,
-      item
+      message: `Se registraron exitosamente +${qty} ${item.unit} al SKU ${item.sku} (${item.name}) en ${targetBranch}. Stock en sucursal: ${deltaRes.nextBranchQty} ${item.unit} | Total empresa: ${item.stock} ${item.unit}.`,
+      item: serializeInventoryItem(item)
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -3110,7 +3477,7 @@ app.post('/api/inventario/items/:id/inbound', async (req, res) => {
 app.post('/api/inventario/items/:id/outbound', async (req, res) => {
   try {
     const { id } = req.params;
-    const { quantity, reason = 'Merma / Desecho Operativo', reference = '' } = req.body;
+    const { quantity, reason = 'Merma / Desecho Operativo', reference = '', branch } = req.body;
     const qty = parseFloat(quantity);
     if (isNaN(qty) || qty <= 0) {
       return res.status(400).json({ error: 'La cantidad a rebajar debe ser un número mayor a cero' });
@@ -3119,32 +3486,37 @@ app.post('/api/inventario/items/:id/outbound', async (req, res) => {
     if (!item) {
       return res.status(404).json({ error: 'SKU / Material no encontrado en inventario' });
     }
-    if (item.stock < qty) {
-      return res.status(400).json({ error: `Existencias insuficientes. Stock actual: ${item.stock} ${item.unit}` });
+
+    const targetBranch = String(branch || inferBranchFromWarehouse(item.warehouse) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+    const branchAvailable = getStockForBranch(item, targetBranch);
+    if (branchAvailable < qty) {
+      return res.status(400).json({
+        error: `Existencias insuficientes en ${targetBranch}. Stock en sucursal: ${branchAvailable} ${item.unit} (Total empresa: ${item.stock} ${item.unit}).`
+      });
     }
 
-    const prevStock = item.stock;
-    item.stock = Math.round((item.stock - qty) * 100) / 100;
-    item.status = item.stock <= 0 ? 'Agotado' : (item.stock <= item.minStock ? 'Bajo Stock' : 'Óptimo');
+    const prevStock = Number(item.stock) || 0;
+    const deltaRes = applyBranchStockDelta(item, targetBranch, -qty);
     await item.save();
 
     await InventoryMovement.create({
       itemId: item.id,
       sku: item.sku,
+      branch: targetBranch,
       type: 'SALIDA_MERMA',
       quantity: qty,
       previousStock: prevStock,
-      newStock: item.stock,
+      newStock: deltaRes.newTotal,
       unitCost: item.unitCost || 0,
-      reason,
+      reason: `${reason} (${targetBranch} | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty})`,
       reference: reference || `AJ-SAL-${Date.now().toString().slice(-4)}`,
       user: 'Supervisor de Planta'
     });
 
     res.json({
       success: true,
-      message: `Se rebajaron exitosamente -${qty} ${item.unit} del SKU ${item.sku}. Nuevo stock: ${item.stock} ${item.unit}. Motivo: ${reason}`,
-      item
+      message: `Se rebajaron exitosamente -${qty} ${item.unit} del SKU ${item.sku} en ${targetBranch}. Stock en sucursal: ${deltaRes.nextBranchQty} ${item.unit} | Total empresa: ${item.stock} ${item.unit}.`,
+      item: serializeInventoryItem(item)
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -3170,6 +3542,7 @@ app.get('/api/inventario/items/:id/kardex', async (req, res) => {
           id: 1,
           itemId: item.id,
           sku: item.sku,
+          branch: inferBranchFromWarehouse(item.warehouse),
           type: 'SALDO_INICIAL',
           quantity: item.stock,
           previousStock: 0,
@@ -3184,7 +3557,7 @@ app.get('/api/inventario/items/:id/kardex', async (req, res) => {
     }
 
     res.json({
-      item,
+      item: serializeInventoryItem(item),
       movements
     });
   } catch (error) {
@@ -3209,6 +3582,11 @@ app.post('/api/inventario/items/batch', async (req, res) => {
       const stock = parseFloat(raw.stock) || 0;
       const minStock = parseFloat(raw.minStock) || 10;
       const unitCost = parseFloat(raw.unitCost) || 0;
+      const warehouseName = raw.warehouse || 'Almacén de Materias Primas';
+      const targetBranch = String(raw.branch || inferBranchFromWarehouse(warehouseName) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+      const initBs = {};
+      DEFAULT_BRANCHES.forEach(b => { initBs[b] = 0; });
+      initBs[targetBranch] = Math.max(0, Math.round(stock * 10000) / 10000);
       const status = stock > minStock ? 'Óptimo' : (stock > 0 ? 'Bajo Stock' : 'Agotado');
 
       const [item, created] = await InventoryItem.findOrCreate({
@@ -3218,11 +3596,12 @@ app.post('/api/inventario/items/batch', async (req, res) => {
           name: String(raw.name).trim(),
           category: raw.category || 'Materia Prima',
           stock,
+          branchStock: initBs,
           reserved: 0,
           minStock,
           unit: raw.unit || 'kg',
           unitCost,
-          warehouse: raw.warehouse || 'Almacén de Materias Primas',
+          warehouse: warehouseName,
           location: raw.location || 'Rack General',
           status
         }
@@ -3233,7 +3612,13 @@ app.post('/api/inventario/items/batch', async (req, res) => {
       } else {
         if (raw.name) item.name = String(raw.name).trim();
         if (raw.category) item.category = raw.category;
-        if (raw.stock !== undefined && !isNaN(parseFloat(raw.stock))) item.stock = stock;
+        if (raw.stock !== undefined && !isNaN(parseFloat(raw.stock))) {
+          const bs = normalizeBranchStock(item.branchStock, item.stock, item.warehouse);
+          bs[targetBranch] = Math.max(0, Math.round(stock * 10000) / 10000);
+          item.branchStock = bs;
+          item.changed('branchStock', true);
+          item.stock = sumBranchStock(bs);
+        }
         if (raw.minStock !== undefined && !isNaN(parseFloat(raw.minStock))) item.minStock = minStock;
         if (raw.unitCost !== undefined && !isNaN(parseFloat(raw.unitCost))) item.unitCost = unitCost;
         if (raw.unit) item.unit = raw.unit;
@@ -3315,8 +3700,7 @@ app.post('/api/compras/orders/:poCode/receive', async (req, res) => {
     for (const item of (po.items || [])) {
       const invItem = await InventoryItem.findOne({ where: { sku: item.sku } });
       if (invItem) {
-        invItem.stock = Math.round((invItem.stock + item.quantity) * 100) / 100;
-        invItem.status = invItem.stock > invItem.minStock ? 'Óptimo' : 'Bajo Stock';
+        applyBranchStockDelta(invItem, inferBranchFromWarehouse(invItem.warehouse), item.quantity);
         await invItem.save();
       }
     }
@@ -3433,8 +3817,7 @@ app.post('/api/produccion/orders/:opCode/start', async (req, res) => {
             error: `Stock insuficiente de materia prima ${inv.name} (${inv.sku}). Se requieren ${required} ${inv.unit} y solo hay ${inv.stock} en inventario. Genere una Orden de Compra en NyTEX Compras [3].`
           });
         }
-        inv.stock = Math.round((inv.stock - required) * 100) / 100;
-        inv.status = inv.stock > inv.minStock ? 'Óptimo' : 'Bajo Stock';
+        applyBranchStockDelta(inv, inferBranchFromWarehouse(inv.warehouse), -required);
         await inv.save();
         const cost = required * (inv.unitCost || 100);
         totalCostConsumed += cost;
@@ -3482,8 +3865,7 @@ app.post('/api/produccion/orders/:opCode/complete', async (req, res) => {
     const ptItem = await InventoryItem.findOne({ where: { sku: op.productSku } });
     let totalCostPT = 0;
     if (ptItem) {
-      ptItem.stock = Math.round((ptItem.stock + op.targetQuantity) * 100) / 100;
-      ptItem.status = ptItem.stock > ptItem.minStock ? 'Óptimo' : 'Bajo Stock';
+      applyBranchStockDelta(ptItem, inferBranchFromWarehouse(ptItem.warehouse), op.targetQuantity);
       await ptItem.save();
       totalCostPT = op.targetQuantity * (ptItem.unitCost || 1200);
     }
@@ -9225,6 +9607,11 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       }
 
       if (documentAction !== 'ENTRADA_COMPRA' || kardexQty > 0) {
+        const dteBranch = inferBranchFromWarehouse(lineWarehouse || item.warehouse);
+        const stockDelta = roundMoney4(newStock - prevStock);
+        if (stockDelta !== 0) {
+          applyBranchStockDelta(item, dteBranch, stockDelta);
+        }
         item.stock = newStock;
         item.unitCost = newAvgCost;
         item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
@@ -9233,6 +9620,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         movement = await InventoryMovement.create({
           itemId: item.id,
           sku: item.sku,
+          branch: dteBranch,
           type: movType,
           quantity: kardexQty,
           previousStock: prevStock,
@@ -9530,6 +9918,8 @@ app.post('/api/inventario/dte-receptions/:id/resolve-shortage', async (req, res)
           ? incomingUnitCost
           : (newStock > 0 ? roundMoney4(((prevStock * prevUnitCost) + (kardexQty * incomingUnitCost)) / newStock) : prevUnitCost);
 
+        const shortageBranch = inferBranchFromWarehouse(item.warehouse);
+        applyBranchStockDelta(item, shortageBranch, kardexQty);
         item.stock = newStock;
         item.unitCost = newAvgCost;
         item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
@@ -9538,6 +9928,7 @@ app.post('/api/inventario/dte-receptions/:id/resolve-shortage', async (req, res)
         const mov = await InventoryMovement.create({
           itemId: item.id,
           sku: item.sku,
+          branch: shortageBranch,
           type: 'ENTRADA_FALTANTE_DTE',
           quantity: kardexQty,
           previousStock: prevStock,
@@ -14464,6 +14855,10 @@ async function startServer() {
         await ensurePgCol('DteKardexReceptions', 'shortageResolutionJournalCode', { type: DataTypes.STRING, allowNull: true });
         await ensurePgCol('DteKardexReceptions', 'shortageCreditNoteRef', { type: DataTypes.STRING, allowNull: true });
         await ensurePgCol('DteKardexReceptions', 'shortageResolvedAt', { type: DataTypes.STRING, allowNull: true });
+        await ensurePgCol('SaleOrders', 'branch', { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH });
+        await ensurePgCol('SaleOrders', 'stockDeducted', { type: DataTypes.BOOLEAN, defaultValue: false });
+        await ensurePgCol('InventoryItems', 'branchStock', { type: DataTypes.JSON, defaultValue: {} });
+        await ensurePgCol('InventoryMovements', 'branch', { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH });
         console.log('✅ PostgreSQL conectado, sincronizado y migrado con éxito (Persistencia 100% activa).');
       } catch (pgMigErr) {
         console.log('⚠️ Aviso en migración segura PostgreSQL:', pgMigErr.message);
@@ -14483,11 +14878,22 @@ async function startServer() {
       if (!bpCols.includes('accountingCode')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN accountingCode VARCHAR(255)");
 
       const soCols = (await sequelize.query("PRAGMA table_info(SaleOrders)"))[0].map(c => c.name);
+      if (!soCols.includes('branch')) await sequelize.query(`ALTER TABLE SaleOrders ADD COLUMN branch VARCHAR(255) DEFAULT '${DEFAULT_BRANCH}'`);
+      if (!soCols.includes('stockDeducted')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN stockDeducted TINYINT(1) DEFAULT 0");
       if (!soCols.includes('paymentMethod')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN paymentMethod VARCHAR(255) DEFAULT 'Por Definir'");
       if (!soCols.includes('amountReceived')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN amountReceived FLOAT DEFAULT 0");
       if (!soCols.includes('changeGiven')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN changeGiven FLOAT DEFAULT 0");
       if (!soCols.includes('originDealId')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originDealId INTEGER");
       if (!soCols.includes('originCrmTitle')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originCrmTitle VARCHAR(255)");
+
+      const invCols = (await sequelize.query("PRAGMA table_info(InventoryItems)"))[0].map(c => c.name);
+      if (invCols.length > 0 && !invCols.includes('branchStock')) {
+        await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
+      }
+      const invMovCols = (await sequelize.query("PRAGMA table_info(InventoryMovements)"))[0].map(c => c.name);
+      if (invMovCols.length > 0 && !invMovCols.includes('branch')) {
+        await sequelize.query(`ALTER TABLE InventoryMovements ADD COLUMN branch VARCHAR(255) DEFAULT '${DEFAULT_BRANCH}'`);
+      }
 
       const cols = (await sequelize.query("PRAGMA table_info(AccountPayables)"))[0].map(c => c.name);
       if (!cols.includes('invoiceNumber')) await sequelize.query("ALTER TABLE AccountPayables ADD COLUMN invoiceNumber VARCHAR(255)");
@@ -14826,11 +15232,22 @@ async function startServer() {
     // Migración segura de columnas en SaleOrders y BusinessPartners (SQLite)
     if (sequelize.getDialect() === 'sqlite') try {
       const soCols = (await sequelize.query("PRAGMA table_info(SaleOrders)"))[0].map(c => c.name);
+      if (!soCols.includes('branch')) await sequelize.query(`ALTER TABLE SaleOrders ADD COLUMN branch VARCHAR(255) DEFAULT '${DEFAULT_BRANCH}'`);
+      if (!soCols.includes('stockDeducted')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN stockDeducted TINYINT(1) DEFAULT 0");
       if (!soCols.includes('paymentMethod')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN paymentMethod VARCHAR(255) DEFAULT 'Por Definir'");
       if (!soCols.includes('amountReceived')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN amountReceived FLOAT DEFAULT 0");
       if (!soCols.includes('changeGiven')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN changeGiven FLOAT DEFAULT 0");
       if (!soCols.includes('originDealId')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originDealId INTEGER");
       if (!soCols.includes('originCrmTitle')) await sequelize.query("ALTER TABLE SaleOrders ADD COLUMN originCrmTitle VARCHAR(255)");
+
+      const invCols = (await sequelize.query("PRAGMA table_info(InventoryItems)"))[0].map(c => c.name);
+      if (invCols.length > 0 && !invCols.includes('branchStock')) {
+        await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
+      }
+      const invMovCols = (await sequelize.query("PRAGMA table_info(InventoryMovements)"))[0].map(c => c.name);
+      if (invMovCols.length > 0 && !invMovCols.includes('branch')) {
+        await sequelize.query(`ALTER TABLE InventoryMovements ADD COLUMN branch VARCHAR(255) DEFAULT '${DEFAULT_BRANCH}'`);
+      }
 
       const bpCols = (await sequelize.query("PRAGMA table_info(BusinessPartners)"))[0].map(c => c.name);
       if (!bpCols.includes('taxId')) await sequelize.query("ALTER TABLE BusinessPartners ADD COLUMN taxId VARCHAR(255) DEFAULT 'RFC-GENERICO'");
@@ -14849,6 +15266,100 @@ async function startServer() {
         { code: 'BP-005', name: 'Químicos y Componentes Globales S.A.', type: 'Proveedor', contactName: 'Laura Vega', email: 'lvega@quimicoscorp.com', phone: '33-3333-2222', address: 'Guadalajara, Jalisco', balance: -18000 }
       ]);
       console.log('Seed: Business Partners insertados.');
+    }
+
+    // Seed 1.B: Catálogo Base de Inventario con Existencias por Sucursal (si está vacío) + Backfill branchStock
+    try {
+      const invCount = await InventoryItem.count();
+      if (invCount === 0) {
+        const seedInventory = [
+          {
+            sku: 'PT-TEL-101', name: 'Lote Producto Terminado Estándar Alfa', category: 'Producto Terminado',
+            stock: 35, minStock: 10, unit: 'rollos', unitCost: 1370, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-01', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 20, 'Sucursal Norte (Santa Ana)': 8, 'Sucursal Oriente (San Miguel)': 5, 'Sucursal Occidente (Sonsonate)': 2 }
+          },
+          {
+            sku: 'PT-POP-102', name: 'Lote Producto Terminado Modelo Estándar', category: 'Producto Terminado',
+            stock: 15, minStock: 8, unit: 'unidades', unitCost: 1590, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-02', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 8, 'Sucursal Norte (Santa Ana)': 4, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 0 }
+          },
+          {
+            sku: 'PT-RIB-103', name: 'Lote Producto Terminado Modelo Reforzado', category: 'Producto Terminado',
+            stock: 22, minStock: 10, unit: 'unidades', unitCost: 1445, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-03', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 12, 'Sucursal Norte (Santa Ana)': 5, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 2 }
+          },
+          {
+            sku: 'PT-FLE-104', name: 'Lote Producto Terminado Modelo Industrial', category: 'Producto Terminado',
+            stock: 18, minStock: 8, unit: 'unidades', unitCost: 2075, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-04', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 10, 'Sucursal Norte (Santa Ana)': 5, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 0 }
+          },
+          {
+            sku: 'PT-PIQ-105', name: 'Lote Producto Terminado Modelo Plus', category: 'Producto Terminado',
+            stock: 26, minStock: 10, unit: 'unidades', unitCost: 1555, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-05', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 14, 'Sucursal Norte (Santa Ana)': 6, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 2 }
+          },
+          {
+            sku: 'SKU-TEL-01', name: 'Lote Producto Terminado Serie 100', category: 'Producto Terminado',
+            stock: 45, minStock: 15, unit: 'unidades', unitCost: 1370, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-06', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 25, 'Sucursal Norte (Santa Ana)': 10, 'Sucursal Oriente (San Miguel)': 6, 'Sucursal Occidente (Sonsonate)': 4 }
+          },
+          {
+            sku: 'SKU-TEL-02', name: 'Lote Producto Terminado Serie 200', category: 'Producto Terminado',
+            stock: 32, minStock: 12, unit: 'unidades', unitCost: 1370, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-07', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 18, 'Sucursal Norte (Santa Ana)': 7, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 3 }
+          },
+          {
+            sku: 'SKU-TEL-03', name: 'Lote Producto Terminado Serie 300', category: 'Producto Terminado',
+            stock: 60, minStock: 15, unit: 'unidades', unitCost: 1318, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-08', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 35, 'Sucursal Norte (Santa Ana)': 12, 'Sucursal Oriente (San Miguel)': 8, 'Sucursal Occidente (Sonsonate)': 5 }
+          },
+          {
+            sku: 'SKU-MEZ-01', name: 'Lote Producto Terminado Serie 400', category: 'Producto Terminado',
+            stock: 28, minStock: 10, unit: 'unidades', unitCost: 1778, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-09', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 16, 'Sucursal Norte (Santa Ana)': 6, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 2 }
+          },
+          {
+            sku: 'SKU-MEZ-02', name: 'Lote Producto Terminado Serie 500', category: 'Producto Terminado',
+            stock: 19, minStock: 8, unit: 'unidades', unitCost: 1963, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-10', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 11, 'Sucursal Norte (Santa Ana)': 4, 'Sucursal Oriente (San Miguel)': 4, 'Sucursal Occidente (Sonsonate)': 0 }
+          },
+          {
+            sku: 'SKU-POL-01', name: 'Lote Producto Terminado Compuesto', category: 'Producto Terminado',
+            stock: 55, minStock: 15, unit: 'unidades', unitCost: 1074, warehouse: 'Almacén de Producto Terminado', location: 'Rack PT-11', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 30, 'Sucursal Norte (Santa Ana)': 12, 'Sucursal Oriente (San Miguel)': 8, 'Sucursal Occidente (Sonsonate)': 5 }
+          },
+          {
+            sku: 'MP-HIL-01', name: 'Materia Prima Base MP-01', category: 'Materia Prima',
+            stock: 120, minStock: 50, unit: 'kg', unitCost: 281, warehouse: 'Almacén de Materias Primas', location: 'Rack MP-01', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 75, 'Sucursal Norte (Santa Ana)': 25, 'Sucursal Oriente (San Miguel)': 15, 'Sucursal Occidente (Sonsonate)': 5 }
+          },
+          {
+            sku: 'MP-POL-02', name: 'Materia Prima Sintética MP-02', category: 'Materia Prima',
+            stock: 450, minStock: 100, unit: 'kg', unitCost: 178, warehouse: 'Almacén de Materias Primas', location: 'Rack MP-02', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 260, 'Sucursal Norte (Santa Ana)': 95, 'Sucursal Oriente (San Miguel)': 60, 'Sucursal Occidente (Sonsonate)': 35 }
+          },
+          {
+            sku: 'MP-TIN-03', name: 'Compuesto Reactivo Azul Marino', category: 'Insumo Químico',
+            stock: 18, minStock: 10, unit: 'litros', unitCost: 363, warehouse: 'Almacén de Químicos', location: 'Estante Q-03', status: 'Óptimo',
+            branchStock: { 'Sucursal Central (San Salvador)': 10, 'Sucursal Norte (Santa Ana)': 5, 'Sucursal Oriente (San Miguel)': 3, 'Sucursal Occidente (Sonsonate)': 0 }
+          }
+        ];
+        await InventoryItem.bulkCreate(seedInventory);
+        console.log('Seed: Catálogo inicial de Inventario multi-sucursal insertado (14 SKUs).');
+      } else {
+        // Backfill branchStock para SKUs existentes sin distribución por sucursal (conservando stock exacto)
+        const existingInv = await InventoryItem.findAll();
+        for (const it of existingInv) {
+          const parsed = parseRawBranchStock(it.branchStock);
+          if (Object.keys(parsed).length === 0) {
+            it.branchStock = normalizeBranchStock(null, it.stock, it.warehouse);
+            it.changed('branchStock', true);
+            await it.save();
+          }
+        }
+      }
+    } catch (invSeedErr) {
+      console.log('Aviso inicializando inventario por sucursal:', invSeedErr.message);
     }
 
     // Seed 2: Cuentas Bancarias en Tesorería (Corriente, Ahorros, Plazo Fijo, Caja)
