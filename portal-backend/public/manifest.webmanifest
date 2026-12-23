@@ -1,0 +1,41 @@
+{
+  "id": "/app/workspace",
+  "name": "NyTEX ERP — Plataforma Empresarial Integrada",
+  "short_name": "NyTEX ERP",
+  "description": "Sistema ERP Empresarial Multimodular NyTEX con Workspace Integrado",
+  "start_url": "/app/workspace",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#07192d",
+  "theme_color": "#07192d",
+  "lang": "es",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/nytex-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/nytex-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/nytex-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/nytex-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

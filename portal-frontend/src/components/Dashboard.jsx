@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useDisplayMode } from '../context/DisplayModeContext';
 import PaymentSimulatorModal from './PaymentSimulatorModal';
 import NytexEcosistemaDiagram, { AREAS_CONFIG } from './NytexEcosistemaDiagram';
 import ModeloTransformacionNyt from './ModeloTransformacionNyt';
@@ -88,8 +89,21 @@ const phases = [
 
 export default function Dashboard() {
   const { user, login, logout } = useAuth();
+  const {
+    isApiFullscreen,
+    isF11Fullscreen,
+    isStandaloneApp,
+    toggleFullscreen,
+    enterFullscreenIfAuto,
+    canInstallPwa,
+    installPwa,
+  } = useDisplayMode();
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    document.title = 'NyTEX ERP — Portal';
+  }, []);
 
   const safeUser = user || {
     role: localStorage.getItem('nytex_role') || 'Client',
@@ -292,15 +306,44 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {canInstallPwa && (
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={installPwa}
+                  className="bg-cyan-500/20 hover:bg-cyan-500 text-cyan-200 hover:text-slate-950 border border-cyan-400/40 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                  title="Instalar NyTEX ERP como App de escritorio (sin pestañas ni barra URL)"
+                >
+                  <span>📲</span> Instalar App
+                </button>
+              )}
+              {!isStandaloneApp && (
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={toggleFullscreen}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 ${
+                    isApiFullscreen || isF11Fullscreen
+                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
+                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title={isApiFullscreen ? 'Salir de Pantalla Completa (Esc)' : 'Pantalla Completa (oculta pestañas y URL)'}
+                >
+                  <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
+                  <span>{isApiFullscreen ? 'Salir Full' : 'Pantalla Completa'}</span>
+                </button>
+              )}
               <Link
                 to={`/app/workspace?phase=${contractedPhase}`}
+                onClick={enterFullscreenIfAuto}
                 className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
               >
                 <span>🚀</span> Mi Espacio de Trabajo ({phases.find(p => p.id === contractedPhase)?.moduleCount || '7 Módulos'})
               </Link>
               <button
                 type="button"
+                data-no-auto-fs="true"
                 onClick={() => {
                   logout();
                   navigate('/login');
@@ -353,8 +396,38 @@ export default function Dashboard() {
                 🤝 Partner
               </button>
 
+              {canInstallPwa && (
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={installPwa}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-500/20 hover:bg-cyan-500 text-cyan-200 hover:text-slate-950 border border-cyan-400/40 transition-all flex items-center gap-1"
+                  title="Instalar NyTEX ERP como App de escritorio (sin pestañas ni barra URL)"
+                >
+                  <span>📲</span> Instalar App
+                </button>
+              )}
+
+              {!isStandaloneApp && (
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={toggleFullscreen}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 ${
+                    isApiFullscreen || isF11Fullscreen
+                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
+                      : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  }`}
+                  title={isApiFullscreen ? 'Salir de Pantalla Completa (Esc)' : 'Pantalla Completa (oculta pestañas y URL)'}
+                >
+                  <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
+                  <span>{isApiFullscreen ? 'Salir Full' : 'Pantalla Completa'}</span>
+                </button>
+              )}
+
               <Link
                 to="/login"
+                data-no-auto-fs="true"
                 className="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 transition-all flex items-center gap-1"
               >
                 <span>⚙️</span> Cambiar Rol
@@ -362,6 +435,7 @@ export default function Dashboard() {
 
               <button
                 type="button"
+                data-no-auto-fs="true"
                 onClick={() => {
                   logout();
                   navigate('/login');
@@ -420,7 +494,8 @@ export default function Dashboard() {
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
               <Link 
-                to={isClient ? `/app/workspace?phase=${contractedPhase}` : "/app/workspace"} 
+                to={isClient ? `/app/workspace?phase=${contractedPhase}` : "/app/workspace"}
+                onClick={enterFullscreenIfAuto}
                 className="px-6 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black rounded-xl text-sm transition-all shadow-xl shadow-teal-500/30 flex items-center justify-center gap-2 text-center group"
               >
                 <span>🚀</span>
@@ -457,6 +532,7 @@ export default function Dashboard() {
                 <Link
                   key={p.id}
                   to={`/app/workspace?phase=${p.id}`}
+                  onClick={enterFullscreenIfAuto}
                   className={`bg-white/10 hover:bg-white/25 text-${p.color}-200 px-3 py-1.5 rounded-lg font-bold transition-colors border border-${p.color}-400/30 flex items-center gap-1.5`}
                 >
                   <span>{p.name}</span> ➔

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useDisplayMode } from '../context/DisplayModeContext';
 
 // Importar todos los componentes de módulos
 import Ventas from '../modules/Ventas';
@@ -154,6 +155,16 @@ export default function PhaseWorkspaceView() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, login, logout } = useAuth();
+  const {
+    isApiFullscreen,
+    isF11Fullscreen,
+    isStandaloneApp,
+    showWorkspaceHeader,
+    toggleWorkspaceHeader,
+    toggleFullscreen,
+    canInstallPwa,
+    installPwa,
+  } = useDisplayMode();
   const [activePhase, setActivePhase] = useState(1);
   const [activeTab, setActiveTab] = useState('circuito'); // 'circuito' o moduleId
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -297,6 +308,13 @@ export default function PhaseWorkspaceView() {
   };
 
   const activeModuleObj = currentConfig.modules.find(m => m.id === activeTab);
+
+  useEffect(() => {
+    const modLabel = activeTab === 'circuito'
+      ? `Flujo Integrado (${currentConfig.name})`
+      : (activeModuleObj?.label || 'Workspace');
+    document.title = `NyTEX ERP — ${modLabel}`;
+  }, [activeTab, currentConfig.name, activeModuleObj]);
 
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-slate-100 font-sans text-slate-800 print:block print:h-auto print:w-full print:overflow-visible print:bg-white">
@@ -586,8 +604,63 @@ export default function PhaseWorkspaceView() {
                 </span>
               </div>
 
+              {/* Controles de Pantalla Completa y Barra Superior */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={toggleFullscreen}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all border flex items-center justify-center gap-1 ${
+                    isApiFullscreen || isF11Fullscreen
+                      ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40'
+                      : isStandaloneApp
+                      ? 'bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border-cyan-500/30'
+                      : 'bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  }`}
+                  title={
+                    isApiFullscreen
+                      ? 'Salir de Pantalla Completa (Esc)'
+                      : isF11Fullscreen
+                      ? 'Modo F11 activo (presione F11 para salir)'
+                      : 'Activar Pantalla Completa (oculta pestañas y barra URL del navegador)'
+                  }
+                >
+                  <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
+                  <span className="truncate">
+                    {isApiFullscreen ? 'Salir Full' : isF11Fullscreen ? 'Full F11' : isStandaloneApp ? 'Full App' : 'Completa'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={toggleWorkspaceHeader}
+                  className={`py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all border flex items-center justify-center gap-1 ${
+                    showWorkspaceHeader
+                      ? 'bg-blue-600/25 hover:bg-blue-600/40 text-blue-200 border-blue-500/40'
+                      : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
+                  }`}
+                  title={showWorkspaceHeader ? 'Ocultar barra superior del Workspace' : 'Desplegar barra superior del Workspace'}
+                >
+                  <span>{showWorkspaceHeader ? '▲' : '▼'}</span>
+                  <span className="truncate">{showWorkspaceHeader ? 'Ocultar' : 'Barra Sup.'}</span>
+                </button>
+              </div>
+
+              {canInstallPwa && (
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={installPwa}
+                  className="w-full py-1.5 px-2 rounded-lg text-[10px] font-bold bg-gradient-to-r from-cyan-500/20 to-blue-500/20 hover:from-cyan-500 hover:to-blue-500 text-cyan-200 hover:text-slate-950 border border-cyan-400/40 transition-all flex items-center justify-center gap-1.5 shadow-sm"
+                  title="Instalar NyTEX ERP como App de escritorio (ventana limpia sin pestañas ni barra de URL)"
+                >
+                  <span>📲</span>
+                  <span className="truncate">Instalar App (Sin barra URL)</span>
+                </button>
+              )}
+
               {/* Botones de Navegación Portal y Salir */}
-              <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                 <Link
                   to="/portal"
                   className="bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 px-2 rounded-lg text-[11px] font-bold text-center transition-all border border-slate-700 flex items-center justify-center gap-1"
@@ -596,6 +669,7 @@ export default function PhaseWorkspaceView() {
                 </Link>
                 <button
                   type="button"
+                  data-no-auto-fs="true"
                   onClick={() => {
                     logout();
                     navigate('/login');
@@ -607,22 +681,56 @@ export default function PhaseWorkspaceView() {
               </div>
             </>
           ) : (
-            <div className="flex flex-col items-center gap-2">
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={toggleFullscreen}
+                title={isApiFullscreen ? 'Salir de Pantalla Completa (Esc)' : 'Activar Pantalla Completa'}
+                className={`w-9 h-9 rounded-lg flex items-center justify-center text-sm font-bold border transition-colors ${
+                  isApiFullscreen || isF11Fullscreen
+                    ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                }`}
+              >
+                {isApiFullscreen ? '⤢' : '⛶'}
+              </button>
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={toggleWorkspaceHeader}
+                title={showWorkspaceHeader ? 'Ocultar barra superior' : 'Mostrar barra superior'}
+                className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center text-xs font-bold border border-slate-700"
+              >
+                {showWorkspaceHeader ? '▲' : '▼'}
+              </button>
+              {canInstallPwa && (
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={installPwa}
+                  title="Instalar NyTEX ERP como App"
+                  className="w-9 h-9 rounded-lg bg-cyan-500/20 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 flex items-center justify-center text-sm font-bold border border-cyan-400/40"
+                >
+                  📲
+                </button>
+              )}
               <Link
                 to="/portal"
                 title="Menú Principal (Portal)"
-                className="w-10 h-10 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-sm font-bold border border-slate-700"
+                className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center text-sm font-bold border border-slate-700"
               >
                 🏠
               </Link>
               <button
                 type="button"
+                data-no-auto-fs="true"
                 onClick={() => {
                   logout();
                   navigate('/login');
                 }}
                 title="Cerrar sesión"
-                className="w-10 h-10 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white flex items-center justify-center text-sm font-bold border border-rose-500/40"
+                className="w-9 h-9 rounded-lg bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white flex items-center justify-center text-sm font-bold border border-rose-500/40"
               >
                 🔒
               </button>
@@ -634,66 +742,170 @@ export default function PhaseWorkspaceView() {
       {/* ========================================================= */}
       {/* 🖥️ PANTALLA DE TRABAJO PRINCIPAL (ÁREA DERECHA AMPLIA)     */}
       {/* ========================================================= */}
-      <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-slate-50 print:block print:h-auto print:w-full print:overflow-visible print:bg-white print:p-0 print:m-0">
+      <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-slate-50 relative print:block print:h-auto print:w-full print:overflow-visible print:bg-white print:p-0 print:m-0">
         
-        {/* Barra Superior de la Pantalla de Trabajo */}
-        <header className="h-14 bg-white border-b border-slate-200/90 px-4 md:px-6 flex items-center justify-between shadow-xs flex-shrink-0 z-20 print:hidden">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-              className="text-slate-600 hover:text-slate-900 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
-              title={isSidebarCollapsed ? "Expandir menú lateral" : "Colapsar menú lateral"}
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16"></path>
-              </svg>
-            </button>
+        {/* Barra Superior de la Pantalla de Trabajo (Oculta por defecto y desplegable para máxima presentación) */}
+        {showWorkspaceHeader ? (
+          <header className="h-12 bg-white border-b border-slate-200/90 px-4 md:px-5 flex items-center justify-between shadow-xs flex-shrink-0 z-20 print:hidden">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+                className="text-slate-600 hover:text-slate-900 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+                title={isSidebarCollapsed ? "Expandir menú lateral" : "Colapsar menú lateral"}
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                </svg>
+              </button>
 
-            {/* Breadcrumb del espacio de trabajo */}
-            <div className="flex items-center gap-2 text-xs md:text-sm font-medium text-slate-500 truncate">
-              <span className="font-bold text-slate-900">Workspace</span>
-              <span>/</span>
-              <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
-                {currentConfig.name}
-              </span>
-              <span>/</span>
-              <span className="font-bold text-slate-800 truncate flex items-center gap-1.5">
-                <span>{activeTab === 'circuito' ? '⚡' : activeModuleObj?.icon}</span>
-                <span>{activeTab === 'circuito' ? 'Flujo Operativo Integrado' : activeModuleObj?.label}</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Acciones y Estado en Header */}
-          <div className="flex items-center gap-2 md:gap-3 flex-shrink-0">
-            <div className="hidden lg:flex items-center gap-2 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>{PHASES_CONFIG[contractedPhase]?.badge || currentConfig.badge}</span>
+              {/* Breadcrumb del espacio de trabajo */}
+              <div className="flex items-center gap-2 text-xs md:text-sm font-medium text-slate-500 truncate">
+                <span className="font-bold text-slate-900">Workspace</span>
+                <span>/</span>
+                <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
+                  {currentConfig.name}
+                </span>
+                <span>/</span>
+                <span className="font-bold text-slate-800 truncate flex items-center gap-1.5">
+                  <span>{activeTab === 'circuito' ? '⚡' : activeModuleObj?.icon}</span>
+                  <span>{activeTab === 'circuito' ? 'Flujo Operativo Integrado' : activeModuleObj?.label}</span>
+                </span>
+              </div>
             </div>
 
-            <Link
-              to="/portal"
-              className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors border border-slate-300 flex items-center gap-1"
-            >
-              <span>Portal</span> ➔
-            </Link>
+            {/* Acciones y Estado en Header */}
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="hidden xl:flex items-center gap-2 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>{PHASES_CONFIG[contractedPhase]?.badge || currentConfig.badge}</span>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                logout();
-                navigate('/login');
-              }}
-              className="bg-rose-50 hover:bg-rose-100 text-rose-700 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border border-rose-200 flex items-center gap-1"
-              title="Cerrar sesión"
-            >
-              <span>🔒</span> <span className="hidden sm:inline">Salir</span>
-            </button>
+              {canInstallPwa && (
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={installPwa}
+                  className="bg-cyan-50 hover:bg-cyan-100 text-cyan-800 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors border border-cyan-300 flex items-center gap-1"
+                  title="Instalar NyTEX ERP como App de escritorio (sin pestañas ni URL)"
+                >
+                  <span>📲</span> <span className="hidden md:inline">Instalar App</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={toggleFullscreen}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors border flex items-center gap-1 ${
+                  isApiFullscreen || isF11Fullscreen
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                }`}
+                title={
+                  isApiFullscreen
+                    ? 'Salir de Pantalla Completa (Esc)'
+                    : isF11Fullscreen
+                    ? 'Modo F11 activo (presione F11 para salir)'
+                    : 'Activar Pantalla Completa (oculta pestañas y URL)'
+                }
+              >
+                <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
+                <span className="hidden md:inline">{isApiFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
+              </button>
+
+              <Link
+                to="/portal"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors border border-slate-300 flex items-center gap-1"
+              >
+                <span>Portal</span> ➔
+              </Link>
+
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={() => {
+                  logout();
+                  navigate('/login');
+                }}
+                className="bg-rose-50 hover:bg-rose-100 text-rose-700 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border border-rose-200 flex items-center gap-1"
+                title="Cerrar sesión"
+              >
+                <span>🔒</span> <span className="hidden sm:inline">Salir</span>
+              </button>
+
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={toggleWorkspaceHeader}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded-lg text-xs font-bold transition-colors border border-slate-300"
+                title="Ocultar barra superior para ganar más espacio"
+              >
+                ▲
+              </button>
+            </div>
+          </header>
+        ) : (
+          <div
+            data-no-auto-fs="true"
+            className="absolute top-0 left-1/2 -translate-x-1/2 z-30 print:hidden"
+          >
+            <div className="flex items-center gap-1 bg-white/80 hover:bg-white backdrop-blur-md text-slate-600 px-2.5 py-0.5 rounded-b-lg border-b border-x border-slate-200/90 shadow-xs text-[10px] font-bold transition-all opacity-45 hover:opacity-100">
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={toggleWorkspaceHeader}
+                className="hover:text-slate-900 px-1 py-0.5 transition-colors flex items-center gap-1"
+                title="Desplegar barra superior del Workspace"
+              >
+                <span>▼</span>
+                <span>Barra</span>
+              </button>
+              {!isStandaloneApp && (
+                <>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    data-no-auto-fs="true"
+                    onClick={toggleFullscreen}
+                    className={`px-1 py-0.5 transition-colors flex items-center gap-1 ${
+                      isApiFullscreen || isF11Fullscreen
+                        ? 'text-emerald-700 hover:text-emerald-900'
+                        : 'hover:text-blue-700'
+                    }`}
+                    title={
+                      isApiFullscreen
+                        ? 'Salir de Pantalla Completa (Esc)'
+                        : isF11Fullscreen
+                        ? 'Modo F11 activo (presione F11 para salir)'
+                        : 'Activar Pantalla Completa (oculta pestañas y barra URL)'
+                    }
+                  >
+                    <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
+                    <span>{isApiFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
+                  </button>
+                </>
+              )}
+              {canInstallPwa && (
+                <>
+                  <span className="text-slate-300">|</span>
+                  <button
+                    type="button"
+                    data-no-auto-fs="true"
+                    onClick={installPwa}
+                    className="text-blue-700 hover:text-blue-900 px-1 py-0.5 transition-colors flex items-center gap-1"
+                    title="Instalar NyTEX ERP como App de escritorio"
+                  >
+                    <span>📲</span>
+                    <span>App</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
-        </header>
+        )}
 
         {/* Lienzo de Trabajo: Máxima visibilidad, altura y área útil */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-3 md:p-6 bg-slate-100">
+        <div className={`flex-1 overflow-y-auto custom-scrollbar bg-slate-100 ${showWorkspaceHeader ? 'p-3 md:p-5' : 'p-2.5 md:px-5 md:pt-4 md:pb-5'}`}>
           <div className="max-w-[1850px] mx-auto w-full">
             {renderModuleContent()}
           </div>

@@ -1,5 +1,6 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { DisplayModeProvider, useDisplayMode } from './context/DisplayModeContext';
 import Dashboard from './components/Dashboard';
 import GlobalAutoUpdater from './components/GlobalAutoUpdater';
 import DashboardView from './views/DashboardView'; 
@@ -101,40 +102,150 @@ const ProtectedModuleRoute = ({ moduleId, children }) => {
 
 const ModuleLayout = ({ children }) => {
   const { logout } = useAuth();
-  return (
-    <div className="min-h-screen bg-gray-100 flex flex-col font-sans">
-      <nav className="bg-[#0A2540] text-white p-3.5 px-6 flex justify-between items-center shadow-lg border-b border-slate-700">
-        <div className="flex items-center gap-4">
-          <Link to="/portal" className="font-black text-xl tracking-tight text-white flex items-center gap-2">
-            <span className="bg-gradient-to-r from-blue-500 to-cyan-400 text-slate-950 px-2 py-0.5 rounded font-black text-sm">NyTEX</span>
-            <span>ERP</span>
-          </Link>
-          <span className="text-slate-600 hidden md:inline">|</span>
-          <Link 
-            to="/app/workspace" 
-            className="hidden sm:flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm"
-          >
-            <span>🚀</span> Mi Espacio de Trabajo Integrado (Workspace)
-          </Link>
-        </div>
+  const {
+    showWorkspaceHeader,
+    toggleWorkspaceHeader,
+    isApiFullscreen,
+    isF11Fullscreen,
+    isStandaloneApp,
+    toggleFullscreen,
+    canInstallPwa,
+    installPwa,
+  } = useDisplayMode();
 
-        <div className="flex items-center gap-2">
-          <Link to="/app/workspace" className="sm:hidden bg-blue-600 text-white px-3 py-1.5 rounded text-xs font-bold">
-            Workspace
-          </Link>
-          <Link to="/portal" className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3.5 py-1.5 rounded-lg transition-colors text-xs font-semibold border border-slate-700">
-            Menú Principal (Portal) ➔
-          </Link>
-          <Link 
-            to="/login"
-            onClick={() => logout && logout()}
-            className="bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white px-3 py-1.5 rounded-lg transition-all text-xs font-bold border border-rose-500/40 flex items-center gap-1 shadow-sm"
-            title="Cerrar sesión y volver al Control de Acceso"
-          >
-            <span>🔒</span> Salir
-          </Link>
+  return (
+    <div className="min-h-screen bg-gray-100 flex flex-col font-sans relative">
+      {showWorkspaceHeader ? (
+        <nav className="bg-[#0A2540] text-white py-2.5 px-5 flex justify-between items-center shadow-lg border-b border-slate-700 print:hidden">
+          <div className="flex items-center gap-3.5">
+            <Link to="/portal" className="font-black text-lg tracking-tight text-white flex items-center gap-2">
+              <span className="bg-gradient-to-r from-blue-500 to-cyan-400 text-slate-950 px-2 py-0.5 rounded font-black text-xs">NyTEX</span>
+              <span>ERP</span>
+            </Link>
+            <span className="text-slate-600 hidden md:inline">|</span>
+            <Link 
+              to="/app/workspace" 
+              className="hidden sm:flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm"
+            >
+              <span>🚀</span> Workspace Integrado
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {canInstallPwa && (
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={installPwa}
+                className="bg-cyan-500/20 hover:bg-cyan-500 text-cyan-200 hover:text-slate-950 px-2.5 py-1.5 rounded-lg transition-all text-xs font-bold border border-cyan-400/40 flex items-center gap-1"
+                title="Instalar NyTEX ERP como App de escritorio (sin pestañas ni barra URL)"
+              >
+                <span>📲</span> <span className="hidden md:inline">Instalar App</span>
+              </button>
+            )}
+            <button
+              type="button"
+              data-no-auto-fs="true"
+              onClick={toggleFullscreen}
+              className={`px-2.5 py-1.5 rounded-lg transition-all text-xs font-bold border flex items-center gap-1 ${
+                isApiFullscreen || isF11Fullscreen
+                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+              }`}
+              title={
+                isApiFullscreen
+                  ? 'Salir de Pantalla Completa (Esc)'
+                  : isF11Fullscreen
+                  ? 'Pantalla completa F11 activa (presione F11 para salir)'
+                  : 'Activar Pantalla Completa (oculta pestañas y URL)'
+              }
+            >
+              <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
+              <span className="hidden md:inline">{isApiFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
+            </button>
+            <Link to="/app/workspace" className="sm:hidden bg-blue-600 text-white px-2.5 py-1.5 rounded text-xs font-bold">
+              Workspace
+            </Link>
+            <Link to="/portal" className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg transition-colors text-xs font-semibold border border-slate-700">
+              Portal ➔
+            </Link>
+            <Link 
+              to="/login"
+              data-no-auto-fs="true"
+              onClick={() => logout && logout()}
+              className="bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white px-2.5 py-1.5 rounded-lg transition-all text-xs font-bold border border-rose-500/40 flex items-center gap-1 shadow-sm"
+              title="Cerrar sesión y volver al Control de Acceso"
+            >
+              <span>🔒</span> Salir
+            </Link>
+            <button
+              type="button"
+              data-no-auto-fs="true"
+              onClick={toggleWorkspaceHeader}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white px-2 py-1.5 rounded-lg text-xs font-bold border border-slate-700 transition-colors"
+              title="Ocultar barra superior para maximizar espacio"
+            >
+              ▲
+            </button>
+          </div>
+        </nav>
+      ) : (
+        <div
+          data-no-auto-fs="true"
+          className="fixed top-0 left-1/2 -translate-x-1/2 z-40 print:hidden group"
+        >
+          <div className="flex items-center gap-1 bg-slate-900/75 hover:bg-slate-900/95 backdrop-blur-md text-slate-200 px-2.5 py-0.5 rounded-b-lg border-b border-x border-slate-700/80 shadow-md text-[10px] font-bold transition-all opacity-55 hover:opacity-100">
+            <Link
+              to="/app/workspace"
+              className="hover:text-cyan-300 px-1 py-0.5 transition-colors flex items-center gap-1"
+              title="Volver al Workspace Integrado"
+            >
+              <span>←</span> Workspace
+            </Link>
+            <span className="text-slate-600">|</span>
+            <button
+              type="button"
+              data-no-auto-fs="true"
+              onClick={toggleWorkspaceHeader}
+              className="hover:text-white px-1 py-0.5 transition-colors flex items-center gap-1"
+              title="Desplegar barra superior de navegación"
+            >
+              <span>▼</span> Barra
+            </button>
+            {!isStandaloneApp && (
+              <>
+                <span className="text-slate-600">|</span>
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={toggleFullscreen}
+                  className={`px-1 py-0.5 transition-colors flex items-center gap-1 ${
+                    isApiFullscreen || isF11Fullscreen ? 'text-emerald-300 hover:text-emerald-200' : 'hover:text-cyan-300'
+                  }`}
+                  title={isApiFullscreen ? 'Salir de Pantalla Completa (Esc)' : 'Activar Pantalla Completa'}
+                >
+                  <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
+                  <span className="hidden sm:inline">{isApiFullscreen ? 'Salir' : 'Full'}</span>
+                </button>
+              </>
+            )}
+            {canInstallPwa && (
+              <>
+                <span className="text-slate-600">|</span>
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={installPwa}
+                  className="text-cyan-300 hover:text-cyan-200 px-1 py-0.5 transition-colors"
+                  title="Instalar NyTEX ERP como App"
+                >
+                  📲 App
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </nav>
+      )}
       <main className="flex-1 h-full w-full">
         {children}
       </main>
@@ -226,7 +337,9 @@ function AppRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <AppRoutes />
+      <DisplayModeProvider>
+        <AppRoutes />
+      </DisplayModeProvider>
     </AuthProvider>
   );
 }
