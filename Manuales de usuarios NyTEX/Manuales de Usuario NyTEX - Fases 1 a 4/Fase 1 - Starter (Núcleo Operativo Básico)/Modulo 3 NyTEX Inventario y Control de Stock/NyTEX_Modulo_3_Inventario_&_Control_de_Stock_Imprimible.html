@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [3] Inventario & Control de Stock</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 1: Starter (Núcleo Operativo Básico) • Área 2: Cadena de Suministro</div>
+    <div class="cover-title">Módulo [3] — NyTEX Inventario & Control de Stock</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Control Integral de Existencias Multialmacén, Bandeja de Recepciones Físicas de Bodega (OC de Compras & Facturas DTE), Homologación de SKUs, Kardex y Costeo Promedio Ponderado
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 1: Starter (Núcleo Operativo Básico)<br/>
+      • <strong>Circuito Operativo:</strong> Inventory-to-Supply / Kardex Valued (CPP Art. 142-A C.T.)<br/>
+      • <strong>Entidades Principales:</strong> Artículos (SKUs), Almacenes y Sucursales, Bandeja de Recepciones Bodega (OC-PO & DTE), Homologaciones de Proveedor, Movimientos de Kardex y Ajustes<br/>
+      • <strong>Rutas de Acceso:</strong> /app/inventario, /app/inventario?tab=recepciones, /app/circuito-fase1<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [4] Compras: Recibe en la bandeja '📦 RECEPCIONES BODEGA (OC & DTE)' las Órdenes de Compra enviadas por Compras para conteo físico obligatorio antes de afectar stock, CxP o Contabilidad.<br/>• [1] Ventas: Consulta en tiempo real de stock disponible por sucursal y descargo automático por ventas facturadas.<br/>• [9] CxP y [12] Contabilidad: Al confirmar el conteo físico de una OC en Bodega, dispara automáticamente el pasivo en CxP [9] y la póliza contable cuadrada [12] únicamente por las unidades realmente recibidas; en facturas DTE con faltante activa cuenta puente 1104-09 y retención en CxP.<br/>• [17] WMS: Sincronización de ubicaciones físicas (racks, pasillos) con el saldo contable del Kardex.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [3] en la Cadena de Suministro</li><li>2. Estructura del Kardex Permanente, Existencias por Sucursal y Costeo Promedio Ponderado (CPP)</li><li>3. Estructura de Pantallas, Alerta de Recepciones Pendientes y Semáforo de Existencias</li><li>4. Procedimiento Operativo N° 1: Validación Física en Bodega de Órdenes de Compra (OC-PO) y Facturas DTE</li><li>5. Procedimiento Operativo N° 2: Manejo de Recepciones Parciales, Faltantes y Entregas Complementarias</li><li>6. Procedimiento Operativo N° 3: Alta, Catalogación Maestra de SKUs y Carga Masiva CSV</li><li>7. Procedimiento Operativo N° 4: Ajustes Manuales de Entrada/Merma y Consulta del Kardex Valorizado</li><li>8. Matriz de Integración con [4] Compras, [1] Ventas, [9] CxP, [12] Contabilidad y [17] WMS</li><li>9. Controles Internos, Segregación de Funciones en Bodega y Prevención de Mermas</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [3]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX INVENTARIO & CONTROL DE STOCK</strong><br/>
+    El Módulo [3] NyTEX Inventario & Control de Stock es la columna vertebral de la custodia física y valorizada de las mercancías, materias primas y suministros de la organización. Garantiza que cada unidad física existente en las bodegas y sucursales tenga un reflejo exacto en el Kardex y en los libros contables.<br/><br/>Incorpora la Bandeja Unificada de Recepciones de Bodega (OC & DTE), donde el Jefe de Bodega realiza el conteo físico obligatorio tanto de las Órdenes de Compra enviadas desde [4] Compras como de las Facturas DTE recibidas en el Buzón Fiscal compartido, recalculando automáticamente el Costo Promedio Ponderado (CPP) y controlando faltantes.
+  </div>
+  <p>Sin una validación física previa en bodega, las empresas sufren de 'stock fantasma': productos que el sistema asume recibidos al 100% aunque el proveedor entregó incompleto o con daños.<br/><br/>En NyTEX, ninguna Orden de Compra suma existencias hasta que Bodega [3] confirma las cantidades realmente contadas. Además, el módulo calcula el Costo Promedio Ponderado (Art. 142-A C.T.), memoriza homologaciones de código proveedor y factores de empaque (ej. fardo F-4 = ×4 unidades) y sincroniza al instante con [9] CxP y [12] Contabilidad.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [3]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    La ausencia de un control de inventarios con recepción física validada provoca:<br/>1. Existencias fantasma al sumar automáticamente compras incompletas sin conteo en andén.<br/>2. Mermas y robo hormiga no detectados por falta de trazabilidad inmutable en el Kardex.<br/>3. Paros de surtido o producción por discrepancias entre el stock físico y el computarizado.<br/>4. Descuadre entre el inventario físico y las cuentas contables 1105/1106 en [12] Contabilidad.
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>El módulo actúa como guardián físico entre [4] Compras, la manufactura ([5] Producción), la operación en piso ([17] WMS) y la comercialización ([1] Ventas), asegurando que solo las unidades validadas físicamente impacten el Kardex y el balance financiero.</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------------+
+|               CICLO INTEGRAL DE INVENTARIOS Y RECEPCIÓN FÍSICA EN BODEGA [3]                  |
++-----------------------------------------------------------------------------------------------+
+|  [4] COMPRAS / BUZÓN DTE ➔ [3] BANDEJA BODEGA (OC & DTE) ➔ [3] KARDEX (CPP) ➔ [9] CxP / [12]  |
+|   - Envía OC-PO o DTE       - Conteo físico real            - Solo lo recibido  - Póliza exacta|
+|   - Sin alterar stock aún   - Detecta faltante / backorder  - Recalcula CPP     - Cuadre $0.00 |
++-----------------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La vista principal de Inventarios (/app/inventario) muestra en cabecera la insignia oficial 'Módulo [3] NyTEX Inventario & Control de Stock' y los accesos rápidos: [⚡ Monitor Abastecimiento & Planta], [Ir a Compras [4]], [Ir a Producción [5]], [📊 EXPORTAR CSV], el botón destacado [📦 RECEPCIONES BODEGA (OC & DTE)] (con contador parpadeante cuando hay entregas pendientes), [📂 CARGA BATCH (CSV)], [📥 ENTRADA / INGRESO DE STOCK] y [+ NUEVO SKU / PRODUCTO].</p>
+  <p style="margin-bottom: 8px; line-height: 1.55;">Cuando existen Órdenes de Compra o DTE esperando conteo físico, el sistema despliega además una barra de alerta ámbar justo encima del tablero con el botón [📦 Abrir Bandeja de Recepción Física ➔], asegurando que ninguna descarga pase desapercibida.</p>
+  <table>
+    <thead><tr><th>KPI de Inventario</th><th>Fórmula / Indicador</th><th>Objetivo Operacional</th></tr></thead>
+    <tbody><tr><td>Exactitud de Registro (ERI)</td><td>(Items Correctos / Items Auditados) * 100</td><td>Meta > 98% de coincidencia entre conteo físico y Kardex</td></tr><tr><td>Recepciones Pendientes Bodega</td><td>Count(OC-PO + DTE en 'Pendiente Bodega')</td><td>Descargas esperando validación física el mismo día</td></tr><tr><td>Faltantes Abiertos (3-Way Match)</td><td>Count(Recepciones 'Parcial (Con Faltante)')</td><td>Seguimiento de entregas complementarias o cierre con DTE-05</td></tr><tr><td>Valorización Total (CPP)</td><td>Σ (Existencia Física * Costo Promedio Ponderado)</td><td>Cuadre exacto al centavo contra cuenta de Inventario en [12]</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Validación Física en Bodega de Órdenes de Compra (OC-PO) y Facturas DTE</h2>
+            <div class="callout callout-info">
+              <strong>SEGREGACIÓN DE FUNCIONES: NADA ENTRA AL KARDEX SIN CONTEO EN BODEGA</strong><br/>
+              Tanto las Órdenes de Compra enviadas desde [4] Compras (etiqueta '🛒 Orden de Compra OC-PO') como los DTE del Buzón Fiscal llegan a '📦 RECEPCIONES BODEGA (OC & DTE)'. Bodega digita exactamente lo contado antes de afectar existencias, CxP y Contabilidad.
+            </div>
+            <p>Procedimiento obligatorio al llegar el camión del proveedor a muelle para validar físicamente cantidades, empaques y costos:</p><ol class='step-list'><li>Ingresar a [3] Inventario (/app/inventario) y pulsar el botón [📦 RECEPCIONES BODEGA (OC & DTE)] o la alerta ámbar superior [📦 Abrir Bandeja de Recepción Física ➔].</li><li>En el filtro 'Pendiente Bodega', ubicar la tarjeta correspondiente (identificada como '🛒 Orden de Compra (PO-2026-XXX)' o por tipo DTE 'DTE-03/01') y hacer clic en [📦 Validar Conteo Físico OC] o [📦 Confirmar Bodega & Kardex].</li><li>Completar 'Responsable de Bodega', 'Almacén / Bodega Destino' y 'Observaciones de Conteo Físico'.</li><li>Revisar cada partida: en Órdenes de Compra los SKUs vienen pre-vinculados automáticamente; en DTE de proveedores verifique la homologación de SKU y el Factor de Conversión (ej. 1 fardo = 4 unidades).</li><li>En el campo 'Cant. Física Recibida', confirmar la cantidad real contada en andén. Si llegó incompleto, digitar la cantidad exacta recibida (ej. 60 de 100); el panel negro derecho simula en vivo el nuevo Stock, el Costo Promedio Ponderado (CPP) y el aviso de faltante.</li><li>Hacer clic en [✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad]. El sistema registra los movimientos ENTRADA_COMPRA_PO / ENTRADA_DTE en el Kardex y dispara automáticamente CxP [9] y la póliza cuadrada en Contabilidad [12] por lo efectivamente validado.</li></ol><h2>5. Procedimiento Operativo N° 2: Resolución de Recepciones Parciales y Faltantes (Backorder / Nota de Crédito)</h2>
+            <div class="callout callout-info">
+              <strong>DOS CAMINOS LIMPIOS PARA CERRAR FALTANTES SIN DESCUADRES</strong><br/>
+              Cuando una recepción queda en estado 'Parcial (Con Faltante)', el sistema nunca infla el stock ni cobra lo que no llegó. Desde la pestaña 'Parcial (Con Faltante)' se resuelve con entrega complementaria o cierre definitivo.
+            </div>
+            <p>Cuando el proveedor responde por las unidades faltantes de una Orden de Compra o de un DTE:</p><ol class='step-list'><li>Abrir la pestaña [Parcial (Con Faltante)] dentro de la bandeja de Recepciones Bodega.</li><li>Camino A — Llega entrega complementaria: pulsar [📥 Recibir Faltante Pendiente], digitar las unidades recibidas hoy y confirmar. En OC-PO el sistema suma al Kardex (CPP), emite póliza complementaria cuadrada, incrementa el saldo en CxP [9] y cierra la OC como 'Recibida en Almacén' al llegar al 100%; en DTE revierte la cuenta puente 1104-09 y libera CxP.</li><li>Camino B — No llegará el saldo restante: en OC-PO pulsar [🚫 Cerrar Saldo Faltante OC] para cerrar el backorder sin alterar Kardex ni CxP (ya que solo se provisionó lo recibido); en DTE pulsar [↩️ Cerrar con Nota de Crédito DTE-05] para liquidar 1104-09 y descontar la NC en CxP sin rebajar el Kardex.</li><li>Si una entrega de OC se rechaza por completo en andén antes de ingresar al stock, pulsar [Rechazar] en 'Pendiente Bodega'; la OC volverá a [4] Compras con estado 'Rechazada en Bodega'.</li></ol><h2>6. Procedimiento Operativo N° 3: Alta de Artículos (SKUs), Carga Masiva CSV y Ajustes Justificados</h2>
+            <div class="callout callout-info">
+              <strong>ESTANDARIZACIÓN DE CÓDIGOS Y CONTROL DE MERMAS</strong><br/>
+              Todo SKU requiere código único, categoría y stock mínimo. Todo ajuste manual de merma o entrada exige motivo justificado y genera registro inmutable en el Kardex.
+            </div>
+            <p>Administración del catálogo maestro de inventario, carga en lote por sucursal y consulta de trazabilidad en el Kardex:</p><ol class='step-list'><li>Para crear un artículo individual, hacer clic en [+ NUEVO SKU / PRODUCTO], completar código SKU, nombre, categoría (Materia Prima, Insumo Químico, Producto Terminado o Inventario para Vender), unidad, stock mínimo, costo unitario y sucursal/bodega.</li><li>Para importaciones masivas, utilizar [📂 CARGA BATCH (CSV)] pegando filas desde Excel o subiendo un archivo CSV/TSV.</li><li>Para entradas directas o mermas justificadas, emplear [+ Entrada] o [- Merma] sobre el renglón del SKU indicando sucursal y motivo oficial.</li><li>Para auditar el historial completo de movimientos (incluyendo ENTRADA_COMPRA_PO, ENTRADA_FALTANTE_PO y ENTRADA_DTE) y variaciones de CPP, pulsar [📜 Kardex] sobre cualquier artículo.</li></ol>
+            <table>
+              <thead><tr><th>Parámetro SKU</th><th>Tipo</th><th>Efecto Operativo</th></tr></thead>
+              <tbody><tr><td>Código SKU</td><td>Alfanumérico</td><td>Identificador único para Compras [4], Ventas [1], Producción [5] y Kardex.</td></tr><tr><td>Stock por Sucursal</td><td>Multisucursal</td><td>Control desglosado en Central, Norte, Oriente y Occidente.</td></tr><tr><td>Costo Promedio (CPP)</td><td>Calculado (4 dec.)</td><td>Se recalcula automáticamente tras cada confirmación física de bodega (Art. 142-A C.T.).</td></tr><tr><td>Stock Mínimo</td><td>Numérico</td><td>Dispara alerta 'Bajo Stock' y alimenta el cálculo de ROP Inteligente [4.1].</td></tr></tbody>
+            </table>
+            
+
+  <h1>7. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [3] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>[4] Compras</td><td>Enviar OC a Bodega</td><td>[3] Inventario</td><td>Encola la OC en 'Pendiente Bodega' (REC-PO-...) sin alterar stock ni contabilidad aún.</td></tr><tr><td>[3] Inventario</td><td>Confirmar Conteo Físico OC</td><td>[9] CxP & [12] Contab.</td><td>Suma solo lo contado al Kardex (CPP), crea CxP exacta y póliza cuadrada; si falta mercancía deja backorder.</td></tr><tr><td>[4] / [12] Buzón DTE</td><td>DTE Inventariable Contabilizado</td><td>[3] Inventario</td><td>Encola recepción DTE en Bodega; al detectar faltante activa cuenta 1104-09 y retención en CxP [9].</td></tr><tr><td>[1] Ventas</td><td>Facturación / Despacho</td><td>[3] Inventario</td><td>Disminuye existencias físicas por sucursal en Kardex y registra costo de venta.</td></tr><tr><td>[17] WMS</td><td>Picking y Alistamiento</td><td>[3] Inventario</td><td>Sincroniza la preparación en rampa o domicilio con el stock disponible.</td></tr></tbody>
+  </table>
+
+  <h1>8. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>El personal de almacén valida cantidades físicas y ubicaciones pero no puede emitir Órdenes de Compra ni manipular facturas en CxP. Asimismo, el comprador en [4] Compras no puede auto-recibir mercancía sin la confirmación física de Bodega [3].</p>
+  <table>
+    <thead><tr><th>Rol en Almacén</th><th>Permisos Operativos</th><th>Controles de Seguridad</th></tr></thead>
+    <tbody><tr><td>Auxiliar de Almacén</td><td>Consultar Stock, Apoyar Conteos Físicos</td><td>Sin permiso para autorizar salidas ni editar costos.</td></tr><tr><td>Jefe de Bodega</td><td>Confirmar Recepciones OC/DTE, Resolver Faltantes, Ajustes < $500</td><td>Responsable legal del conteo físico y exactitud del Kardex.</td></tr><tr><td>Contador de Costos</td><td>Auditar Kardex, Revisar CPP y Cuenta 1104-09</td><td>Verifica conciliación diaria entre Kardex [3] y Balance [12].</td></tr><tr><td>Auditor Interno</td><td>Conteos Cíclicos Ciegos y Bitácora Inmutable</td><td>Supervisión independiente con trazabilidad por usuario y fecha ISO.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Cero ingresos sin conteo físico: Toda OC enviada desde [4] Compras debe confirmarse en '📦 RECEPCIONES BODEGA (OC & DTE)' tras verificar físicamente la descarga.<br/>2. Kardex inmutable: Ningún movimiento puede borrarse; toda corrección genera contra-asiento auditable.<br/>3. Nunca usar 'Omitir línea' para faltantes: Si una línea de mercadería no llegó, digitar '0' en 'Cant. Física Recibida' para activar el control de faltantes.
+  </div>
+
+</body>
+</html>

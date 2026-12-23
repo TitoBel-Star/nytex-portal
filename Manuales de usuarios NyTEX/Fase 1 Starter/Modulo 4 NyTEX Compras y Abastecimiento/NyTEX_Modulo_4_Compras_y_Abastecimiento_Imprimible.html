@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [4] Compras y Abastecimiento</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 1: Starter (Núcleo Operativo Básico) • Área 2: Cadena de Suministro</div>
+    <div class="cover-title">Módulo [4] — NyTEX Compras y Abastecimiento</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Ciclo Integral de Abastecimiento: Órdenes de Compra (PO) con Validación Física en Bodega [3], Buzón DTE de Proveedores Compartido con Contabilidad [12] y Protección Anti-Duplicidad Estricta
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 1: Starter (Núcleo Operativo Básico)<br/>
+      • <strong>Circuito Operativo:</strong> Procure-to-Pay (P2P) + Buzón DTE Compartido (Zero-Touch)<br/>
+      • <strong>Entidades Principales:</strong> Órdenes de Compra (PO-2026-XXX), Partidas de Insumos, Recepciones en Bodega (REC-PO), Buzón DTE Compartido (JSON/PDF), Facturas CxP y Pólizas Contables<br/>
+      • <strong>Rutas de Acceso:</strong> /app/compras, /app/workspace?phase=4&mod=compras, /app/circuito-fase1<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [6] Business Partners: Hereda automáticamente el expediente del proveedor y sus condiciones de plazo comercial (Crédito 30/45 días o Contado) al emitir cada Orden de Compra.<br/>• [3] Inventario / Bodega: Flujo obligatorio de 2 pasos — Compras envía la OC a la bandeja '📦 RECEPCIONES BODEGA (OC & DTE)' y solo cuando Bodega valida físicamente las cantidades se incrementan existencias y Costo Promedio Ponderado.<br/>• [12] Contabilidad (Buzón DTE Compartido): Ambos módulos operan el mismo Buzón DTE de correo IMAP / carga JSON-PDF con sincronización en tiempo real y bloqueo anti-duplicidad (HTTP 409) para jamás duplicar pólizas ni cantidades.<br/>• [9] CxP: Genera automáticamente la deuda (o factura liquidada si es al contado) únicamente por lo validado en Bodega o contabilizado en el Buzón DTE.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [4] en el Circuito Procure-to-Pay (P2P)</li><li>2. Ecosistema de Integración Transaccional en Tiempo Real (Segregación de Funciones)</li><li>3. Estructura de Pantallas: Pestaña Órdenes de Compra (PO) y Pestaña Buzón DTE Correo</li><li>4. Procedimiento Operativo N° 1: Creación y Emisión de Orden de Compra (PO)</li><li>5. Procedimiento Operativo N° 2: Flujo de 2 Pasos — Envío a Bodega [3] y Validación Física (Completa o Parcial)</li><li>6. Procedimiento Operativo N° 3: Buzón DTE de Proveedores en Compras [4] (Correo IMAP, Carga JSON/PDF y Anti-Duplicidad)</li><li>7. Tratamiento Transaccional: Compras a Crédito vs. Compras al Contado y Facturas de Reventa</li><li>8. Matriz de Integración con [3] Inventario, [6] Business Partners, [9] CxP y [12] Contabilidad</li><li>9. Políticas de Segregación de Funciones, Control Anti-Duplicidad y Gobernanza</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [4]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX COMPRAS Y ABASTECIMIENTO</strong><br/>
+    El Módulo [4] NyTEX Compras & Abastecimiento gestiona el ciclo de aprovisionamiento completo dentro del circuito Procure-to-Pay (P2P), integrando en tiempo real las compras con Proveedores ([6] Business Partners), Recepción Física en Almacenes e Inventarios ([3] Bodega & Kardex), Finanzas ([9] CxP) y Contabilidad automática ([12]).<br/><br/>Incorpora dos pilares modernos de control interno: (1) Segregación estricta de funciones en 2 pasos, donde Compras envía la Orden de Compra a Bodega [3] para conteo físico real antes de mover inventario o generar pasivos; y (2) el Buzón DTE de Proveedores integrado directamente en Compras —compartido al 100% con Contabilidad [12]— con protección anti-duplicidad infalible para recibir facturas electrónicas JSON/PDF desde el correo sin duplicar registros.
+  </div>
+  <p>El módulo asegura que toda adquisición esté respaldada por una Orden de Compra autorizada o por un Documento Tributario Electrónico (DTE) fiscalmente validado. Al heredar automáticamente las condiciones de pago registradas en Business Partners [6], evita errores de captura en plazos de crédito y vencimientos.<br/><br/>Gracias al enlace bidireccional con [3] Inventario y [12] Contabilidad, tanto el departamento de Compras como el equipo Contable pueden sincronizar el correo IMAP receptor o cargar archivos DTE con la certeza matemática de que ningún comprobante podrá contabilizarse dos veces.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [4]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    Prescindir de un módulo de compras con segregación de funciones y control anti-duplicidad ocasiona:<br/>1. Existencias fantasma y pagos indebidos cuando compras da por recibida mercancía que Bodega no contó físicamente.<br/>2. Doble contabilización de facturas DTE cuando Compras y Contabilidad procesan el mismo correo de forma aislada.<br/>3. Compras desorganizadas sin control de precios ni vencimientos reales frente a proveedores.<br/>4. Falta de trazabilidad entre lo ordenado (PO), lo recibido en andén (Kardex) y lo facturado (DTE/CxP).
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>Dentro del Ecosistema de Integración Transaccional en Tiempo Real, [4] Compras opera en sincronía viva con [3] Inventario (validación física), [6] Business Partners (datos maestros y condiciones de pago), [9] CxP (programación de pagos) y [12] Contabilidad (pólizas automáticas cuadradas y Buzón DTE compartido).</p>
+  <pre class="code-box">+---------------------------------------------------------------------------------------------------+
+|            CIRCUITO P2P CON SEGREGACIÓN DE FUNCIONES Y BUZÓN DTE COMPARTIDO                       |
++---------------------------------------------------------------------------------------------------+
+|  VÍA A (OC): [4] Crear PO ➔ [4] Enviar a Bodega ➔ [3] Conteo Físico Bodega ➔ [3] Kardex (CPP)    |
+|                                                        └─> [9] CxP + [12] Póliza (Solo recibido)  |
+|  VÍA B (DTE): Correo IMAP / JSON-PDF en [4] Compras ó [12] Contabilidad (Anti-Duplicidad UUID)    |
+|               └─> [12] Póliza + [9] CxP + [3] Bandeja Bodega (Cruce automático contra OC previa)  |
++---------------------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La pantalla principal (/app/compras) presenta la insignia oficial 'Módulo [4] NyTEX Compras & Abastecimiento', accesos rápidos a [📦 Recepciones Bodega [3]] (con contador de órdenes esperando conteo), [Ver CxP Proveedores [9]], [Ver Contabilidad [12]] y el botón azul [+ NUEVA ORDEN DE COMPRA (PO)].</p>
+  <p style="margin-bottom: 8px; line-height: 1.55;">Debajo de la cabecera se organizan dos pestañas operativas sincronizadas en vivo:</p>
+  <ul style="margin-top: 4px; margin-bottom: 10px; padding-left: 18px;">
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Pestaña 1 — [🛒 Órdenes de Compra (PO)]:</strong> 4 tarjetas KPI (Órdenes Emitidas, En Tránsito / Bodega, Validadas en Almacén y Monto Total Compras), aviso de Segregación de Funciones 3-Way Match y tabla de órdenes con acciones de circuito y visor de Partidas/Póliza.</li>
+  <li style="margin-bottom: 5px; line-height: 1.55;"><strong>Pestaña 2 — [📥 Buzón DTE Correo (Proveedores)]:</strong> Consola completa del Buzón Fiscal compartida con [12] Contabilidad (configuración IMAP, carga múltiple JSON/PDF, sincronización en vivo, simulador 11 DTE MH, cuarentena, reglas y sub-pestaña Bodega & Kardex).</li>
+  </ul>
+  <p style="margin-bottom: 8px; line-height: 1.55;">Todas las acciones muestran una notificación flotante fija en la esquina inferior derecha (idéntica a Contabilidad [12]) visible en cualquier punto del scroll.</p>
+  <table>
+    <thead><tr><th>Métrica de Compras</th><th>Fórmula / Indicador</th><th>Objetivo de Negocio</th></tr></thead>
+    <tbody><tr><td>Órdenes Emitidas</td><td>Count(Total Órdenes PO)</td><td>Volumen histórico y mensual de requisiciones contratadas</td></tr><tr><td>En Tránsito / Bodega</td><td>Count(Aprobadas + Pendiente Bodega + Parciales)</td><td>Seguimiento activo de embarques y órdenes esperando conteo físico</td></tr><tr><td>Validadas en Almacén</td><td>Count(Estado = 'Recibida en Almacén')</td><td>Órdenes verificadas físicamente al 100% en [3] Bodega</td></tr><tr><td>Monto Total Compras</td><td>Σ Importe Total Contratado (USD)</td><td>Control presupuestario del pasivo y gasto comprometido con proveedores</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Creación y Emisión de Orden de Compra (PO)</h2>
+            <div class="callout callout-info">
+              <strong>CONDICIONES DE PAGO HEREDADAS AUTOMÁTICAMENTE DE BUSINESS PARTNERS [6]</strong><br/>
+              El modal solicita únicamente Proveedor y Fecha Prometida de Entrega: el plazo de crédito (ej. Crédito 30 días o Contado) se toma automáticamente del expediente maestro del proveedor en Business Partners [6] para evitar errores de digitación.
+            </div>
+            <p>Formaliza la compra de materias primas, insumos químicos o mercadería de reventa frente a un proveedor homologado:</p><ol class='step-list'><li>En la pestaña [🛒 Órdenes de Compra (PO)], hacer clic en el botón superior derecho [+ NUEVA ORDEN DE COMPRA (PO)].</li><li>Seleccionar el 'PROVEEDOR (BUSINESS PARTNER)' del menú desplegable y verificar la condición de pago mostrada automáticamente debajo del selector.</li><li>Seleccionar la 'FECHA PROMETIDA DE ENTREGA' en el calendario.</li><li>En 'INSUMOS Y MATERIAS PRIMAS A SOLICITAR', elegir cada SKU del catálogo (precarga descripción y costo de referencia), digitar Cantidad y verificar/ajustar el Costo Unitario ($). Use [+ Agregar Insumo] para añadir múltiples líneas o [✕] para retirar una fila.</li><li>Revisar el resumen financiero automático (Subtotal, IVA 13% y Total en USD) y hacer clic en [Emitir Orden de Compra].</li><li>La orden queda registrada con folio consecutivo (ej. PO-2026-003) en estado azul 'Aprobada' sin afectar aún inventario ni contabilidad.</li></ol><h2>5. Procedimiento Operativo N° 2: Flujo en 2 Pasos: Envío a Bodega [3] y Validación Física (Completa o Parcial)</h2>
+            <div class="callout callout-info">
+              <strong>SEGREGACIÓN DE FUNCIONES: COMPRAS ENVÍA, BODEGA VALIDA</strong><br/>
+              Al hacer clic en '📤 Enviar a Bodega (Validación Física)', el stock, la CxP y la Contabilidad permanecen intactos hasta que el Jefe de Bodega cuente físicamente los bultos en [3] Inventario.
+            </div>
+            <p>Cuando la orden está aprobada y el proveedor despacha el pedido hacia la empresa:</p><ol class='step-list'><li>En la tabla de Órdenes de Compra, localizar la orden en estado 'Aprobada' y hacer clic en [📤 Enviar a Bodega (Validación Física)].</li><li>La orden cambia inmediatamente a estado ámbar 'Pendiente Recepción Bodega' con su código de recepción (ej. REC-PO-2026-XXXX) y aparece una notificación flotante con el botón [📦 Ir a Validar en Bodega [3] ➔].</li><li>El Jefe de Bodega ingresa a [3] Inventario → [📦 RECEPCIONES BODEGA (OC & DTE)] (o pulsa [📦 Validar en Bodega [3] ➔]), cuenta físicamente las unidades recibidas y confirma el ingreso.</li><li>Si Bodega confirma el 100%: el Kardex suma las unidades con CPP, se crea la factura en CxP [9], se asienta la Póliza Contable [12] y en [4] Compras la OC cambia a 'Recibida en Almacén' mostrando el folio CxP y el botón [📑 POL-...] para auditar el asiento.</li><li>Si Bodega reporta un faltante físico: la OC pasa a estado rojo 'Recibida Parcial (Con Faltante)', provisionando en CxP y Contabilidad únicamente lo que sí llegó, y habilitando el botón [⚠️ Resolver Faltante en Bodega] para recibir el resto luego o cerrar el backorder.</li></ol><h2>6. Procedimiento Operativo N° 3: Buzón DTE de Proveedores Compartido (Compras [4] ↔ Contabilidad [12]) con Anti-Duplicidad</h2>
+            <div class="callout callout-info">
+              <strong>OPERACIÓN COMPARTIDA CON BLOQUEO ANTI-DUPLICIDAD INFALIBLE (HTTP 409)</strong><br/>
+              Tanto Compras [4] como Contabilidad [12] pueden sincronizar el correo IMAP o subir archivos JSON/PDF de DTE. El motor normaliza UUID y Número de Control y valida contra Buzón DTE, CxP, Pólizas y Órdenes de Compra ya facturadas para impedir cualquier duplicación.
+            </div>
+            <p>Permite al equipo de Compras recibir, validar y auditar directamente los DTE enviados por proveedores al correo corporativo asignado:</p><ol class='step-list'><li>Hacer clic en la pestaña [📥 Buzón DTE Correo (Proveedores)] dentro del Módulo [4] Compras.</li><li>Si aún no está configurado el correo receptor, pulsar [✉️ Configurar Correo Receptor] para enlazar la cuenta IMAP (Gmail, Outlook, Yahoo o servidor propio); la configuración es compartida automáticamente con Contabilidad [12].</li><li>Pulsar [🔄 Sincronizar Correo IMAP] para leer las facturas nuevas llegadas al correo, o usar [📎 Subir JSON / PDF DTE] para cargar uno o múltiples archivos directamente. Al concluir aparecerá la notificación flotante verde en la esquina inferior derecha con el resumen exacto.</li><li>Cada DTE válido se clasifica automáticamente (Inventario vs. Gasto), genera su pasivo en CxP [9] (o egreso directo si es al Contado), asienta su póliza cuadrada en Contabilidad [12], muestra la insignia de origen [📍 Compras [4]] y envía los ítems inventariables a la sub-pestaña [📦 Bodega & Kardex].</li><li>Control Anti-Duplicidad: Si un DTE ya fue cargado o sincronizado desde Contabilidad [12] (o desde Compras [4]), cualquier intento repetido —incluso con UUID en minúsculas o doble clic en Cuarentena— es bloqueado al instante con alerta roja (HTTP 409) indicando qué módulo, póliza y CxP ya lo registró.</li><li>Cruce preventivo contra OC: Si llega un DTE que hace referencia a una Orden de Compra (ej. PO-2026-002) que ya fue validada y contabilizada por Bodega, el sistema lo retiene automáticamente en 'Cuarentena' con aviso explícito para evitar doble contabilización.</li></ol>
+
+  <h1>7. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [4] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>[4] Compras</td><td>Enviar OC a Bodega</td><td>[3] Inventario</td><td>Encola OC en 'Pendiente Bodega' (REC-PO) esperando conteo físico real.</td></tr><tr><td>[3] Inventario</td><td>Validación Física OC</td><td>[4] / [9] / [12]</td><td>Actualiza Kardex (CPP), crea CxP y Póliza solo por lo recibido y actualiza estado de la OC.</td></tr><tr><td>[4] Compras</td><td>Buzón DTE (IMAP / JSON)</td><td>[12] Contab. & [9] CxP</td><td>Contabiliza DTE al instante con control anti-duplicidad compartido y trazabilidad '📍 Compras [4]'.</td></tr><tr><td>[6] Partners</td><td>Expediente Proveedor</td><td>[4] Compras</td><td>Hereda NIT, subcuenta contable 2101-xx y plazo de pago automáticamente.</td></tr></tbody>
+  </table>
+
+  <h1>8. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>NyTEX aplica segregación de funciones técnica a nivel de base de datos: Compras [4] emite la orden y la despacha a recepción, Bodega [3] valida el conteo físico real antes de generar stock y pasivos, y el Buzón DTE compartido entre Compras [4] y Contabilidad [12] garantiza unicidad absoluta por Código de Generación (UUID) y Número de Control.</p>
+  <table>
+    <thead><tr><th>Rol en Compras</th><th>Permisos Asignados</th><th>Restricciones de Gobernanza</th></tr></thead>
+    <tbody><tr><td>Comprador / Abastecimiento</td><td>Emitir OC, Enviar a Bodega [3], Sincronizar Buzón DTE</td><td>No puede sumar existencias físicas sin validación de Bodega [3].</td></tr><tr><td>Jefe de Bodega [3]</td><td>Contar físicamente OC/DTE, Confirmar Kardex, Resolver Faltantes</td><td>Valida cantidades reales; no emite ni altera órdenes de compra.</td></tr><tr><td>Contador / Auditor [12]</td><td>Operar Buzón DTE Compartido, Aprobar Cuarentena, Auditar Pólizas</td><td>Bloqueo anti-duplicidad compartido evita doble contabilización.</td></tr><tr><td>Analista CxP / Tesorería</td><td>Programar Pagos, Respetar Retenciones 3-Way Match</td><td>Solo dispersa pagos por cantidades validadas y sin disputa.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Cero auto-recepción en Compras: Toda OC debe pasar por validación física en Bodega [3] antes de afectar Kardex, CxP y Contabilidad.<br/>2. Unicidad fiscal garantizada: Un mismo DTE (UUID / Número de Control) jamás puede contabilizarse dos veces aunque se opere desde Compras [4] y Contabilidad [12].<br/>3. Contado vs. Crédito: Las compras al contado liquidan banco e IVA acreditable al instante (saldo CxP $0.00); las compras a crédito programan su vencimiento según Business Partners [6].
+  </div>
+
+</body>
+</html>

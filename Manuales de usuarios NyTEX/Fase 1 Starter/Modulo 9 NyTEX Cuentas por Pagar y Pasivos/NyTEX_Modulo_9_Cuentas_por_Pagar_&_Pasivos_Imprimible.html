@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [9] Cuentas por Pagar & Pasivos</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 1: Starter (Núcleo Operativo Básico) • Área 4: Administración y Finanzas</div>
+    <div class="cover-title">Módulo [9] — NyTEX Cuentas por Pagar & Pasivos</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Programación Estratégica de Pagos a Proveedores, Control de Pasivos Corrientes, Retenciones Fiscales de Ley, Dispersión Bancaria y Pólizas de Egreso
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 1: Starter (Núcleo Operativo Básico)<br/>
+      • <strong>Circuito Operativo:</strong> Invoice-to-Pay (I2P) / Procure-to-Pay<br/>
+      • <strong>Entidades Principales:</strong> Facturas por Pagar, Programación de Pagos, Órdenes de Dispersión, Retenciones Fiscales y Proveedores<br/>
+      • <strong>Rutas de Acceso:</strong> /app/cxp, /app/circuito-fase1<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [4] Compras & [3] Inventario (Bodega): Recepción automática de pasivos únicamente tras la validación física de Órdenes de Compra (OC-PO) en [3] Bodega (monto exacto por unidades físicamente recibidas; actualización incremental ante entregas complementarias).<br/>• Buzón DTE Compartido ([4] Compras ↔ [12] Contabilidad): Provisión automática Zero-Touch de facturas electrónicas (DTE-03, DTE-01, DTE-14, DTE-05) con bloqueo estricto anti-duplicidad por UUID/Número de Control y retención automática 3-Way Match ante faltantes en bodega.<br/>• [6] Business Partners: Herencia automática de condiciones comerciales (Crédito 15/30/45/60 días o Contado) y subcuenta auxiliar 2101-01-xx del proveedor.<br/>• [10] Tesorería: Calendario de pagos para proyección de flujo de caja, dispersión bancaria y pago de compras al contado.<br/>• [12] Contabilidad: Pólizas automáticas de provisión (Crédito) y Pólizas de Egreso (Contado o liquidación de pasivo) con acreditación de IVA Crédito Fiscal.<br/>• [26] Configuración: Parámetros de retención de IVA e Impuesto sobre la Renta según legislación fiscal.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [9] en la Gobernanza Financiera</li><li>2. Ciclo del Pasivo: Provisión desde [3] Bodega / Buzón DTE, Crédito vs. Contado y 3-Way Match</li><li>3. Estructura de Pantallas, Vistas por Vencimiento, Disputas y Calendario de Pagos</li><li>4. Procedimiento Operativo N° 1: Provisión Automática desde OC Validada en Bodega [3], Buzón DTE y Registro Manual</li><li>5. Procedimiento Operativo N° 2: Gestión de Facturas 'En Disputa / Faltante' (Retención 3-Way Match) y Pagos Parciales Seguros</li><li>6. Procedimiento Operativo N° 3: Compras al Contado vs. Crédito y Aplicación de Retenciones Fiscales (IVA y Renta)</li><li>7. Procedimiento Operativo N° 4: Programación Semanal, Dispersión Bancaria y Cierre de Pasivo</li><li>8. Procedimiento Operativo N° 5: Control Anti-Duplicidad (UUID / Folio) y Certificados de Retención</li><li>9. Matriz de Integración con [4] Compras, [3] Inventario, [10] Tesorería y [12] Contabilidad</li><li>10. Controles Internos, Segregación de Pagos y Políticas Antifraude</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [9]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX CUENTAS POR PAGAR & PASIVOS</strong><br/>
+    El Módulo [9] NyTEX Cuentas por Pagar & Pasivos administra metódicamente las obligaciones financieras de la empresa con sus proveedores y prestadores de servicios. Se integra nativamente con la validación física en [3] Inventario / Bodega para Órdenes de Compra (OC-PO) y con el Buzón Fiscal Automático DTE compartido entre [4] Compras y [12] Contabilidad, evitando que jamás se provisione o pague mercadería no recibida o facturada dos veces.<br/><br/>Distingue automáticamente compras a Crédito (saldo pendiente con fecha de vencimiento heredada de [6] Business Partners) frente a compras al Contado (registradas como 'Liquidada' con saldo $0.00 vinculadas al egreso inmediato), protege el flujo de caja reteniendo montos en disputa 3-Way Match y alimenta la proyección de liquidez en [10] Tesorería.
+  </div>
+  <p>El módulo centraliza todas las deudas de la empresa en una sola bandeja de control con blindaje anti-duplicidad en servidor (validación cruzada de UUID / código de generación, número de control y folio contra CxP, Pólizas y Buzón DTE), eliminando facturas traspapeladas o dobles pagos a un mismo proveedor.<br/><br/>Cuando una Orden de Compra (OC-PO) se despacha desde [4] Compras, NO genera cuenta por pagar sino hasta que [3] Bodega efectúa el conteo físico real (provisionando únicamente el monto recibido, y actualizando incrementalmente si llegan entregas complementarias). Cuando ingresa un DTE con faltante físico en bodega, CxP marca la factura como 'En Disputa / Faltante', bloquea el pago del importe faltante con su IVA proporcional (🔒 Retenido) y limita cualquier pago parcial al 'Máximo liberable' (Saldo − Retenido) hasta que el proveedor reponga el producto o emita Nota de Crédito (DTE-05).</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [9]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    No contar con un módulo de Cuentas por Pagar integrado con Bodega y Buzón DTE produce:<br/>1. Pagos duplicados al contabilizar la misma factura desde Compras y Contabilidad o al facturar dos veces una misma OC.<br/>2. Pagos indebidos por mercadería faltante o no entregada físicamente en almacén.<br/>3. Pérdida de credibilidad comercial y corte de suministros por facturas vencidas no detectadas.<br/>4. Sanciones tributarias por no retener o enterar a tiempo los impuestos de ley (IVA/Renta).<br/>5. Imposibilidad de proyectar el flujo de caja semanal de Tesorería por falta de calendario de pasivos.
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>Como parte del macrocircuito Procure-to-Pay (P2P), CxP [9] recibe pasivos únicamente de fuentes auditadas: recepciones físicamente contadas en [3] Bodega (OC-PO) y facturas validadas en el Buzón DTE compartido ([4] Compras ↔ [12] Contabilidad), organiza la agenda financiera y coordina con [10] Tesorería la salida ordenada de fondos.</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------------+
+|                  CIRCUITO OPERATIVO INVOICE-TO-PAY (I2P) CON BLINDAJE 3-WAY MATCH             |
++-----------------------------------------------------------------------------------------------+
+| [4] OC / BUZÓN DTE ➔ [3] CONTEO BODEGA ➔ [9] PROVISIÓN & RETENCIÓN ➔ [9/10] DISPERSIÓN PAGO  |
+|  - Anti-duplicidad    - Recibido real      - Crédito: Al Corriente     - Máx. liberable       |
+|  - Plazo desde BP[6]  - Parcial/Backorder  - Faltante: 🔒 En Disputa   - Contado: Liquidada   |
+|                       - Póliza solo real   - Retenciones IVA / Renta   - Póliza Egreso [12]   |
++-----------------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La consola de CxP (/app/cxp) presenta KPIs en tiempo real de Pasivos Totales ($), Pasivos Vencidos ($), Facturas En Disputa / Retenidas ($), Pagos Programados de la Semana y Días Promedio de Pago (DPO). Incluye filtros por estado (Al Corriente, En Disputa / Faltante, Parcial, Liquidada, Vencida), proveedor, tipo de documento (OC-PO, DTE-03, DTE-01, DTE-14, DTE-05) y origen del registro, mostrando en cada fila con disputa el badge rojo [🔒 Retenido: $X.XX] y el monto máximo liberable seguro.</p>
+  <table>
+    <thead><tr><th>KPI de Cuentas por Pagar</th><th>Fórmula / Indicador</th><th>Objetivo de Negocio</th></tr></thead>
+    <tbody><tr><td>Días de Pago a Proveedores (DPO)</td><td>(Cuentas por Pagar / Costo de Ventas) * 365</td><td>Optimización del plazo de financiamiento sin caer en mora</td></tr><tr><td>Pasivos Vencidos</td><td>Σ (Facturas con Fecha Vencimiento < Hoy)</td><td>Meta 0% para mantener excelente historial crediticio comercial</td></tr><tr><td>Saldo Retenido en Disputa (3-Way Match)</td><td>Σ Monto Retenido (con IVA) en facturas 'En Disputa / Faltante'</td><td>Protección de caja: $0 pagados por mercadería no entregada en bodega</td></tr><tr><td>Índice de Bloqueo Anti-Duplicidad</td><td>Intentos duplicados rechazados (HTTP 409) / Total recibidos</td><td>100% de prevención contra dobles provisiones y dobles pagos</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Provisión Automática desde OC Validada en Bodega [3], Buzón DTE y Registro Manual</h2>
+            <div class="callout callout-info">
+              <strong>ORIGEN AUDITADO Y CONDICIONES CRÉDITO VS. CONTADO</strong><br/>
+              Las Órdenes de Compra (OC-PO) provisionan CxP [9] únicamente cuando [3] Inventario / Bodega confirma el conteo físico real (y únicamente por las unidades recibidas). Si la compra es a Crédito, el vencimiento se calcula automáticamente con los días de [6] Business Partners; si es al Contado, la factura nace en estatus 'Liquidada' ($0.00 pendiente) respaldada por la Póliza de Egreso.
+            </div>
+            <p>Los pasivos ingresan a CxP [9] por tres vías controladas y con bloqueo anti-duplicidad:<br/>1. Automática desde [3] Bodega (OC-PO): Al confirmar la recepción física de una Orden de Compra (total o parcial), se crea el pasivo `CXP-YYYY-XXX` por el monto recibido; si el proveedor completa el backorder después, CxP se incrementa automáticamente sin crear facturas duplicadas.<br/>2. Automática desde Buzón DTE Compartido ([4] Compras ↔ [12] Contabilidad): Al procesarse un DTE-03/01/14 desde correo IMAP o carga JSON/PDF, se crea automáticamente el pasivo con validación anti-duplicidad por UUID y número de control.<br/>3. Registro Manual (Gastos Directos): Para facturas de servicios públicos, alquileres o gastos sin OC.</p><ol class='step-list'><li>Para pasivos automáticos (OC-PO o Buzón DTE), verificar en /app/cxp el folio generado (`CXP-YYYY-XXX`), su estatus (`Al Corriente`, `Liquidada` si fue Contado, o `En Disputa / Faltante`) y el vínculo al documento origen.</li><li>Para gastos directos sin OC, hacer clic en [+ REGISTRAR FACTURA DE PROVEEDOR].</li><li>Seleccionar el Proveedor desde [6] Business Partners (hereda automáticamente sus días de crédito) y escribir el Folio Fiscal (Factura / CCF).</li><li>Capturar Subtotal, IVA y monto total de la factura, verificando retenciones fiscales de ley (IVA 1% / Renta 10% si aplica).</li><li>Hacer clic en [Guardar y Contabilizar Provisión]. El sistema valida anti-duplicidad y genera la póliza en [12] Contabilidad.</li></ol><h2>5. Procedimiento Operativo N° 2: Control de Retenciones 3-Way Match ('En Disputa / Faltante') y Pagos Parciales Seguros</h2>
+            <div class="callout callout-info">
+              <strong>CANDADO AUTOMÁTICO CONTRA SOBREPAGO EN SERVIDOR</strong><br/>
+              Si una factura del Buzón DTE presenta faltante físico en [3] Bodega, CxP [9] la marca automáticamente como 'En Disputa / Faltante' y retiene el valor del faltante + IVA proporcional. El modal de pago pre-llena el 'Máximo liberable' (Saldo − Retenido) y el servidor rechaza cualquier intento de pagar por encima de ese tope.
+            </div>
+            <p>Permite pagar oportunamente la mercadería que SÍ ingresó a bodega mientras el reclamo del faltante se resuelve:</p><ol class='step-list'><li>Filtrar la tabla de CxP por el estado [⚠️ En Disputa / Faltante].</li><li>Revisar en la fila el monto total, el saldo actual y el indicador rojo [🔒 Retenido: $X.XX] calculado por el motor 3-Way Match.</li><li>Si Tesorería autoriza abonar la parte recibida antes de recibir la DTE-05 o la reposición física, pulsar [💳 Pagar Factura]: el monto se pre-llena con `Saldo − Retenido`.</li><li>Al resolverse el faltante en [3] Bodega —ya sea por [📥 Recibir Faltante Pendiente] (reposición física) o por [↩️ Cerrar con Nota de Crédito DTE-05] (rebaja automática del saldo)—, CxP libera automáticamente el candado cambiando el estado a 'Al Corriente' o 'Pagada'.</li></ol><h2>6. Procedimiento Operativo N° 3: Programación Semanal, Dispersión Bancaria y Liquidación de Pasivos</h2>
+            <div class="callout callout-info">
+              <strong>OPTIMIZACIÓN DE FLUJO DE CAJA Y SUBCUENTA AUXILIAR 2101-01-XX</strong><br/>
+              La programación semanal agrupa los pagos por fecha de vencimiento para que Tesorería [10] valide liquidez. Al liquidar, la póliza de egreso en [12] Contabilidad carga automáticamente la subcuenta auxiliar específica del proveedor (2101-01-xx) y abona la subcuenta bancaria real (1101-*).
+            </div>
+            <p>Elaboración del lote semanal, autorización y ejecución bancaria final:<br/>• Se filtran únicamente facturas 'Al Corriente' (o el monto liberable de facturas en disputa).<br/>• Se valida disponibilidad en [10] Tesorería y se aplica la dispersión desde la cuenta bancaria seleccionada.<br/>• Se emite automáticamente la Póliza de Egreso en [12] Contabilidad cerrando el pasivo.</p><ol class='step-list'><li>Ingresar a la vista [Calendario de Pagos] o filtrar facturas con vencimiento de la semana en curso.</li><li>Seleccionar la(s) factura(s) aprobada(s) y pulsar [💳 Pagar Factura] o [Crear Lote de Pago Semanal].</li><li>Seleccionar la Cuenta Bancaria pagadora de [10] Tesorería y el método de dispersión (Transferencia / Cheque).</li><li>Capturar el monto a pagar (respetando el tope liberable si hubiera retención) y la referencia bancaria.</li><li>Presionar [Ejecutar Dispersión / Liquidar Facturas]. El saldo pasa a $0.00, cambia a 'Liquidada', descuenta bancos en [10] y genera la Póliza de Egreso en [12].</li></ol>
+
+  <h1>7. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [9] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>[3] Inventario (Bodega)</td><td>Confirmación Física de OC-PO (Total o Parcial)</td><td>[9] CxP</td><td>Provisiona el pasivo únicamente por las unidades recibidas (actualiza incrementalmente en entregas complementarias; Contado nace 'Liquidada' $0.00).</td></tr><tr><td>[4] Compras ↔ [12] Contab.</td><td>Ingreso DTE en Buzón Compartido</td><td>[9] CxP</td><td>Provisiona automáticamente la factura con validación anti-duplicidad (UUID/NumeroControl) y encola conteo en Bodega [3].</td></tr><tr><td>[3] Inventario (Bodega)</td><td>Faltante Físico (3-Way Match) / Cierre NC</td><td>[9] CxP</td><td>Activa estado 'En Disputa / Faltante' con retención 🔒 (con IVA); al resolverse con entrega o DTE-05 rebaja/libera el saldo automáticamente.</td></tr><tr><td>[9] CxP</td><td>Crear Lote / Programar Pago</td><td>[10] Tesorería</td><td>Reserva fondos en la proyección de flujo de caja semanal respetando el máximo liberable.</td></tr><tr><td>[9] CxP</td><td>Liquidar Pago</td><td>[10] Tesorería</td><td>Descarga saldo de la cuenta bancaria de egresos vinculada (1101-*).</td></tr><tr><td>[9] CxP</td><td>Liquidar Pago</td><td>[12] Contabilidad</td><td>Póliza de Egreso: Cargo a Subcuenta Auxiliar Proveedor (2101-01-xx), Abono a Bancos (1101-*) e IVA Acreditable.</td></tr></tbody>
+  </table>
+
+  <h1>8. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>Rigurosa segregación de funciones: Quien emite la Orden de Compra en [4] Compras no valida el conteo físico en [3] Bodega, y quien revisa facturas en CxP [9] no puede autorizar ni dispersar transferencias bancarias en [10] Tesorería. Toda salida de fondos exige respaldo documental auditado y validación anti-duplicidad activa.</p>
+  <table>
+    <thead><tr><th>Rol en Pasivos</th><th>Permisos Operativos</th><th>Restricciones de Gobernanza</th></tr></thead>
+    <tbody><tr><td>Auxiliar de CxP</td><td>Revisar Facturas Provisionadas, Validar Retenciones y Disputas</td><td>No puede autorizar pagos, levantar candados 3-Way Match sin cierre de bodega ni dispersar fondos.</td></tr><tr><td>Jefe de CxP</td><td>Elaborar Lotes Semanales de Pago y Conciliar Subcuentas 2101-01-xx</td><td>Propone calendario de pagos respetando retenciones y disponibilidad de caja.</td></tr><tr><td>Tesorero / Gerente Finanzas</td><td>Autorizar y Ejecutar Dispersión Bancaria</td><td>Único facultado para emitir transferencias efectivas; sujeto a candado de retención.</td></tr><tr><td>Auditor Interno</td><td>Revisión de Retenciones, Disputas y Bloqueos Anti-Duplicidad</td><td>Valida que no existan facturas duplicadas ni pagos sobre mercadería no recibida.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Cero pagos sin conteo físico o respaldo fiscal válido: Ninguna OC genera pasivo sin validación previa en [3] Bodega, y ninguna factura entra sin control anti-duplicidad.<br/>2. Respeto irrestricto al candado 3-Way Match: Jamás se liquidará el importe retenido de una factura 'En Disputa / Faltante' hasta que Bodega confirme reposición física o se aplique la DTE-05.<br/>3. Retenciones automáticas obligatorias: Toda factura sujeta a retención de IVA o Renta debe procesarse con su retención aplicada.<br/>4. Doble factor en transferencias: Ninguna dispersión bancaria mayor al umbral operativo se procesará sin aprobación mancomunada.
+  </div>
+
+</body>
+</html>

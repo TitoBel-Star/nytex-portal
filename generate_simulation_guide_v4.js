@@ -14,7 +14,7 @@ console.log('📝 Generando GUÍA DE SIMULACIÓN OPERATIVA TAREA POR TAREA — E
 
 const mdContent = `# 📘 GUÍA DE SIMULACIÓN OPERATIVA TAREA POR TAREA — ERP NyTEX
 
-**Versión:** 4.0 Integral Actualizada • **Plataforma:** NyTEX ERP & Portal Web Multi-Rol  
+**Versión:** 4.0 Integral Actualizada (Diciembre 2026) • **Plataforma:** NyTEX ERP & Portal Web Multi-Rol  
 **Entorno Local:** \`http://localhost:5173\` • \`http://localhost:3001\`  
 **Entorno Nube (Producción):** \`https://nytex-erp-portal.onrender.com/portal\`  
 **Espacio Unificado (Workspace):** \`https://nytex-erp-portal.onrender.com/app/workspace\`  
@@ -178,39 +178,61 @@ En el panel del Workspace y en el Portal se integran accesos a:
 4. **Resultado en pantalla:** El stock se actualiza a 1,300 kg y se genera un registro en el Kardex físico.
 5. **Efecto de Integración:** Genera en **[12] Contabilidad** la póliza de variación de existencias.
 
+#### Tarea 3.3: Recepción Física y Validación 3-Way Match en Bodega (Órdenes de Compra OC-PO & DTEs)
+1. **Acción inicial:** Al ingresar a **[3] Inventario**, verificar el **banner de alerta ámbar** superior (o el botón **\`📦 RECEPCIONES BODEGA (OC & DTE)\`**) que muestra el contador de órdenes de compra (\`REC-PO-...\`) y facturas DTE (\`REC-DTE-...\`) esperando conteo físico.
+2. **Abrir recepción pendiente:** Hacer clic en **\`📦 Confirmar Bodega & Kardex\`** sobre la fila pendiente en estado \`Pendiente Bodega\`.
+3. **Captura del conteo físico real:**
+   - Verificar **Responsable de Bodega**, **Almacén Destino** y documentar observaciones de descarga.
+   - Homologar cada partida con su **SKU Interno** y **Factor de Conversión** (ej. 1 fardo = 4 unidades internas).
+   - Digitar en **\`Cant. Física Recibida\`** exactamente lo que llegó al andén (si la entrega es incompleta, ingresar la cantidad real menor a lo pedido/facturado; incluso \`0\`).
+4. **Acción de confirmación:** Hacer clic en **\`✅ Confirmar Recepción y Actualizar Kardex\`**.
+5. **Resultado en pantalla y Efecto de Integración:**
+   - **En Órdenes de Compra (\`OC-PO\`):** Ingresa al **Kardex [3]** (recalculando CPP según Art. 142-A C.T.), provisiona **[9] CxP** y genera la póliza en **[12] Contabilidad** **exclusivamente por las unidades físicamente contadas**. Si faltaron unidades, la OC queda en estado \`Recepción Parcial (Backorder)\` para recibir posteriormente con **\`📥 Recibir Faltante Pendiente\`** o cerrar el saldo con **\`🚫 Cerrar Saldo Faltante OC\`**.
+   - **En Facturas DTE (\`DTE-03/01\`):** Ingresa al Kardex solo lo recibido; si hubo faltante, reclasifica automáticamente el costo neto faltante a la cuenta puente \`1104-09 Reclamos a Proveedores\` en **[12] Contabilidad** y activa la retención \`En Disputa / Faltante\` en **[9] CxP** hasta entrega complementaria o cierre con Nota de Crédito (\`DTE-05\`).
+
 ---
 
-### [4] MÓDULO DE COMPRAS (Procure-to-Pay)
-- **Ruta de Acceso:** \`/app/compras\` o Pestaña **[4] Compras** en el Workspace.
-- **Propósito:** Emisión de órdenes de compra (PO), control de abastecimiento con proveedores y recepción física.
+### [4] MÓDULO DE COMPRAS & ABASTECIMIENTO (Procure-to-Pay)
+- **Ruta de Acceso:** \`/app/compras\` o Pestaña **[4] Compras** en el Workspace (identificado como **Módulo [4] NyTEX Compras & Abastecimiento** en total sincronía con el menú lateral *Flujo Integrado*).
+- **Propósito:** Emisión de Órdenes de Compra (PO) con condiciones heredadas de **[6] Business Partners**, despacho a validación física en **[3] Bodega** (segregación de funciones en 2 pasos) y gestión del **Buzón DTE Correo (Proveedores)** compartido con **[12] Contabilidad**.
 
 #### Tarea 4.1: Crear Orden de Compra (PO) a Proveedor
-1. **Acción inicial:** Hacer clic en el botón **\`+ NUEVA ORDEN DE COMPRA\`**.
+1. **Acción inicial:** En la pestaña **\`🛒 Órdenes de Compra (PO)\`**, hacer clic en el botón **\`+ NUEVA ORDEN DE COMPRA (PO)\`**.
 2. **Campos a registrar en el modal:**
-   - **Proveedor:** Seleccionar \`PRV-001 | Suministros Industriales del Norte S.A.\`.
-   - **Almacén de Destino:** Seleccionar \`Almacén Central Materias Primas\`.
-   - **Condiciones de Pago:** Seleccionar \`Crédito 45 días\`.
+   - **Proveedor (Business Partner):** Seleccionar \`PRV-001 | Suministros Industriales del Norte S.A.\`.
+   - **Condiciones de Pago (Heredadas de [6] Business Partners):** El sistema carga automáticamente el plazo contractual del proveedor (ej. \`Crédito 45 días\` o \`Contado\`), determinando si al confirmarse en bodega nacerá un pasivo por pagar (\`Al Corriente\`) o una compra liquidada al instante (\`Liquidada $0.00\` con Póliza de Egreso).
+   - **Fecha Prometida de Entrega:** Seleccionar fecha programada.
    - **Partida 1:**
      - **SKU:** Seleccionar \`MP-MAT-101 | Materia Prima Base A\`
      - **Cantidad:** Digitar \`500\` kg
      - **Precio Unitario ($):** Verificar \`125.00\` (Subtotal: $62,500.00)
-   - **Partida 2 (clic en \`+ Agregar Partida\`):**
+   - **Partida 2 (clic en \`+ Agregar Insumo\`):**
      - **SKU:** Seleccionar \`MP-MAT-202 | Componente Industrial B\`
      - **Cantidad:** Digitar \`200\` kg
      - **Precio Unitario ($):** Verificar \`138.00\` (Subtotal: $27,600.00)
    - **Resumen:** Subtotal \`$90,100.00\` + IVA (13%) \`$11,713.00\` = Total \`$101,813.00\`.
 3. **Acción de confirmación:** Hacer clic en **\`Emitir Orden de Compra\`**.
-4. **Resultado en pantalla:** La orden aparece con estatus amarillo **\`Aprobada\`** (o enviada a workflow de autorización si supera el umbral directivo).
+4. **Resultado en pantalla:** La orden aparece con folio \`PO-YYYY-XXX\` y estatus **\`Aprobada\`**. **Aún no modifica inventario, CxP ni contabilidad.**
 
-#### Tarea 4.2: Recepción Física de Mercancía en Almacén
-1. **Acción inicial:** En la tabla de compras, sobre la orden en estado \`Aprobada\`, hacer clic en el botón azul **\`📦 Recibir Mercancía\`**.
-2. **Resultado en pantalla:**
-   - El estado de la orden cambia de \`Aprobada\` a badge verde **\`Recibida\`**.
-   - Aparece el mensaje de éxito integral detallando los módulos sincronizados.
-3. **Efecto de Integración Automatizada:**
-   - **[3] Inventario:** Aumenta las existencias físicas de hilo en 500 kg y 200 kg respectivamente.
-   - **[9] CxP:** Genera automáticamente la cuenta por pagar a favor de Suministros Industriales del Norte por \`$101,813.00\`.
-   - **[12] Contabilidad:** Genera la **Póliza de Provisión de Compra** (Cargo a Inventario de Materias Primas e IVA Acreditable por Pagar, Abono a Proveedores CxP).
+#### Tarea 4.2: Recepción en 2 Pasos — Envío a Validación Física en Bodega [3] (Segregación de Funciones)
+1. **Paso 1 — Desde [4] Compras:** Sobre la orden en estado \`Aprobada\`, hacer clic en el botón **\`📤 Enviar a Bodega (Validación Física)\`**.
+   - **Resultado inmediato:** El estado de la PO cambia a badge ámbar **\`En Validación Bodega\`** y se crea la orden de recepción \`REC-PO-YYYY-XXX\` en **[3] Inventario**. **Cero impacto prematuro en stock, CxP ni Contabilidad** hasta que bodega cuente físicamente.
+2. **Paso 2 — Desde [3] Inventario (Bodega):** El almacenista hace clic en **\`📦 RECEPCIONES BODEGA (OC & DTE)\`** (o en el enlace directo de la alerta ámbar), cuenta físicamente las unidades recibidas y confirma en **\`✅ Confirmar Recepción y Actualizar Kardex\`** (ver Tarea 3.3).
+3. **Efecto de Integración Automatizada (disparado exclusivamente al confirmar Bodega [3]):**
+   - **[3] Inventario:** Incrementa el Kardex únicamente por las unidades físicamente recibidas y recalcula el Costo Promedio Ponderado (CPP).
+   - **[9] CxP:** Genera automáticamente la cuenta por pagar (\`CXP-YYYY-XXX\`) por el monto real recibido (en Crédito con vencimiento automático; en Contado como \`Liquidada $0.00\`).
+   - **[12] Contabilidad:** Emite la **Póliza de Provisión de Compra** (o **Póliza de Egreso** si es Contado) cuadrada al centavo por el valor físico recibido.
+   - **[4] Compras:** Actualiza la PO a **\`Recibida en Almacén\`** (o **\`Recepción Parcial (Backorder)\`** si faltaron unidades; si Bodega rechaza/omite la recepción, la PO regresa limpiamente a **\`Aprobada\`**).
+
+#### Tarea 4.3: Operar el Buzón DTE Correo (Proveedores) Compartido con [12] Contabilidad
+1. **Acción inicial:** En **[4] Compras**, cambiar a la pestaña **\`📥 Buzón DTE Correo (Proveedores)\`** (sincronizada al 100% en tiempo real con **[12] Contabilidad**).
+2. **Sincronización IMAP o Carga Directa:**
+   - Pulsar **\`🔄 Sincronizar Correo IMAP\`**: el sistema revisa el correo corporativo configurado y despliega una **notificación flotante (toast)** en la esquina inferior derecha (*"Sincronización IMAP completada: X correos revisados, Y facturas contabilizadas, Z en cuarentena, W duplicadas"*).
+   - O pulsar **\`📤 Subir JSON / PDF DTE\`** para cargar uno o múltiples archivos oficiales \`.json\` / \`.pdf\` de proveedores simultáneamente.
+3. **Blindaje Anti-Duplicidad y Trazabilidad de Origen:**
+   - Cada documento muestra su etiqueta de módulo de ingreso (**\`📍 Compras [4]\`** o **\`📍 Contabilidad [12]\`**).
+   - El servidor bloquea estrictamente cualquier duplicado (**HTTP 409**) comparando UUID (\`codigoGeneracion\`), \`numeroControl\`, facturas existentes en **[9] CxP** y pólizas en **[12] Contabilidad** — sin importar desde cuál de los dos módulos se intente cargar.
+   - Si un DTE entrante hace referencia a una Orden de Compra (\`PO-XXXX\`) ya recibida/facturada en Bodega, se envía automáticamente a **Cuarentena** para revisión y evitar doble contabilización.
 
 ---
 
@@ -379,31 +401,28 @@ En el panel del Workspace y en el Portal se integran accesos a:
 
 ### [9] MÓDULO DE CUENTAS POR PAGAR (CxP & Pasivos)
 - **Ruta de Acceso:** \`/app/cxp\` o Pestaña **[9] CxP** en el Workspace.
-- **Propósito:** Gestión de obligaciones con proveedores, programación de pagos y retenciones tributarias.
+- **Propósito:** Gestión de obligaciones con proveedores provenientes de Órdenes de Compra validadas en **[3] Bodega** y del **Buzón DTE Compartido ([4] Compras ↔ [12] Contabilidad)**, control de retenciones 3-Way Match (\`En Disputa / Faltante\`) y dispersión bancaria.
 
-#### Tarea 9.1: Registrar Factura de Proveedor para Pago Programado
-1. **Acción inicial:** Hacer clic en el botón **\`+ REGISTRAR FACTURA DE PROVEEDOR\`**.
-2. **Campos a registrar en el modal:**
-   - **Proveedor:** Seleccionar \`PRV-002 | Tintes & Químicos de Centroamérica\`.
-   - **Número de Factura Proveedor:** Digitar \`FAC-PRV-45019\`.
-   - **Fecha de Vencimiento:** Seleccionar fecha futura (ej. \`30 días\`).
-   - **Monto Total con Impuestos ($):** Digitar \`28,250.00\`.
-   - **Concepto:** Digitar \`Suministro de Pigmentos Reactivos y Suavizantes Lote B-12\`.
-3. **Acción de confirmación:** Hacer clic en **\`Guardar Cuenta por Pagar\`**.
-4. **Resultado en pantalla:** La cuenta por pagar queda programada con semáforo verde de vencimiento.
+#### Tarea 9.1: Auditar Pasivos Automáticos (OC-PO / Buzón DTE) y Registrar Factura Directa
+1. **Pasivos Automáticos:** Toda Orden de Compra confirmada físicamente en **[3] Bodega** (por el monto real recibido) y toda factura ingresada por el **Buzón DTE** aparece automáticamente en esta tabla con validación anti-duplicidad:
+   - Si las condiciones heredadas de **[6] Business Partners** son **Crédito**, nace en estado \`Al Corriente\` con vencimiento automático.
+   - Si son **Contado**, nace en estado \`Liquidada\` (\`$0.00\` pendiente) ligada a su Póliza de Egreso.
+   - Si en Bodega se detectó faltante en un DTE, aparece en estado **\`En Disputa / Faltante\`** con badge **\`🔒 Retenido: $X.XX\`** (bloqueando pagos en exceso).
+2. **Registro manual (gastos directos sin OC):** Hacer clic en **\`+ REGISTRAR FACTURA DE PROVEEDOR\`**, seleccionar proveedor, folio fiscal, fecha de vencimiento, monto con impuestos y concepto, y confirmar con **\`Guardar Cuenta por Pagar\`**.
 
-#### Tarea 9.2: Dispersión Bancaria y Liquidación de Pasivo
+#### Tarea 9.2: Dispersión Bancaria y Liquidación de Pasivo (Respetando Tope 3-Way Match)
 1. **Acción inicial:** En la tabla de cuentas por pagar, ubicar la factura a liquidar y presionar el botón morado **\`💳 Pagar Factura\`**.
+   - Si la factura tiene estatus \`En Disputa / Faltante\`, el modal pre-llena automáticamente el **Máximo liberable sin pagar faltante** (\`Saldo − Retenido\`) y el servidor bloquea cualquier pago superior.
 2. **Campos a registrar:**
    - **Cuenta Bancaria Origen:** Seleccionar \`Banco Corporativo Principal - Cuenta Operativa USD\`.
    - **Método de Dispersión:** Seleccionar \`Transferencia Bancaria Electrónica\`.
-   - **Monto a Liquidar ($):** Verificar \`28,250.00\`.
+   - **Monto a Liquidar ($):** Verificar el saldo disponible o máximo liberable.
    - **Folio de Autorización / Referencia:** Digitar \`TRANS-PAGO-00412\`.
 3. **Acción de confirmación:** Hacer clic en **\`Ejecutar Dispersión Bancaria\`**.
-4. **Resultado en pantalla:** El pasivo queda saldado con estatus verde **\`Liquidada\`**.
+4. **Resultado en pantalla:** El pasivo queda saldado con estatus verde **\`Liquidada\`** (o amortizado si fue pago parcial seguro).
 5. **Efecto de Integración:**
-   - **[10] Tesorería:** Resta \`$28,250.00\` de la cuenta bancaria.
-   - **[12] Contabilidad:** Genera la **Póliza de Egresos** (Cargo a Proveedores CxP, Abono a Bancos).
+   - **[10] Tesorería:** Resta el monto liquidado de la cuenta bancaria vinculada (\`1101-*\`).
+   - **[12] Contabilidad:** Genera la **Póliza de Egresos** (Cargo a Subcuenta Auxiliar Proveedor \`2101-01-xx\`, Abono a Bancos \`1101-*\`).
 
 ---
 
@@ -555,6 +574,16 @@ En el panel del Workspace y en el Portal se integran accesos a:
 2. **Verificación operativa:**
    - Revisar los saldos iniciales, movimientos acumulados y saldos finales de cada cuenta.
    - Constatar al final de la tabla la leyenda verde: \`✓ Balanza Cuadrada al 100% (Activo = Pasivo + Capital)\`.
+
+#### Tarea 12.3: Operar el Buzón Fiscal Automático DTE (Compartido con [4] Compras) y Control 1104-09
+1. **Acción inicial:** Cambiar a la pestaña **\`📥 Buzón DTE Automático (Correo IMAP)\`** (100% sincronizada en tiempo real con el **Buzón DTE Correo (Proveedores)** de **[4] Compras**).
+2. **Configuración, Sincronización y Carga:**
+   - Pulsar **\`⚙️ Configurar Correo Receptor\`** para conectar el correo corporativo IMAP (Gmail, Outlook, Yahoo o servidor propio) y probar la conexión.
+   - Pulsar **\`🔄 Sincronizar Correo IMAP\`** (muestra **notificación flotante toast** en la esquina inferior derecha con el resumen de correos revisados, contabilizados, en cuarentena y duplicados) o **\`📤 Subir JSON / PDF DTE\`** para carga directa múltiple.
+3. **Controles Fiscales y Contables Garantizados:**
+   - **Trazabilidad de Origen:** Cada factura indica si ingresó desde **\`📍 Contabilidad [12]\`** o desde **\`📍 Compras [4]\`**.
+   - **Anti-Duplicidad Estricta (HTTP 409):** Impide duplicar asientos o pasivos revisando UUID (\`codigoGeneracion\`), \`numeroControl\`, CxP, Libro Diario, doble aprobación en Cuarentena y cruce con Órdenes de Compra (\`PO-XXXX\`) ya recibidas en Bodega.
+   - **Cuenta Puente \`1104-09\` (3-Way Match):** Si **[3] Bodega** reporta faltante físico en un DTE, Contabilidad reclasifica automáticamente el costo neto faltante (\`DEBE 1104-09 / HABER 1105-xx\`) cuadrando al centavo el Inventario vs. Kardex sin alterar la declaración mensual **F-07**.
 
 ---
 
@@ -1191,8 +1220,8 @@ const fullHtml = `<!DOCTYPE html>
   <div class="header-banner">
     <div class="badge">MANUAL Y GUÍA DE SIMULACIÓN OPERATIVA</div>
     <h1>NyTEX ERP • Guía de Simulación Tarea por Tarea</h1>
-    <p><strong>Plataforma:</strong> NyTEX Business Cloud & Enterprise ERP • <strong>Versión:</strong> 4.0 Integral Actualizada (Octubre 2026)</p>
-    <p><strong>Espacio Unificado:</strong> https://nytex-erp-portal.onrender.com/app/workspace • <strong>Cobertura:</strong> 25 Módulos, Controles Internos & 4 Circuitos</p>
+    <p><strong>Plataforma:</strong> NyTEX Business Cloud & Enterprise ERP • <strong>Versión:</strong> 4.0 Integral Actualizada (Diciembre 2026)</p>
+    <p><strong>Espacio Unificado:</strong> https://nytex-erp-portal.onrender.com/app/workspace • <strong>Cobertura:</strong> 27 Módulos Unificados, 3-Way Match Bodega, Buzón DTE Compartido & 4 Circuitos</p>
   </div>
 
   ${bodyHtml}
