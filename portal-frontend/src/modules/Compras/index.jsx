@@ -1,53 +1,90 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import BuzonDtePanel from '../Contabilidad/BuzonDtePanel';
+
+const broadcastComprasSync = () => {
+  try {
+    window.dispatchEvent(new Event('nytex:data-sync'));
+    const ch = new BroadcastChannel('nytex_dte_sync');
+    ch.postMessage({ type: 'COMPRAS_UPDATED', time: Date.now() });
+    ch.close();
+  } catch (_) {}
+};
 
 export default function Compras() {
   const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState('Ordenes'); // 'Ordenes' | 'BuzonDTE'
   const [orders, setOrders] = useState([]);
   const [partners, setPartners] = useState([]);
   const [invItems, setInvItems] = useState([]);
+  const [buzonDteData, setBuzonDteData] = useState(null);
+  const [accountingEntries, setAccountingEntries] = useState([]);
+  const [accountCatalog, setAccountCatalog] = useState([]);
+  const [selectedJournalEntry, setSelectedJournalEntry] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [actionMessage, setActionMessage] = useState('');
-  
+  const [notif, setNotif] = useState(null); // { type: 'success'|'warning'|'error', msg, receptionCode? }
+  const [busyPoCode, setBusyPoCode] = useState(null);
+
   // Modal Crear PO
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [selectedVendorCode, setSelectedVendorCode] = useState('');
-  const [paymentTerms, setPaymentTerms] = useState('Crédito 30 días');
   const [deliveryDate, setDeliveryDate] = useState('2026-10-10');
   const [poItems, setPoItems] = useState([
     { sku: 'MP-HIL-01', name: 'Materia Prima Base MP-01 (Componente A)', quantity: 200, unitCost: 145 }
   ]);
 
-  // Modal Detalle
+  // Modal Detalle PO
   const [selectedOrder, setSelectedOrder] = useState(null);
 
-  const fetchData = async () => {
+  const showNotif = useCallback((payload) => {
+    if (!payload) return;
+    const obj = typeof payload === 'string' ? { type: 'success', msg: payload } : payload;
+    setNotif(obj);
+  }, []);
+
+  const fetchData = useCallback(async () => {
     try {
-      const [resPO, resBP, resInv] = await Promise.all([
+      const [resPO, resBP, resInv, resBuzon, resEntries, resAccounts] = await Promise.all([
         fetch('/api/compras/orders'),
         fetch('/api/business-partners'),
-        fetch('/api/inventario/items')
+        fetch('/api/inventario/items'),
+        fetch('/api/contabilidad/buzon-dte'),
+        fetch('/api/contabilidad/entries'),
+        fetch('/api/contabilidad/accounts')
       ]);
       if (resPO.ok) setOrders(await resPO.json());
       if (resBP.ok) {
         const bpData = await resBP.json();
         const vendors = bpData.filter(b => b.type === 'Proveedor');
-        setPartners(vendors.length > 0 ? vendors : bpData);
-        if (vendors.length > 0 && !selectedVendorCode) {
-          setSelectedVendorCode(vendors[0].code);
-        }
+        const list = vendors.length > 0 ? vendors : bpData;
+        setPartners(list);
+        setSelectedVendorCode(prev => prev || (list[0]?.code || ''));
       }
       if (resInv.ok) setInvItems(await resInv.json());
+      if (resBuzon.ok) setBuzonDteData(await resBuzon.json());
+      if (resEntries.ok) setAccountingEntries(await resEntries.json());
+      if (resAccounts.ok) setAccountCatalog(await resAccounts.json());
     } catch (err) {
       console.error('Error fetching Compras data:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchData();
-  }, []);
+    const onSync = () => fetchData();
+    window.addEventListener('nytex:data-sync', onSync);
+    let dteCh;
+    try {
+      dteCh = new BroadcastChannel('nytex_dte_sync');
+      dteCh.onmessage = () => fetchData();
+    } catch (_) {}
+    return () => {
+      window.removeEventListener('nytex:data-sync', onSync);
+      if (dteCh) dteCh.close();
+    };
+  }, [fetchData]);
 
   const handleAddItem = () => {
     setPoItems([...poItems, { sku: 'MP-POL-02', name: 'Materia Prima Sintética MP-02 (Componente B)', quantity: 100, unitCost: 88 }]);
@@ -79,6 +116,9 @@ export default function Compras() {
     setPoItems(updated);
   };
 
+  const selectedVendorObj = partners.find(p => p.code === selectedVendorCode) || null;
+  const effectiveVendorTerms = selectedVendorObj?.paymentTerms || 'Crédito 30 días';
+
   const subtotalCalc = poItems.reduce((sum, it) => {
     const q = it.quantity === '' ? 0 : (Number(it.quantity) || 0);
     const c = it.unitCost === '' ? 0 : (Number(it.unitCost) || 0);
@@ -89,7 +129,7 @@ export default function Compras() {
 
   const handleCreatePO = async (e) => {
     e.preventDefault();
-    const vendor = partners.find(p => p.code === selectedVendorCode) || { name: 'Proveedor General' };
+    const vendor = selectedVendorObj || { name: 'Proveedor General', paymentTerms: 'Crédito 30 días' };
     const validatedItems = poItems.map(it => ({
       ...it,
       quantity: it.quantity === '' || Number(it.quantity) <= 0 ? 1 : Number(it.quantity),
@@ -103,55 +143,103 @@ export default function Compras() {
           vendorCode: selectedVendorCode,
           vendorName: vendor.name,
           items: validatedItems,
-          paymentTerms,
+          paymentTerms: vendor.paymentTerms || 'Crédito 30 días',
           deliveryDate
         })
       });
       const data = await res.json();
       if (res.ok) {
-        setActionMessage(`Orden de compra ${data.poCode} emitida exitosamente.`);
-        setTimeout(() => setActionMessage(''), 6000);
+        showNotif({
+          type: 'success',
+          msg: `Orden de compra ${data.poCode} emitida exitosamente (Estado: Aprobada). Envíela a Bodega [4] cuando arribe la mercancía para conteo físico.`
+        });
         setCreateModalOpen(false);
         fetchData();
       } else {
-        alert(data.error || 'Error al emitir orden de compra');
+        showNotif({ type: 'error', msg: data.error || 'Error al emitir orden de compra' });
       }
     } catch (err) {
       console.error(err);
+      showNotif({ type: 'error', msg: err.message });
     }
   };
 
-  // ACCIÓN INTEGRADA: Recibir Mercancía
-  const handleReceivePO = async (poCode) => {
+  // PASO 1 P2P CON SEGREGACIÓN DE FUNCIONES: Enviar OC a Bandeja de Recepción Física de Bodega [4]
+  const handleSendToWarehouse = async (poCode) => {
+    setBusyPoCode(poCode);
     try {
-      const res = await fetch(`/api/compras/orders/${poCode}/receive`, {
-        method: 'POST'
+      const res = await fetch(`/api/compras/orders/${poCode}/send-to-warehouse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestedBy: 'Compras [3]' })
       });
       const result = await res.json();
       if (res.ok) {
-        setActionMessage(result.message);
-        setTimeout(() => setActionMessage(''), 8000);
+        showNotif({
+          type: 'success',
+          msg: result.message,
+          receptionCode: result.reception?.receptionCode || null
+        });
+        broadcastComprasSync();
         fetchData();
       } else {
-        alert(result.error || 'Error al recibir mercancía');
+        showNotif({ type: 'error', msg: result.error || 'Error al enviar orden a Bodega' });
       }
     } catch (err) {
       console.error(err);
+      showNotif({ type: 'error', msg: err.message });
+    } finally {
+      setBusyPoCode(null);
+    }
+  };
+
+  const goToWarehouseValidation = (receptionCode = null) => {
+    if (receptionCode) {
+      try {
+        sessionStorage.setItem('nytex_focus_reception', receptionCode);
+      } catch (_) {}
+      navigate(`/app/inventario?tab=recepciones&focus=${encodeURIComponent(receptionCode)}`);
+    } else {
+      navigate('/app/inventario?tab=recepciones');
+    }
+  };
+
+  const openLinkedJournal = (entryCode) => {
+    const found = accountingEntries.find(e => e.entryCode === entryCode);
+    if (found) {
+      setSelectedJournalEntry(found);
+    } else {
+      showNotif({ type: 'warning', msg: `Póliza ${entryCode} registrada en Contabilidad [12]. Presione actualizar si desea ver su detalle.` });
     }
   };
 
   const getStatusBadge = (status) => {
     switch (status) {
-      case 'Aprobada': return 'bg-blue-100 text-blue-800 border-blue-300';
-      case 'Recibida en Almacén': return 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold';
-      default: return 'bg-gray-100 text-gray-800 border-gray-300';
+      case 'Aprobada':
+        return 'bg-blue-100 text-blue-800 border-blue-300';
+      case 'Pendiente Recepción Bodega':
+        return 'bg-amber-100 text-amber-900 border-amber-400 font-bold animate-pulse';
+      case 'Recibida Parcial (Con Faltante)':
+        return 'bg-rose-100 text-rose-900 border-rose-300 font-bold';
+      case 'Recibida en Almacén':
+        return 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold';
+      case 'Rechazada en Bodega':
+        return 'bg-red-100 text-red-800 border-red-300 font-bold';
+      default:
+        return 'bg-gray-100 text-gray-800 border-gray-300';
     }
   };
+
+  const waitingWarehouseCount = orders.filter(
+    o => o.status === 'Pendiente Recepción Bodega' || o.status === 'Recibida Parcial (Con Faltante)'
+  ).length;
+  const inTransitOrPendingCount = orders.filter(o => o.status !== 'Recibida en Almacén').length;
+  const receivedCompleteCount = orders.filter(o => o.status === 'Recibida en Almacén').length;
 
   return (
     <div className="h-full flex flex-col bg-[#f4f7f9] overflow-y-auto w-full">
       {/* Top Header */}
-      <div className="flex flex-col border-b border-gray-200 px-6 py-4 bg-white sticky top-0 z-10 shrink-0 shadow-sm w-full">
+      <div className="flex flex-col border-b border-gray-200 px-6 py-4 bg-white sticky top-0 z-10 shrink-0 shadow-sm w-full space-y-3">
         <div className="flex flex-wrap justify-between items-center gap-3">
           <div className="flex items-center text-lg text-gray-700">
             <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
@@ -162,185 +250,343 @@ export default function Compras() {
             </span>
           </div>
           <div className="flex items-center flex-wrap gap-2">
-            <button 
-              onClick={() => navigate('/app/inventario')}
-              className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
+            <button
+              onClick={() => goToWarehouseValidation()}
+              className="bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition flex items-center gap-1.5"
             >
-              Ver Inventario [4]
+              <span>📦</span>
+              <span>Recepciones Bodega [4]</span>
+              {waitingWarehouseCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-black">
+                  {waitingWarehouseCount}
+                </span>
+              )}
             </button>
-            <button 
+            <button
               onClick={() => navigate('/app/cxp')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
               Ver CxP Proveedores [9]
             </button>
-            <button 
-              onClick={() => setCreateModalOpen(true)}
+            <button
+              onClick={() => navigate('/app/contabilidad')}
+              className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
+            >
+              Ver Contabilidad [12]
+            </button>
+            <button
+              onClick={() => { setActiveTab('Ordenes'); setCreateModalOpen(true); }}
               className="bg-[#006EAD] hover:bg-[#005587] text-white px-4 py-2 rounded-md text-sm font-bold shadow-sm transition flex items-center gap-1.5"
             >
               <span>+</span> NUEVA ORDEN DE COMPRA (PO)
             </button>
           </div>
         </div>
+
+        {/* Pestañas del Módulo Compras: Órdenes PO & Buzón DTE Compartido con Contabilidad */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('Ordenes')}
+              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition flex items-center gap-1.5 ${
+                activeTab === 'Ordenes'
+                  ? 'bg-[#0A2540] text-white shadow-sm'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+              }`}
+            >
+              <span>🛒</span>
+              <span>Órdenes de Compra (PO)</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                activeTab === 'Ordenes' ? 'bg-amber-400 text-slate-950' : 'bg-gray-200 text-gray-700'
+              }`}>
+                {orders.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('BuzonDTE')}
+              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition flex items-center gap-1.5 ${
+                activeTab === 'BuzonDTE'
+                  ? 'bg-emerald-700 text-white shadow-sm'
+                  : 'bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100'
+              }`}
+            >
+              <span>📥</span>
+              <span>Buzón DTE Correo (Proveedores)</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                activeTab === 'BuzonDTE' ? 'bg-white/20 text-white' : 'bg-emerald-200 text-emerald-950'
+              }`}>
+                {buzonDteData?.metrics?.totalRecibidas ?? 0}
+              </span>
+              {(buzonDteData?.metrics?.cuarentenaCount || 0) > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-black">
+                  {buzonDteData.metrics.cuarentenaCount} cuar.
+                </span>
+              )}
+            </button>
+          </div>
+          <div className="text-[11px] text-gray-500 flex items-center gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span>Sincronizado en vivo con <strong>Bodega [4]</strong>, <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> (Anti-duplicidad DTE activa)</span>
+          </div>
+        </div>
       </div>
 
       <div className="flex-1 overflow-auto p-6 text-gray-800 w-full space-y-6">
         {/* Banner de Mensaje Integrado */}
-        {actionMessage && (
-          <div className="bg-emerald-50 border-l-4 border-emerald-500 p-4 rounded-r-lg shadow-sm flex items-center justify-between">
+        {notif && (
+          <div className={`border-l-4 p-4 rounded-r-lg shadow-sm flex flex-wrap items-center justify-between gap-3 ${
+            notif.type === 'error'
+              ? 'bg-rose-50 border-rose-500 text-rose-900'
+              : notif.type === 'warning'
+                ? 'bg-amber-50 border-amber-500 text-amber-950'
+                : 'bg-emerald-50 border-emerald-500 text-emerald-900'
+          }`}>
             <div className="flex items-center gap-3">
-              <span className="text-xl">⚡</span>
+              <span className="text-xl">{notif.type === 'error' ? '⛔' : notif.type === 'warning' ? '⚠️' : '⚡'}</span>
               <div>
-                <p className="text-sm font-bold text-emerald-900">Sincronización P2P Exitosa</p>
-                <p className="text-xs text-emerald-700">{actionMessage}</p>
+                <p className="text-sm font-bold">
+                  {notif.type === 'error'
+                    ? 'Bloqueo de Control / Anti-Duplicidad'
+                    : notif.type === 'warning'
+                      ? 'Aviso de Control P2P / Fiscal'
+                      : 'Sincronización P2P Exitosa'}
+                </p>
+                <p className="text-xs opacity-90">{notif.msg}</p>
               </div>
             </div>
-            <button onClick={() => setActionMessage('')} className="text-emerald-700 hover:text-emerald-900 text-xs font-bold">✕ Cerrar</button>
+            <div className="flex items-center gap-2">
+              {notif.receptionCode && (
+                <button
+                  type="button"
+                  onClick={() => goToWarehouseValidation(notif.receptionCode)}
+                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-lg shadow-xs transition"
+                >
+                  📦 Ir a Validar en Bodega [4] ➔
+                </button>
+              )}
+              <button onClick={() => setNotif(null)} className="text-xs font-bold opacity-75 hover:opacity-100">✕ Cerrar</button>
+            </div>
           </div>
         )}
 
-        {/* KPIs */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
-            <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Órdenes Emitidas</span>
-              <span className="block text-3xl font-extrabold text-[#0A2540]">{orders.length}</span>
-              <span className="text-xs text-gray-400">Requisiciones aprobadas</span>
-            </div>
-            <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center text-xl font-bold">
-              📑
-            </div>
-          </div>
+        {/* ============================================================== */}
+        {/* PESTAÑA 1: ÓRDENES DE COMPRA (PO) CON VALIDACIÓN EN BODEGA [4] */}
+        {/* ============================================================== */}
+        {activeTab === 'Ordenes' && (
+          <>
+            {/* KPIs */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                <div>
+                  <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Órdenes Emitidas</span>
+                  <span className="block text-3xl font-extrabold text-[#0A2540]">{orders.length}</span>
+                  <span className="text-xs text-gray-400">Requisiciones aprobadas</span>
+                </div>
+                <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center text-xl font-bold">
+                  📑
+                </div>
+              </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
-            <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">En Espera de Entrega</span>
-              <span className="block text-3xl font-extrabold text-blue-600">
-                {orders.filter(o => o.status !== 'Recibida en Almacén').length}
-              </span>
-              <span className="text-xs text-blue-500 font-semibold">En tránsito con proveedor</span>
-            </div>
-            <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold">
-              🚚
-            </div>
-          </div>
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                <div>
+                  <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">En Tránsito / Bodega</span>
+                  <span className="block text-3xl font-extrabold text-blue-600">{inTransitOrPendingCount}</span>
+                  <span className="text-xs text-blue-500 font-semibold">
+                    {waitingWarehouseCount > 0
+                      ? `${waitingWarehouseCount} esperando conteo físico`
+                      : 'Pendientes de validación física'}
+                  </span>
+                </div>
+                <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold">
+                  🚚
+                </div>
+              </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
-            <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Recibidas en Almacén</span>
-              <span className="block text-3xl font-extrabold text-emerald-600">
-                {orders.filter(o => o.status === 'Recibida en Almacén').length}
-              </span>
-              <span className="text-xs text-emerald-500 font-semibold">Stock ingresado a Inventario</span>
-            </div>
-            <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center text-xl font-bold">
-              ✅
-            </div>
-          </div>
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                <div>
+                  <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Validadas en Almacén</span>
+                  <span className="block text-3xl font-extrabold text-emerald-600">{receivedCompleteCount}</span>
+                  <span className="text-xs text-emerald-500 font-semibold">Conteo físico → Kardex & CxP</span>
+                </div>
+                <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center text-xl font-bold">
+                  ✅
+                </div>
+              </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
-            <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Monto Total Compras</span>
-              <span className="block text-2xl font-extrabold text-[#0A2540]">
-                ${orders.reduce((sum, o) => sum + (o.total || 0), 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
-              </span>
-              <span className="text-xs text-gray-400">Total contratado con proveedores</span>
+              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+                <div>
+                  <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Monto Total Compras</span>
+                  <span className="block text-2xl font-extrabold text-[#0A2540]">
+                    ${orders.reduce((sum, o) => sum + (o.total || 0), 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                  </span>
+                  <span className="text-xs text-gray-400">Total contratado con proveedores</span>
+                </div>
+                <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-full flex items-center justify-center text-xl font-bold">
+                  💰
+                </div>
+              </div>
             </div>
-            <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-full flex items-center justify-center text-xl font-bold">
-              💰
+
+            {/* Nota de Segregación de Funciones */}
+            <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                🛡️ <strong>Segregación de Funciones Activa (3-Way Match):</strong> Al presionar <strong>"📤 Enviar a Bodega"</strong>, la Orden de Compra pasa a la bandeja de <strong>Inventario [4] → Recepciones Bodega</strong> sin alterar aún el stock ni la contabilidad. Solo cuando el Jefe de Bodega cuenta y valida físicamente las cantidades reales se actualizan el <strong>Kardex (CPP)</strong>, <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong>.
+              </div>
             </div>
-          </div>
-        </div>
 
-        {/* Tabla de Órdenes de Compra */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
-          <div className="flex border-b border-gray-100 px-6 py-4 bg-gray-50/50 justify-between items-center">
-            <h3 className="font-bold text-gray-800 text-sm">Órdenes de Compra Emitidas (PO)</h3>
-            <span className="text-xs text-gray-500">Mostrando {orders.length} registros</span>
-          </div>
+            {/* Tabla de Órdenes de Compra */}
+            <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
+              <div className="flex border-b border-gray-100 px-6 py-4 bg-gray-50/50 justify-between items-center">
+                <h3 className="font-bold text-gray-800 text-sm">Órdenes de Compra Emitidas (PO)</h3>
+                <span className="text-xs text-gray-500">Mostrando {orders.length} registros</span>
+              </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-gray-50 text-gray-500 text-xs uppercase font-bold border-b border-gray-100">
-                <tr>
-                  <th className="px-6 py-3.5">Folio PO</th>
-                  <th className="px-6 py-3.5">Proveedor (Business Partner)</th>
-                  <th className="px-6 py-3.5">Entrega Programada</th>
-                  <th className="px-6 py-3.5 text-right">Importe Total</th>
-                  <th className="px-6 py-3.5 text-center">Estado PO</th>
-                  <th className="px-6 py-3.5 text-center">Factura CxP</th>
-                  <th className="px-6 py-3.5 text-right">Acción de Circuito</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {loading ? (
-                  <tr>
-                    <td colSpan="7" className="px-6 py-8 text-center text-gray-400">Cargando órdenes de compra...</td>
-                  </tr>
-                ) : orders.length === 0 ? (
-                  <tr>
-                    <td colSpan="7" className="px-6 py-8 text-center text-gray-400">No hay órdenes de compra registradas.</td>
-                  </tr>
-                ) : (
-                  orders.map(po => (
-                    <tr key={po.id} className="hover:bg-amber-50/20 transition">
-                      <td className="px-6 py-4 font-mono font-bold text-amber-700">
-                        {po.poCode}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="font-semibold text-gray-900">{po.vendorName}</div>
-                        <div className="text-xs text-gray-400 font-mono">{po.vendorCode}</div>
-                      </td>
-                      <td className="px-6 py-4 text-xs text-gray-600">
-                        📅 {po.deliveryDate}
-                      </td>
-                      <td className="px-6 py-4 text-right font-mono font-bold text-gray-900">
-                        ${po.total.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${getStatusBadge(po.status)}`}>
-                          {po.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        {po.isBilled ? (
-                          <span className="inline-block px-2.5 py-0.5 rounded text-xs font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                            ✓ {po.invoiceRef}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-gray-400 font-semibold">Pendiente Recepción</span>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex justify-end gap-1.5">
-                          <button
-                            onClick={() => setSelectedOrder(po)}
-                            className="px-2.5 py-1 text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded"
-                          >
-                            Partidas
-                          </button>
-                          {po.status !== 'Recibida en Almacén' ? (
-                            <button
-                              onClick={() => handleReceivePO(po.poCode)}
-                              className="px-3 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded shadow-sm transition"
-                              title="Ingresa las unidades al inventario y genera la factura en CxP"
-                            >
-                              📥 Recibir en Almacén ➔ Inventario & CxP
-                            </button>
-                          ) : (
-                            <span className="px-2.5 py-1 text-xs bg-emerald-50 text-emerald-700 font-bold rounded">
-                              ✓ En Existencia
-                            </span>
-                          )}
-                        </div>
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-gray-50 text-gray-500 text-xs uppercase font-bold border-b border-gray-100">
+                    <tr>
+                      <th className="px-6 py-3.5">Folio PO</th>
+                      <th className="px-6 py-3.5">Proveedor (Business Partner)</th>
+                      <th className="px-6 py-3.5">Entrega Programada</th>
+                      <th className="px-6 py-3.5 text-right">Importe Total</th>
+                      <th className="px-6 py-3.5 text-center">Estado PO</th>
+                      <th className="px-6 py-3.5 text-center">Factura CxP / Póliza</th>
+                      <th className="px-6 py-3.5 text-right">Acción de Circuito</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {loading ? (
+                      <tr>
+                        <td colSpan="7" className="px-6 py-8 text-center text-gray-400">Cargando órdenes de compra...</td>
+                      </tr>
+                    ) : orders.length === 0 ? (
+                      <tr>
+                        <td colSpan="7" className="px-6 py-8 text-center text-gray-400">No hay órdenes de compra registradas.</td>
+                      </tr>
+                    ) : (
+                      orders.map(po => (
+                        <tr key={po.id} className="hover:bg-amber-50/20 transition">
+                          <td className="px-6 py-4">
+                            <div className="font-mono font-bold text-amber-700">{po.poCode}</div>
+                            {po.receptionCode && (
+                              <div className="text-[10px] font-mono text-gray-400">{po.receptionCode}</div>
+                            )}
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="font-semibold text-gray-900">{po.vendorName}</div>
+                            <div className="text-xs text-gray-400 font-mono">
+                              {po.vendorCode} • {po.paymentTerms || 'Crédito 30 días'}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 text-xs text-gray-600">
+                            📅 {po.deliveryDate}
+                          </td>
+                          <td className="px-6 py-4 text-right font-mono font-bold text-gray-900">
+                            <div>${Number(po.total || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}</div>
+                            {po.receivedSummary?.hasShortage && (
+                              <div className="text-[10px] text-rose-600 font-bold">
+                                Recibido: ${Number(po.receivedSummary.receivedTotal || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-center">
+                            <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${getStatusBadge(po.status)}`}>
+                              {po.status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-center space-y-1">
+                            {po.isBilled && po.invoiceRef ? (
+                              <div className="flex flex-col items-center gap-1">
+                                <span className="inline-block px-2.5 py-0.5 rounded text-xs font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                                  ✓ {po.invoiceRef}
+                                </span>
+                                {po.journalEntryCode && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openLinkedJournal(po.journalEntryCode)}
+                                    className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200"
+                                  >
+                                    📑 {po.journalEntryCode}
+                                  </button>
+                                )}
+                              </div>
+                            ) : po.status === 'Pendiente Recepción Bodega' ? (
+                              <span className="text-xs text-amber-700 font-bold">Esperando Bodega [4]</span>
+                            ) : (
+                              <span className="text-xs text-gray-400 font-semibold">Pendiente Recepción</span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            <div className="flex justify-end flex-wrap gap-1.5">
+                              <button
+                                onClick={() => setSelectedOrder(po)}
+                                className="px-2.5 py-1 text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded"
+                              >
+                                Partidas
+                              </button>
+                              {po.status === 'Pendiente Recepción Bodega' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => goToWarehouseValidation(po.receptionCode)}
+                                  className="px-3 py-1 text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded shadow-sm transition"
+                                  title="Abrir la bandeja de Bodega [4] para realizar el conteo físico y confirmar cantidades"
+                                >
+                                  📦 Validar en Bodega [4] ➔
+                                </button>
+                              ) : po.status === 'Recibida Parcial (Con Faltante)' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => goToWarehouseValidation(po.receptionCode)}
+                                  className="px-3 py-1 text-xs bg-rose-600 hover:bg-rose-700 text-white font-bold rounded shadow-sm transition"
+                                  title="Recibir el faltante pendiente o cerrar el saldo de la OC en Bodega [4]"
+                                >
+                                  ⚠️ Resolver Faltante en Bodega
+                                </button>
+                              ) : po.status !== 'Recibida en Almacén' ? (
+                                <button
+                                  type="button"
+                                  disabled={busyPoCode === po.poCode}
+                                  onClick={() => handleSendToWarehouse(po.poCode)}
+                                  className="px-3 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded shadow-sm transition"
+                                  title="Envía esta Orden de Compra a Inventario [4] para conteo físico y validación antes de afectar Stock, CxP y Contabilidad"
+                                >
+                                  {busyPoCode === po.poCode ? '⏳ Enviando...' : '📤 Enviar a Bodega (Validación Física)'}
+                                </button>
+                              ) : (
+                                <span className="px-2.5 py-1 text-xs bg-emerald-50 text-emerald-700 font-bold rounded border border-emerald-200">
+                                  ✓ Validada en Bodega
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* ============================================================== */}
+        {/* PESTAÑA 2: BUZÓN DTE COMPARTIDO CON CONTABILIDAD [12]          */}
+        {/* ============================================================== */}
+        {activeTab === 'BuzonDTE' && (
+          <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+            <BuzonDtePanel
+              buzonData={buzonDteData}
+              entries={accountingEntries}
+              accountCatalog={accountCatalog}
+              onRefresh={fetchData}
+              onSelectEntry={setSelectedJournalEntry}
+              onNotify={showNotif}
+              originModule="Compras [3]"
+            />
           </div>
-        </div>
+        )}
 
         {/* Modal Crear Orden de Compra */}
         {createModalOpen && (
@@ -369,6 +615,9 @@ export default function Compras() {
                         </option>
                       ))}
                     </select>
+                    <p className="text-[11px] text-amber-800 mt-1 font-semibold">
+                      Condición de pago (Business Partner): <span className="font-mono">{effectiveVendorTerms}</span>
+                    </p>
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Fecha Prometida de Entrega</label>
@@ -495,14 +744,16 @@ export default function Compras() {
           </div>
         )}
 
-        {/* Modal Detalle Partidas */}
+        {/* Modal Detalle Partidas PO */}
         {selectedOrder && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
               <div className="flex justify-between items-center border-b pb-3">
                 <div>
                   <h3 className="text-lg font-bold text-[#0A2540]">Orden de Compra {selectedOrder.poCode}</h3>
-                  <p className="text-xs text-gray-500">{selectedOrder.vendorName} ({selectedOrder.vendorCode})</p>
+                  <p className="text-xs text-gray-500">
+                    {selectedOrder.vendorName} ({selectedOrder.vendorCode}) • {selectedOrder.paymentTerms || 'Crédito 30 días'}
+                  </p>
                 </div>
                 <button onClick={() => setSelectedOrder(null)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
               </div>
@@ -512,7 +763,7 @@ export default function Compras() {
                   <div key={idx} className="flex justify-between items-center p-3 bg-gray-50 rounded-lg border text-xs">
                     <div>
                       <div className="font-bold text-gray-800">{it.name || it.sku}</div>
-                      <div className="text-gray-400 font-mono">SKU: {it.sku} x {it.quantity} un.</div>
+                      <div className="text-gray-400 font-mono">SKU: {it.sku} × {it.quantity} un. @ ${Number(it.unitCost || 0).toFixed(2)}</div>
                     </div>
                     <div className="text-right font-mono font-bold text-gray-900">
                       ${((it.quantity || 1) * (it.unitCost || 0)).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
@@ -522,8 +773,10 @@ export default function Compras() {
               </div>
 
               <div className="flex justify-between items-center p-3 bg-amber-50 rounded-lg font-bold text-sm">
-                <span>Total Facturado:</span>
-                <span className="font-mono text-base text-amber-900">${selectedOrder.total.toLocaleString()} USD</span>
+                <span>Total Contratado (con IVA 13%):</span>
+                <span className="font-mono text-base text-amber-900">
+                  ${Number(selectedOrder.total || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} USD
+                </span>
               </div>
 
               <div className="flex justify-end pt-3 border-t">
@@ -538,6 +791,85 @@ export default function Compras() {
           </div>
         )}
 
+        {/* Modal Detalle Póliza Contable (compartido desde Buzón DTE o PO validada) */}
+        {selectedJournalEntry && (
+          <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[88vh] overflow-y-auto">
+              <div className="flex justify-between items-start border-b pb-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-900 font-mono font-bold text-xs">
+                      {selectedJournalEntry.entryCode}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-xs">
+                      Póliza de {selectedJournalEntry.type}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-black text-[#0A2540] mt-1">{selectedJournalEntry.concept}</h3>
+                  <p className="text-xs text-gray-500">
+                    Fecha: {selectedJournalEntry.date} • Origen: {selectedJournalEntry.originModule} ({selectedJournalEntry.originReference})
+                  </p>
+                </div>
+                <button onClick={() => setSelectedJournalEntry(null)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+              </div>
+
+              <div className="overflow-x-auto border rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-gray-100 text-gray-600 uppercase font-bold border-b">
+                    <tr>
+                      <th className="p-2.5">Cuenta</th>
+                      <th className="p-2.5">Nombre de Cuenta</th>
+                      <th className="p-2.5 text-right">Debe (Cargo)</th>
+                      <th className="p-2.5 text-right">Haber (Abono)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 font-mono">
+                    {(selectedJournalEntry.lines || []).map((ln, idx) => (
+                      <tr key={idx}>
+                        <td className="p-2.5 font-bold text-indigo-800">{ln.accountCode}</td>
+                        <td className="p-2.5 font-sans text-gray-800">{ln.accountName}</td>
+                        <td className="p-2.5 text-right text-emerald-800 font-bold">
+                          {Number(ln.debit || 0) > 0 ? `$${Number(ln.debit).toLocaleString('es-MX', { minimumFractionDigits: 2 })}` : '—'}
+                        </td>
+                        <td className="p-2.5 text-right text-rose-800 font-bold">
+                          {Number(ln.credit || 0) > 0 ? `$${Number(ln.credit).toLocaleString('es-MX', { minimumFractionDigits: 2 })}` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="bg-slate-50 font-mono font-black border-t">
+                    <tr>
+                      <td colSpan="2" className="p-2.5 text-right font-sans text-gray-700">SUMAS IGUALES (PARTIDA DOBLE):</td>
+                      <td className="p-2.5 text-right text-emerald-900">
+                        ${Number(selectedJournalEntry.totalDebit || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="p-2.5 text-right text-rose-900">
+                        ${Number(selectedJournalEntry.totalCredit || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t">
+                <button
+                  type="button"
+                  onClick={() => navigate('/app/contabilidad')}
+                  className="px-4 py-2 text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-bold rounded-lg"
+                >
+                  Abrir en Contabilidad [12] ➔
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedJournalEntry(null)}
+                  className="px-4 py-2 text-xs bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-lg"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

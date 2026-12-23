@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import DteKardexReceptionPanel from '../components/DteKardexReceptionPanel';
 
 const DEFAULT_BRANCHES = [
@@ -28,6 +28,7 @@ const getItemBranchQty = (item, branch) => {
 
 export default function InventoryView() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [items, setItems] = useState([]);
   const [branches, setBranches] = useState(DEFAULT_BRANCHES);
   const [branchFilter, setBranchFilter] = useState('Todas');
@@ -37,7 +38,10 @@ export default function InventoryView() {
   const [statusFilter, setStatusFilter] = useState('Todos');
   const [actionMessage, setActionMessage] = useState('');
   const [showDteReceptions, setShowDteReceptions] = useState(false);
+  const [focusReceptionCode, setFocusReceptionCode] = useState(null);
   const [dtePendingCount, setDtePendingCount] = useState(0);
+  const [pendingPoCount, setPendingPoCount] = useState(0);
+  const [pendingDteOnlyCount, setPendingDteOnlyCount] = useState(0);
 
   // Modal Nuevo Item
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -331,9 +335,24 @@ export default function InventoryView() {
       if (res.ok) {
         const data = await res.json();
         setDtePendingCount((data?.metrics?.pendingCount || 0) + (data?.metrics?.partialShortageCount || 0));
+        setPendingPoCount(data?.metrics?.pendingPoCount || 0);
+        setPendingDteOnlyCount(data?.metrics?.pendingDteCount || 0);
       }
     } catch (_) {}
   };
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search || '');
+    const tabParam = params.get('tab');
+    const focusParam = params.get('focus') || sessionStorage.getItem('nytex_focus_reception');
+    if (tabParam === 'recepciones' || focusParam) {
+      setShowDteReceptions(true);
+      if (focusParam) {
+        setFocusReceptionCode(focusParam);
+        sessionStorage.removeItem('nytex_focus_reception');
+      }
+    }
+  }, [location.search]);
 
   useEffect(() => {
     fetchItems();
@@ -343,14 +362,23 @@ export default function InventoryView() {
       fetchDtePendingCount();
     };
     window.addEventListener('nytex:data-sync', onSync);
-    let channel;
+    let salesChannel;
+    let dteChannel;
     try {
-      channel = new BroadcastChannel('nytex_sales_sync');
-      channel.onmessage = () => fetchItems();
+      salesChannel = new BroadcastChannel('nytex_sales_sync');
+      salesChannel.onmessage = () => fetchItems();
+    } catch (_) {}
+    try {
+      dteChannel = new BroadcastChannel('nytex_dte_sync');
+      dteChannel.onmessage = () => {
+        fetchItems();
+        fetchDtePendingCount();
+      };
     } catch (_) {}
     return () => {
       window.removeEventListener('nytex:data-sync', onSync);
-      if (channel) channel.close();
+      if (salesChannel) salesChannel.close();
+      if (dteChannel) dteChannel.close();
     };
   }, []);
 
@@ -491,10 +519,10 @@ export default function InventoryView() {
                     ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-500 animate-pulse'
                     : 'bg-teal-50 hover:bg-teal-100 text-teal-900 border-teal-300'
               }`}
-              title="Revisar facturas DTE recibidas en Contabilidad pendientes de confirmación física en Bodega y actualización de Kardex"
+              title="Revisar Órdenes de Compra (PO) y facturas DTE pendientes de conteo físico en Bodega y actualización de Kardex"
             >
               <span>📦</span>
-              <span>{showDteReceptions ? 'VER CATÁLOGO KARDEX' : 'RECEPCIONES DTE BODEGA'}</span>
+              <span>{showDteReceptions ? 'VER CATÁLOGO KARDEX' : 'RECEPCIONES BODEGA (OC & DTE)'}</span>
               {dtePendingCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-slate-950 text-amber-300">
                   {dtePendingCount}
@@ -550,9 +578,37 @@ export default function InventoryView() {
           </div>
         )}
 
-        {/* Panel Integrado de Recepciones DTE pendientes de Confirmación Física en Bodega -> Kardex */}
+        {/* Alerta Destacada de Recepciones Pendientes de Validación Física en Bodega (OC de Compras & DTE) */}
+        {!showDteReceptions && dtePendingCount > 0 && (
+          <div className="bg-amber-50 border-2 border-amber-400 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">🚚</span>
+              <div>
+                <p className="text-sm font-black text-amber-950">
+                  Hay {dtePendingCount} recepción(es) esperando conteo y validación física en Bodega
+                  {pendingPoCount > 0 ? ` (${pendingPoCount} Orden(es) de Compra OC-PO` : ''}
+                  {pendingPoCount > 0 && pendingDteOnlyCount > 0 ? ` + ${pendingDteOnlyCount} DTE)` : pendingPoCount > 0 ? ')' : ''}
+                </p>
+                <p className="text-xs text-amber-900">
+                  Las existencias, la cuenta por pagar (CxP) y la póliza contable de las Órdenes de Compra solo se aplicarán cuando Bodega valide las cantidades reales recibidas.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDteReceptions(true)}
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-lg shadow transition"
+            >
+              📦 Abrir Bandeja de Recepción Física ➔
+            </button>
+          </div>
+        )}
+
+        {/* Panel Integrado de Recepciones de Bodega (OC de Compras & Facturas DTE) -> Kardex */}
         {showDteReceptions && (
           <DteKardexReceptionPanel
+            focusReceptionCode={focusReceptionCode}
+            onClearFocus={() => setFocusReceptionCode(null)}
             onConfirmed={(res) => {
               fetchItems();
               fetchDtePendingCount();

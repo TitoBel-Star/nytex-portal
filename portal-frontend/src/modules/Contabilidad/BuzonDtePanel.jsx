@@ -14,8 +14,17 @@ export default function BuzonDtePanel({
   accountCatalog = [],
   onRefresh,
   onSelectEntry,
-  onNotify
+  onNotify,
+  originModule = 'Contabilidad [12]'
 }) {
+  const broadcastDteSync = () => {
+    try {
+      window.dispatchEvent(new Event('nytex:data-sync'));
+      const ch = new BroadcastChannel('nytex_dte_sync');
+      ch.postMessage({ type: 'DTE_UPDATED', originModule, time: Date.now() });
+      ch.close();
+    } catch (_) {}
+  };
   const [subTab, setSubTab] = useState('Bandeja'); // 'Bandeja' | 'BodegaKardex' | 'Reglas' | 'Configuracion'
   const [focusKardexCode, setFocusKardexCode] = useState(null);
   const [showConfigModal, setShowConfigModal] = useState(false);
@@ -180,16 +189,16 @@ export default function BuzonDtePanel({
       const res = await fetch('/api/contabilidad/buzon-dte/simulate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenario })
+        body: JSON.stringify({ scenario, originModule })
       });
       const data = await res.json();
-      if (res.ok) {
+      if (res.ok || res.status === 409) {
         onNotify?.({
-          type: data.quarantined ? 'warning' : 'success',
+          type: data.duplicate ? 'error' : data.quarantined ? 'warning' : 'success',
           msg: data.message || `Correo simulado (${label}) procesado.`
         });
         await onRefresh?.();
-        window.dispatchEvent(new Event('nytex:data-sync'));
+        broadcastDteSync();
       } else {
         onNotify?.({ type: 'error', msg: data.error || data.message || 'Error al procesar simulación.' });
       }
@@ -201,35 +210,79 @@ export default function BuzonDtePanel({
   };
 
   const handleUploadJsonFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
     setUploadingJson(true);
+    let okCount = 0;
+    let dupCount = 0;
+    let qCount = 0;
+    let lastMsg = '';
     try {
-      const text = await file.text();
-      const jsonObj = JSON.parse(text);
-      const res = await fetch('/api/contabilidad/buzon-dte/ingest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          payload: jsonObj,
-          attachmentName: file.name,
-          channel: 'Carga JSON DTE',
-          emailSubject: `Archivo DTE cargado: ${file.name}`
-        })
-      });
-      const data = await res.json();
-      if (res.ok || res.status === 409) {
-        onNotify?.({
-          type: data.duplicate ? 'error' : data.quarantined ? 'warning' : 'success',
-          msg: data.message || 'Archivo JSON DTE procesado.'
+      for (const file of files) {
+        const lowerName = String(file.name || '').toLowerCase();
+        let bodyPayload;
+        if (lowerName.endsWith('.pdf')) {
+          const isCF = /consumidor\s*final|fcf|dte-?01/i.test(file.name);
+          bodyPayload = {
+            payload: {
+              dteType: isCF ? 'DTE-01' : 'DTE-03',
+              vendorName: file.name.replace(/\.pdf$/i, '').slice(0, 60),
+              vendorNit: 'PENDIENTE-PDF',
+              numeroControl: `PDF-${file.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 14).toUpperCase() || Date.now().toString().slice(-6)}`,
+              codigoGeneracion: `PDF-FILE-${file.name.toUpperCase()}-${file.size}`,
+              selloRecepcion: null,
+              subtotal: 0,
+              totalAmount: 0,
+              concept: `Archivo PDF cargado sin JSON DTE: ${file.name}`
+            },
+            attachmentName: file.name,
+            channel: 'Carga Manual PDF (Sin JSON)',
+            originModule,
+            emailSubject: `Archivo PDF cargado desde ${originModule}: ${file.name}`
+          };
+        } else {
+          const text = await file.text();
+          const jsonObj = JSON.parse(text);
+          bodyPayload = {
+            payload: jsonObj,
+            attachmentName: file.name,
+            channel: 'Carga JSON DTE',
+            originModule,
+            emailSubject: `Archivo DTE cargado desde ${originModule}: ${file.name}`
+          };
+        }
+
+        const res = await fetch('/api/contabilidad/buzon-dte/ingest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyPayload)
         });
-        await onRefresh?.();
-        window.dispatchEvent(new Event('nytex:data-sync'));
-      } else {
-        onNotify?.({ type: 'error', msg: data.error || 'JSON DTE inválido.' });
+        const data = await res.json();
+        if (res.ok || res.status === 409) {
+          lastMsg = data.message || `Archivo ${file.name} procesado.`;
+          if (data.duplicate) dupCount += 1;
+          else if (data.quarantined) qCount += 1;
+          else okCount += 1;
+        } else {
+          lastMsg = data.error || `Archivo ${file.name} inválido.`;
+        }
       }
+
+      if (files.length === 1) {
+        onNotify?.({
+          type: dupCount > 0 ? 'error' : qCount > 0 ? 'warning' : 'success',
+          msg: lastMsg
+        });
+      } else {
+        onNotify?.({
+          type: dupCount > 0 ? 'warning' : 'success',
+          msg: `Lote procesado (${files.length} archivos desde ${originModule}): ${okCount} contabilizados, ${qCount} en cuarentena, ${dupCount} duplicados bloqueados.`
+        });
+      }
+      await onRefresh?.();
+      broadcastDteSync();
     } catch (err) {
-      onNotify?.({ type: 'error', msg: `Error leyendo archivo JSON: ${err.message}` });
+      onNotify?.({ type: 'error', msg: `Error leyendo archivo DTE: ${err.message}` });
     } finally {
       setUploadingJson(false);
       e.target.value = '';
@@ -239,11 +292,16 @@ export default function BuzonDtePanel({
   const handleSyncImap = async () => {
     setBusyAction('sync_imap');
     try {
-      const res = await fetch('/api/contabilidad/buzon-dte/sync-imap', { method: 'POST' });
+      const res = await fetch('/api/contabilidad/buzon-dte/sync-imap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ originModule })
+      });
       const data = await res.json();
       if (data.success) {
         onNotify?.({ type: 'success', msg: data.message });
         await onRefresh?.();
+        broadcastDteSync();
       } else {
         onNotify?.({ type: 'warning', msg: data.error || 'Buzón IMAP no configurado aún en el servidor.' });
       }
@@ -263,14 +321,18 @@ export default function BuzonDtePanel({
         body: JSON.stringify({
           accountCode: inv.targetAccountCode,
           accountName: inv.targetAccountName,
-          costCenter: inv.costCenter
+          costCenter: inv.costCenter,
+          originModule
         })
       });
       const data = await res.json();
-      if (res.ok) {
-        onNotify?.({ type: 'success', msg: data.message });
+      if (res.ok || res.status === 409) {
+        onNotify?.({
+          type: data.duplicate ? 'error' : 'success',
+          msg: data.message || data.error
+        });
         await onRefresh?.();
-        window.dispatchEvent(new Event('nytex:data-sync'));
+        broadcastDteSync();
       } else {
         onNotify?.({ type: 'error', msg: data.error || 'No se pudo aprobar el documento.' });
       }
@@ -447,6 +509,9 @@ export default function BuzonDtePanel({
               <span className="px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
                 ⚡ Contabilidad Autónoma Zero-Touch (Cero Digitación Manual)
               </span>
+              <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-sky-500/25 text-sky-200 border border-sky-400/40">
+                🔗 Buzón Compartido: Compras [3] ↔ Contabilidad [12] • Anti-Duplicidad Activa
+              </span>
               <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">
                 🇸🇻 11/11 DTE MH CAT-002 + Invalidación
               </span>
@@ -499,10 +564,11 @@ export default function BuzonDtePanel({
             </button>
             <label className="cursor-pointer px-3.5 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold rounded-lg shadow transition flex items-center gap-1.5">
               <span>📎</span>
-              <span>{uploadingJson ? 'Procesando JSON...' : 'Subir JSON DTE Real'}</span>
+              <span>{uploadingJson ? 'Procesando DTE...' : 'Subir JSON / PDF DTE'}</span>
               <input
                 type="file"
-                accept=".json,application/json"
+                accept=".json,.pdf,application/json,application/pdf"
+                multiple
                 onChange={handleUploadJsonFile}
                 className="hidden"
                 disabled={uploadingJson}
@@ -808,6 +874,22 @@ export default function BuzonDtePanel({
                         <div className="text-[11px] text-indigo-700">✉️ {inv.senderEmail}</div>
                         <div className="text-[10px] text-gray-400 truncate max-w-[220px]" title={inv.emailSubject}>
                           📎 {inv.attachmentName} ({inv.channel})
+                        </div>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {inv.originModule && (
+                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                              inv.originModule.includes('Compras')
+                                ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                : 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                            }`}>
+                              📍 {inv.originModule}
+                            </span>
+                          )}
+                          {inv.linkedPoCode && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              🛒 {inv.linkedPoCode}
+                            </span>
+                          )}
                         </div>
                       </td>
 

@@ -101,9 +101,15 @@ export default function Contabilidad() {
     const onVisible = () => { if (document.visibilityState === 'visible') fetchData(); };
     window.addEventListener('nytex:data-sync', onSync);
     document.addEventListener('visibilitychange', onVisible);
+    let dteCh;
+    try {
+      dteCh = new BroadcastChannel('nytex_dte_sync');
+      dteCh.onmessage = () => fetchData();
+    } catch (_) {}
     return () => {
       window.removeEventListener('nytex:data-sync', onSync);
       document.removeEventListener('visibilitychange', onVisible);
+      if (dteCh) dteCh.close();
     };
   }, []);
 
@@ -3439,6 +3445,7 @@ export default function Contabilidad() {
               onRefresh={fetchData}
               onSelectEntry={setSelectedEntry}
               onNotify={setNotif}
+              originModule="Contabilidad [12]"
             />
           )}
 

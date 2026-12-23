@@ -9,6 +9,18 @@ const fmtMoney = (v, decimals = 2) =>
     maximumFractionDigits: decimals
   });
 
+const isPoRec = (rec) =>
+  Boolean(rec && (rec.sourceType === 'PO' || Number(rec.inboundDteId) < 0 || rec.poCode || rec.dteType === 'OC-PO'));
+
+const broadcastSync = () => {
+  try {
+    window.dispatchEvent(new Event('nytex:data-sync'));
+    const ch = new BroadcastChannel('nytex_dte_sync');
+    ch.postMessage({ type: 'RECEPTION_UPDATED', time: Date.now() });
+    ch.close();
+  } catch (_) {}
+};
+
 export default function DteKardexReceptionPanel({
   focusReceptionCode = null,
   onClearFocus = null,
@@ -74,7 +86,15 @@ export default function DteKardexReceptionPanel({
     loadData();
     const handler = () => loadData();
     window.addEventListener('nytex:data-sync', handler);
-    return () => window.removeEventListener('nytex:data-sync', handler);
+    let ch;
+    try {
+      ch = new BroadcastChannel('nytex_dte_sync');
+      ch.onmessage = () => loadData();
+    } catch (_) {}
+    return () => {
+      window.removeEventListener('nytex:data-sync', handler);
+      if (ch) ch.close();
+    };
   }, [loadData]);
 
   const openConfirmModal = useCallback((rec) => {
@@ -165,7 +185,7 @@ export default function DteKardexReceptionPanel({
         setShortageModalRec(null);
         await loadData();
         onConfirmed?.(result);
-        window.dispatchEvent(new Event('nytex:data-sync'));
+        broadcastSync();
       } else {
         const errMsg = result.error || 'No se pudo resolver el faltante.';
         onNotify?.({ type: 'error', msg: errMsg });
@@ -270,7 +290,7 @@ export default function DteKardexReceptionPanel({
         setActiveReception(null);
         await loadData();
         onConfirmed?.(result);
-        window.dispatchEvent(new Event('nytex:data-sync'));
+        broadcastSync();
       } else {
         const errMsg = result.error || 'No se pudo confirmar la recepción de bodega.';
         onNotify?.({ type: 'error', msg: errMsg });
@@ -302,7 +322,7 @@ export default function DteKardexReceptionPanel({
         onNotify?.({ type: 'warning', msg: result.message });
         await loadData();
         onConfirmed?.(result);
-        window.dispatchEvent(new Event('nytex:data-sync'));
+        broadcastSync();
       } else {
         onNotify?.({ type: 'error', msg: result.error || 'Error al omitir recepción.' });
       }
@@ -363,10 +383,10 @@ export default function DteKardexReceptionPanel({
               📦 Control Físico de Bodega + Costo Promedio Ponderado (Art. 142-A C.T.)
             </span>
             <h4 className="text-lg font-black">
-              Recepción DTE → Homologación de SKUs → Confirmación de Bodega → Kardex Automático
+              Recepción Física de Bodega (OC de Compras & Facturas DTE) → Homologación → Kardex Automático
             </h4>
             <p className="text-xs text-teal-100/90 mt-1 max-w-3xl">
-              Los DTE de mercadería recibidos en el Buzón Fiscal llegan aquí con sus líneas pre-homologadas. La primera vez vinculas el código del proveedor con tu <strong>SKU interno y factor de empaque</strong> (ej. <code className="bg-white/10 px-1 rounded">F-4 = ×4</code>); desde la segunda compra el sistema lo reconoce automáticamente y actualiza existencias + <strong>Costo Promedio Ponderado</strong> al confirmar bodega.
+              Aquí llegan tanto las <strong>Órdenes de Compra (OC-PO)</strong> enviadas desde <strong>Compras [3]</strong> como los <strong>DTE de mercadería</strong> del Buzón Fiscal. Bodega verifica y digita las cantidades reales contadas antes de afectar el <strong>Kardex (CPP)</strong>, generar <strong>CxP</strong> o detectar faltantes.
             </p>
           </div>
           <button
@@ -382,7 +402,11 @@ export default function DteKardexReceptionPanel({
           <div className="bg-slate-950/40 border border-white/10 rounded-xl p-3">
             <div className="text-[10px] uppercase font-bold text-amber-300">Pendientes de Bodega</div>
             <div className="text-2xl font-black font-mono text-amber-300">{data.metrics.pendingCount}</div>
-            <div className="text-[10px] text-teal-100/80">Esperando conteo físico</div>
+            <div className="text-[10px] text-teal-100/80">
+              {data.metrics.pendingPoCount > 0 || data.metrics.pendingDteCount > 0
+                ? `${data.metrics.pendingPoCount || 0} OC-PO • ${data.metrics.pendingDteCount || 0} DTE`
+                : 'Esperando conteo físico'}
+            </div>
           </div>
           <div
             onClick={() => { setViewMode('receptions'); setStatusFilter('Parcial (Con Faltante)'); }}
@@ -393,7 +417,7 @@ export default function DteKardexReceptionPanel({
               {data.metrics.partialShortageCount || 0}
             </div>
             <div className="text-[10px] text-rose-200 font-mono">
-              ${fmtMoney(data.metrics.totalShortageAmount || 0)} en 1104-09
+              ${fmtMoney(data.metrics.totalShortageAmount || 0)} faltante neto
             </div>
           </div>
           <div className="bg-slate-950/40 border border-white/10 rounded-xl p-3">
@@ -424,7 +448,7 @@ export default function DteKardexReceptionPanel({
               viewMode === 'receptions' ? 'bg-teal-700 text-white shadow-sm' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
             }`}
           >
-            📥 Bandeja de Recepciones DTE ({data.receptions.length})
+            📥 Bandeja de Recepciones Bodega ({data.receptions.length})
           </button>
           <button
             type="button"
@@ -478,7 +502,7 @@ export default function DteKardexReceptionPanel({
               No hay recepciones en estado "{statusFilter}".
             </div>
             <p className="text-xs text-gray-500 max-w-lg mx-auto">
-              Cuando llegue un JSON DTE de compra de mercadería (o Nota de Crédito de proveedor) al Buzón Fiscal, aparecerá aquí automáticamente listo para homologación de SKU, conversión de empaque y confirmación física de bodega.
+              Cuando se envíe una <strong>Orden de Compra (OC-PO)</strong> desde <strong>Compras [3]</strong> o llegue un <strong>JSON DTE</strong> de mercadería al Buzón Fiscal, aparecerá aquí automáticamente listo para conteo físico de bodega y actualización de Kardex.
             </p>
           </div>
         ) : (
@@ -489,32 +513,49 @@ export default function DteKardexReceptionPanel({
               const activeCount = lines.filter(l => !l.skipLine).length;
               const actionBadge = getActionBadge(rec.documentAction);
               const movs = Array.isArray(rec.movementsCreated) ? rec.movementsCreated : [];
+              const recIsPo = isPoRec(rec);
 
               return (
-                <div key={rec.id} className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm hover:border-teal-300 transition space-y-3">
+                <div key={rec.id} className={`bg-white border rounded-2xl p-4 shadow-sm hover:border-teal-300 transition space-y-3 ${recIsPo ? 'border-amber-200' : 'border-gray-200'}`}>
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono font-black text-xs px-2 py-0.5 rounded bg-slate-900 text-white">
                           {rec.receptionCode}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                          {rec.dteType}
-                        </span>
+                        {recIsPo ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300">
+                            🛒 Orden de Compra ({rec.poCode || rec.numeroControl})
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                            {rec.dteType}
+                          </span>
+                        )}
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${actionBadge.cls}`}>
                           {actionBadge.text}
                         </span>
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadge(rec.status)}`}>
                           {rec.status === 'Aplicado a Kardex' ? '✓ Aplicado a Kardex' : rec.status}
                         </span>
+                        {rec.billCode && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-purple-100 text-purple-900 border border-purple-200">
+                            CxP: {rec.billCode}
+                          </span>
+                        )}
+                        {rec.journalEntryCode && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-100 text-blue-900 border border-blue-200">
+                            📑 {rec.journalEntryCode}
+                          </span>
+                        )}
                       </div>
                       <div className="text-sm font-black text-gray-900">
                         {rec.vendorName}{' '}
                         <span className="text-xs font-mono font-normal text-gray-500">({rec.vendorNit})</span>
                       </div>
                       <div className="text-[11px] text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5">
-                        <span className="font-mono">Folio: <strong className="text-gray-700">{rec.numeroControl}</strong></span>
-                        <span>Fecha DTE: <strong>{rec.issueDate}</strong></span>
+                        <span className="font-mono">{recIsPo ? 'Folio OC:' : 'Folio:'} <strong className="text-gray-700">{rec.numeroControl}</strong></span>
+                        <span>{recIsPo ? 'Entrega Programada:' : 'Fecha DTE:'} <strong>{rec.issueDate}</strong></span>
                         <span>Cuenta: <strong className="font-mono text-indigo-700">{rec.targetAccountCode}</strong></span>
                         <span>Monto Neto: <strong className="font-mono text-gray-900">${fmtMoney(rec.totalBilledAmount)}</strong></span>
                       </div>
@@ -529,7 +570,7 @@ export default function DteKardexReceptionPanel({
                               : 'bg-amber-50 text-amber-800 border-amber-200'
                           }`}>
                             {mappedCount === activeCount && activeCount > 0
-                              ? `✅ ${mappedCount}/${activeCount} SKUs homologados`
+                              ? `✅ ${mappedCount}/${activeCount} SKUs listos`
                               : `🔗 ${mappedCount}/${activeCount} homologados`}
                           </span>
                           <button
@@ -537,7 +578,7 @@ export default function DteKardexReceptionPanel({
                             onClick={() => openConfirmModal(rec)}
                             className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-lg shadow-sm transition"
                           >
-                            📦 Confirmar Bodega & Kardex
+                            {recIsPo ? '📦 Validar Conteo Físico OC' : '📦 Confirmar Bodega & Kardex'}
                           </button>
                           <button
                             type="button"
@@ -545,7 +586,7 @@ export default function DteKardexReceptionPanel({
                             onClick={() => handleOmitReception(rec)}
                             className="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-lg transition"
                           >
-                            Omitir
+                            {recIsPo ? 'Rechazar' : 'Omitir'}
                           </button>
                         </>
                       ) : rec.status === 'Parcial (Con Faltante)' ? (
@@ -562,7 +603,7 @@ export default function DteKardexReceptionPanel({
                             onClick={() => openShortageModal(rec, 'NOTA_CREDITO_DTE05')}
                             className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-black rounded-lg shadow-sm transition"
                           >
-                            ↩️ Cerrar con Nota de Crédito DTE-05
+                            {recIsPo ? '🚫 Cerrar Saldo Faltante OC' : '↩️ Cerrar con Nota de Crédito DTE-05'}
                           </button>
                         </div>
                       ) : (
@@ -581,7 +622,9 @@ export default function DteKardexReceptionPanel({
                     <div className="bg-rose-50 border-2 border-rose-200 rounded-xl p-3.5 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-black text-rose-900">
-                          ⚠️ FALTANTE FÍSICO EN RECLAMO (3-Way Match): ${fmtMoney(rec.shortageAmount || 0)} neto en cuenta 1104-09
+                          {recIsPo
+                            ? `⚠️ RECEPCIÓN PARCIAL DE OC (${rec.poCode}): faltante pendiente de entrega $${fmtMoney(rec.shortageAmount || 0)} neto (no facturado ni contabilizado aún)`
+                            : `⚠️ FALTANTE FÍSICO EN RECLAMO (3-Way Match): $${fmtMoney(rec.shortageAmount || 0)} neto en cuenta 1104-09`}
                         </div>
                         <div className="flex flex-wrap gap-1.5 text-[10px] font-mono">
                           {rec.shortageJournalCode && (
@@ -590,7 +633,7 @@ export default function DteKardexReceptionPanel({
                             </span>
                           )}
                           <span className="px-2 py-0.5 rounded bg-rose-200 text-rose-950 font-bold">
-                            🔒 CxP En Disputa / Retenida
+                            {recIsPo ? '⏳ Backorder Pendiente' : '🔒 CxP En Disputa / Retenida'}
                           </span>
                         </div>
                       </div>
@@ -600,10 +643,10 @@ export default function DteKardexReceptionPanel({
                             <tr>
                               <th className="py-1 pr-2">SKU</th>
                               <th className="py-1 pr-2">Producto</th>
-                              <th className="py-1 pr-2 text-right">Facturado</th>
+                              <th className="py-1 pr-2 text-right">{recIsPo ? 'Solicitado OC' : 'Facturado'}</th>
                               <th className="py-1 pr-2 text-right">Recibido</th>
                               <th className="py-1 pr-2 text-right">Faltante</th>
-                              <th className="py-1 text-right">Monto Reclamo (1104-09)</th>
+                              <th className="py-1 text-right">{recIsPo ? 'Pendiente Neto' : 'Monto Reclamo (1104-09)'}</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-rose-100 font-mono">
@@ -629,8 +672,16 @@ export default function DteKardexReceptionPanel({
                   {rec.status === 'Aplicado a Kardex' && rec.shortageResolutionType && (
                     <div className="bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-[11px] text-indigo-900 flex flex-wrap items-center justify-between gap-2">
                       <span>
-                        🛡️ <strong>Faltante resuelto ({rec.shortageResolutionType === 'NOTA_CREDITO_DTE05' ? `Nota de Crédito ${rec.shortageCreditNoteRef}` : 'Entrega Física Pendiente'}):</strong>{' '}
-                        Cuenta 1104-09 saldada a $0.00 y CxP liberada.
+                        🛡️ <strong>Faltante resuelto ({
+                          rec.shortageResolutionType === 'CIERRE_PARCIAL_OC'
+                            ? `Cierre parcial OC: ${rec.shortageCreditNoteRef || 'Saldo cancelado'}`
+                            : rec.shortageResolutionType === 'NOTA_CREDITO_DTE05'
+                              ? `Nota de Crédito ${rec.shortageCreditNoteRef}`
+                              : 'Entrega Física Pendiente'
+                        }):</strong>{' '}
+                        {recIsPo
+                          ? 'Orden de Compra cerrada con Kardex, CxP y Contabilidad cuadrados al 100%.'
+                          : 'Cuenta 1104-09 saldada a $0.00 y CxP liberada.'}
                       </span>
                       {rec.shortageResolutionJournalCode && (
                         <span className="font-mono font-bold bg-indigo-100 px-2 py-0.5 rounded">
@@ -968,7 +1019,9 @@ export default function DteKardexReceptionPanel({
                           </div>
                           <div className="grid grid-cols-2 gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-2 font-mono text-[11px]">
                             <div>
-                              <span className="text-[10px] text-gray-500 block font-sans">Facturado DTE</span>
+                              <span className="text-[10px] text-gray-500 block font-sans">
+                                {isPoRec(activeReception) ? 'Solicitado en OC' : 'Facturado DTE'}
+                              </span>
                               <strong>{ln.billedQty} {ln.billedUnitLabel}</strong>
                             </div>
                             <div className="text-right">
@@ -1183,7 +1236,10 @@ export default function DteKardexReceptionPanel({
                               </div>
                               {preview.hasShortage && (
                                 <div className="mt-1 p-1.5 rounded bg-amber-500/20 border border-amber-400 text-amber-200 font-sans text-[10px]">
-                                  ⚠️ <strong>Faltante: -{preview.missingBilledQty} {ln.billedUnitLabel}</strong> (${fmtMoney(preview.missingCost)} neto → cuenta 1104-09 + CxP En Disputa)
+                                  ⚠️ <strong>Faltante: -{preview.missingBilledQty} {ln.billedUnitLabel}</strong>{' '}
+                                  {isPoRec(activeReception)
+                                    ? `($${fmtMoney(preview.missingCost)} neto pendiente de entrega; no se provisiona aún)`
+                                    : `($${fmtMoney(preview.missingCost)} neto → cuenta 1104-09 + CxP En Disputa)`}
                                 </div>
                               )}
                               {preview.insufficientStock && (
@@ -1213,14 +1269,21 @@ export default function DteKardexReceptionPanel({
                   }
                 });
                 if (shortageItemsCount === 0) return null;
+                const activeIsPo = isPoRec(activeReception);
                 return (
                   <div className="bg-rose-50 border-2 border-rose-300 rounded-xl p-4 text-xs text-rose-950 space-y-1">
                     <div className="font-black text-rose-900">
                       🛡️ Control Automático de Faltantes (3-Way Match) Activado — {shortageItemsCount} línea(s) incompleta(s) | Faltante Neto: ${fmtMoney(totalShortage)}
                     </div>
-                    <p className="text-[11px] text-rose-900/90 leading-relaxed">
-                      Al confirmar: <strong>(1)</strong> al Kardex solo entrarán las unidades realmente recibidas; <strong>(2)</strong> se generará automáticamente una póliza <strong>DEBE 1104-09 Reclamos a Proveedores / HABER Inventario</strong> por <strong>${fmtMoney(totalShortage)}</strong> para cuadrar contabilidad con Kardex sin alterar el DTE-03 ni el F-07; y <strong>(3)</strong> la factura en <strong>CxP [9]</strong> quedará marcada <strong>En Disputa / Faltante</strong> reteniendo el saldo faltante hasta entrega pendiente o Nota de Crédito DTE-05.
-                    </p>
+                    {activeIsPo ? (
+                      <p className="text-[11px] text-rose-900/90 leading-relaxed">
+                        Al confirmar esta Orden de Compra: <strong>(1)</strong> al <strong>Kardex [4]</strong> solo entrarán las unidades realmente contadas; <strong>(2)</strong> la cuenta por pagar en <strong>CxP [9]</strong> y la <strong>Póliza Contable [12]</strong> se generarán <strong>ÚNICAMENTE por las unidades físicamente recibidas</strong>; y <strong>(3)</strong> la OC quedará en estado <strong>Parcial (Con Faltante)</strong> por <strong>${fmtMoney(totalShortage)} neto</strong> hasta que llegue la entrega complementaria o se cierre el saldo.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-rose-900/90 leading-relaxed">
+                        Al confirmar: <strong>(1)</strong> al Kardex solo entrarán las unidades realmente recibidas; <strong>(2)</strong> se generará automáticamente una póliza <strong>DEBE 1104-09 Reclamos a Proveedores / HABER Inventario</strong> por <strong>${fmtMoney(totalShortage)}</strong> para cuadrar contabilidad con Kardex sin alterar el DTE-03 ni el F-07; y <strong>(3)</strong> la factura en <strong>CxP [9]</strong> quedará marcada <strong>En Disputa / Faltante</strong> reteniendo el saldo faltante hasta entrega pendiente o Nota de Crédito DTE-05.
+                      </p>
+                    )}
                   </div>
                 );
               })()}
@@ -1230,7 +1293,9 @@ export default function DteKardexReceptionPanel({
             <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-wrap justify-between items-center gap-3 shrink-0">
               <div className="text-xs text-gray-600">
                 Líneas activas: <strong>{draftLines.filter(l => !l.skipLine).length}</strong> de {draftLines.length} •{' '}
-                Al confirmar se crearán los movimientos oficiales en el <strong>Kardex [4]</strong> y se memorizarán los factores de empaque.
+                {isPoRec(activeReception)
+                  ? <>Al confirmar se actualizará el <strong>Kardex [4]</strong> y se dispararán <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> por lo realmente recibido.</>
+                  : <>Al confirmar se crearán los movimientos oficiales en el <strong>Kardex [4]</strong> y se memorizarán los factores de empaque.</>}
               </div>
               <div className="flex gap-2">
                 <button
@@ -1245,7 +1310,11 @@ export default function DteKardexReceptionPanel({
                   disabled={submitting}
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black rounded-lg shadow transition"
                 >
-                  {submitting ? '⏳ Aplicando al Kardex...' : '✅ Confirmar Recepción y Actualizar Kardex'}
+                  {submitting
+                    ? '⏳ Aplicando al Kardex...'
+                    : isPoRec(activeReception)
+                      ? '✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad'
+                      : '✅ Confirmar Recepción y Actualizar Kardex'}
                 </button>
               </div>
             </div>
@@ -1256,7 +1325,9 @@ export default function DteKardexReceptionPanel({
       {/* ===================================================================== */}
       {/* MODAL DE RESOLUCIÓN DE FALTANTE (ENTREGA PENDIENTE O NOTA CRÉDITO)    */}
       {/* ===================================================================== */}
-      {shortageModalRec && (
+      {shortageModalRec && (() => {
+        const shortageIsPo = isPoRec(shortageModalRec);
+        return (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <form
             onSubmit={handleResolveShortageSubmit}
@@ -1269,11 +1340,13 @@ export default function DteKardexReceptionPanel({
                     {shortageModalRec.receptionCode}
                   </span>
                   <span className="px-2 py-0.5 rounded bg-rose-500/30 border border-rose-300/40 text-rose-100 font-bold text-[11px]">
-                    Faltante en 1104-09: ${fmtMoney(shortageModalRec.shortageAmount || 0)} neto
+                    {shortageIsPo
+                      ? `Pendiente OC: $${fmtMoney(shortageModalRec.shortageAmount || 0)} neto`
+                      : `Faltante en 1104-09: $${fmtMoney(shortageModalRec.shortageAmount || 0)} neto`}
                   </span>
                 </div>
                 <h3 className="text-lg font-black mt-1">
-                  🛡️ Resolver Faltante de Bodega (3-Way Match)
+                  {shortageIsPo ? '🛡️ Resolver Faltante de Orden de Compra (Backorder)' : '🛡️ Resolver Faltante de Bodega (3-Way Match)'}
                 </h3>
                 <p className="text-xs text-rose-100/90 mt-0.5">
                   {shortageModalRec.vendorName} • Folio: {shortageModalRec.numeroControl}
@@ -1302,7 +1375,9 @@ export default function DteKardexReceptionPanel({
                 >
                   <div className="font-black text-sm">📥 Recibir Faltante Pendiente</div>
                   <div className={`text-[11px] mt-0.5 ${shortageMode === 'ENTREGA_PENDIENTE' ? 'text-emerald-100' : 'text-gray-500'}`}>
-                    El proveedor entregó las cajas restantes. Ingresan al Kardex (CPP), se revierte 1104-09 → Inventario y se libera la CxP.
+                    {shortageIsPo
+                      ? 'El proveedor entregó las unidades restantes de la OC. Ingresan al Kardex (CPP) y se complementan CxP y Contabilidad.'
+                      : 'El proveedor entregó las cajas restantes. Ingresan al Kardex (CPP), se revierte 1104-09 → Inventario y se libera la CxP.'}
                   </div>
                 </button>
                 <button
@@ -1314,9 +1389,13 @@ export default function DteKardexReceptionPanel({
                       : 'bg-gray-50 text-gray-800 border-gray-200 hover:bg-rose-50'
                   }`}
                 >
-                  <div className="font-black text-sm">↩️ Cerrar con Nota de Crédito DTE-05</div>
+                  <div className="font-black text-sm">
+                    {shortageIsPo ? '🚫 Cerrar Saldo Faltante / Cancelar Backorder' : '↩️ Cerrar con Nota de Crédito DTE-05'}
+                  </div>
                   <div className={`text-[11px] mt-0.5 ${shortageMode === 'NOTA_CREDITO_DTE05' ? 'text-rose-100' : 'text-gray-500'}`}>
-                    El proveedor emitió NC por el faltante. Salda 1104-09 sin rebajar el Kardex y descuenta la NC del saldo en CxP.
+                    {shortageIsPo
+                      ? 'El saldo faltante ya no será enviado. Cierra la OC por lo recibido sin alterar Kardex ni CxP (ya están exactos).'
+                      : 'El proveedor emitió NC por el faltante. Salda 1104-09 sin rebajar el Kardex y descuenta la NC del saldo en CxP.'}
                   </div>
                 </button>
               </div>
@@ -1370,6 +1449,24 @@ export default function DteKardexReceptionPanel({
                           })}
                       </tbody>
                     </table>
+                  </div>
+                </div>
+              ) : shortageIsPo ? (
+                <div className="space-y-3 bg-rose-50/50 border border-rose-200 rounded-xl p-4">
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-700 mb-1">
+                      Referencia de Cierre / Cancelación del Faltante (Opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej. Acuerdo proveedor sin saldo pendiente / NC-001"
+                      value={manualCreditNoteRef}
+                      onChange={e => setManualCreditNoteRef(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-gray-300 rounded-lg font-mono text-xs"
+                    />
+                  </div>
+                  <div className="text-[11px] text-rose-900 bg-white border border-rose-200 rounded-lg p-2.5">
+                    ✓ Como esta Orden de Compra fue provisionada en <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> únicamente por las unidades recibidas físicamente, cerrar el saldo faltante deja el <strong>Kardex, CxP y Contabilidad cuadrados al 100%</strong> y marca la OC como cerrada.
                   </div>
                 </div>
               ) : (
@@ -1470,13 +1567,14 @@ export default function DteKardexReceptionPanel({
                 {resolvingShortage
                   ? '⏳ Procesando cierre...'
                   : shortageMode === 'ENTREGA_PENDIENTE'
-                    ? '✅ Ingresar Faltante al Kardex y Saldar 1104-09'
-                    : '✅ Cerrar Faltante con NC y Liberar CxP'}
+                    ? (shortageIsPo ? '✅ Ingresar Faltante al Kardex y Actualizar CxP' : '✅ Ingresar Faltante al Kardex y Saldar 1104-09')
+                    : (shortageIsPo ? '✅ Cerrar Saldo Faltante y Finalizar OC' : '✅ Cerrar Faltante con NC y Liberar CxP')}
               </button>
             </div>
           </form>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }
