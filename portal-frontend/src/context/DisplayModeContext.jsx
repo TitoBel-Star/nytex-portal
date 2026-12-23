@@ -68,9 +68,10 @@ export function DisplayModeProvider({ children }) {
     }
   });
 
-  // PWA beforeinstallprompt
+  // PWA beforeinstallprompt y guía visual de instalación
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
   const [isPwaInstalled, setIsPwaInstalled] = useState(() => getStandaloneAppMode());
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
 
   const wasApiFsRef = useRef(isApiFullscreen);
 
@@ -251,20 +252,28 @@ export function DisplayModeProvider({ children }) {
   }, [autoFullscreen, isImmersive, enterFullscreen]);
 
   const installPwa = useCallback(async () => {
-    if (!deferredInstallPrompt) return false;
-    try {
-      deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
-      setDeferredInstallPrompt(null);
-      if (choice?.outcome === 'accepted') {
-        setIsPwaInstalled(true);
-        return true;
-      }
-    } catch {}
+    if (deferredInstallPrompt) {
+      try {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice;
+        setDeferredInstallPrompt(null);
+        if (choice?.outcome === 'accepted') {
+          setIsPwaInstalled(true);
+          setShowInstallGuide(false);
+          return true;
+        }
+        return false;
+      } catch {}
+    }
+    // Si Edge/Chrome aún no emitió beforeinstallprompt (p. ej. en Pantalla Completa),
+    // mostrar la guía interactiva con acceso directo para mostrar la barra de Edge/Chrome e instalar.
+    setShowInstallGuide(true);
     return false;
   }, [deferredInstallPrompt]);
 
-  const canInstallPwa = Boolean(deferredInstallPrompt) && !isStandaloneApp && !isPwaInstalled;
+  // Mostrar el botón "Instalar App" siempre que no esté abierto ya como App instalada (standalone)
+  const canInstallPwa = !isStandaloneApp;
+  const hasNativeInstallPrompt = Boolean(deferredInstallPrompt);
 
   return (
     <DisplayModeContext.Provider
@@ -284,11 +293,164 @@ export function DisplayModeProvider({ children }) {
         toggleFullscreen,
         enterFullscreenIfAuto,
         canInstallPwa,
+        hasNativeInstallPrompt,
         isPwaInstalled,
         installPwa,
+        showInstallGuide,
+        setShowInstallGuide,
       }}
     >
       {children}
+
+      {/* Modal interactivo para instalar NyTEX ERP como App de Escritorio en Edge / Chrome */}
+      {showInstallGuide && !isStandaloneApp && (
+        <div
+          data-no-auto-fs="true"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 font-sans print:hidden"
+          onClick={() => setShowInstallGuide(false)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Cabecera del Modal */}
+            <div className="bg-gradient-to-r from-[#07192d] via-[#0c2d52] to-[#07192d] px-5 py-4 text-white flex items-center justify-between border-b border-slate-700">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/nytex-icon-192.png"
+                  alt="NyTEX ERP"
+                  className="w-10 h-10 rounded-xl shadow-md border border-cyan-400/40 bg-white p-0.5"
+                />
+                <div>
+                  <h3 className="text-sm font-black tracking-tight text-white">
+                    Instalar NyTEX ERP como App de Escritorio
+                  </h3>
+                  <p className="text-[11px] text-cyan-200/90">
+                    Ventana limpia permanente sin pestañas ni barra de dirección URL
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={() => setShowInstallGuide(false)}
+                className="text-slate-300 hover:text-white hover:bg-white/10 rounded-lg px-2 py-1 text-sm font-bold transition-colors"
+                title="Cerrar"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {/* Si el navegador habilitó el diálogo nativo en 1 clic */}
+              {hasNativeInstallPrompt ? (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-center space-y-3">
+                  <p className="text-emerald-900 font-bold text-sm">
+                    ¡Tu navegador está listo para instalar NyTEX ERP en 1 clic!
+                  </p>
+                  <button
+                    type="button"
+                    data-no-auto-fs="true"
+                    onClick={installPwa}
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-black text-xs shadow-lg transition-all flex items-center justify-center gap-2"
+                  >
+                    <span>📲</span>
+                    <span>Instalar NyTEX ERP Ahora</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Paso 1: Si está en Pantalla Completa, primero salir para ver el menú de Edge/Chrome */}
+                  {(isApiFullscreen || isF11Fullscreen) && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 space-y-2">
+                      <div className="flex items-center gap-2 text-amber-900 font-black">
+                        <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[11px]">1</span>
+                        <span>Sal un momento de Pantalla Completa para ver la barra del navegador</span>
+                      </div>
+                      <p className="text-[11px] text-amber-800 leading-relaxed">
+                        Mientras estás en Pantalla Completa, Microsoft Edge y Chrome ocultan su menú de instalación.
+                      </p>
+                      {isApiFullscreen ? (
+                        <button
+                          type="button"
+                          data-no-auto-fs="true"
+                          onClick={exitFullscreen}
+                          className="w-full py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center justify-center gap-1.5"
+                        >
+                          <span>⤢</span>
+                          <span>Mostrar barra de Edge / Chrome ahora</span>
+                        </button>
+                      ) : (
+                        <div className="text-[11px] font-bold text-amber-900 bg-amber-100 rounded-lg px-3 py-1.5">
+                          Presiona la tecla <kbd className="px-1.5 py-0.5 bg-white border border-amber-300 rounded font-mono">F11</kbd> para mostrar temporalmente la barra del navegador.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Instrucciones para Microsoft Edge */}
+                  <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 space-y-2">
+                    <div className="flex items-center gap-2 font-black text-blue-950">
+                      <span className="text-base">🌐</span>
+                      <span>En Microsoft Edge (Windows)</span>
+                    </div>
+                    <ol className="list-decimal list-inside space-y-1.5 text-[11px] text-slate-700 leading-relaxed">
+                      <li>
+                        En el extremo derecho de la barra de dirección, haz clic en el ícono{' '}
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-white border border-blue-200 rounded font-bold text-blue-900">
+                          ⊞+ App disponible
+                        </span>{' '}
+                        <strong>o</strong> abre el menú{' '}
+                        <span className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-900">···</span>{' '}
+                        (arriba a la derecha).
+                      </li>
+                      <li>
+                        Selecciona <strong>Aplicaciones</strong> → <strong>Instalar NyTEX ERP</strong>{' '}
+                        <span className="text-slate-500">(o «Instalar este sitio como una aplicación»)</span>.
+                      </li>
+                      <li>
+                        Pulsa <strong>Instalar</strong> y marca <em>Anclar a la barra de tareas</em> o <em>Crear acceso directo en el escritorio</em>.
+                      </li>
+                    </ol>
+                  </div>
+
+                  {/* Instrucciones para Google Chrome */}
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+                    <div className="flex items-center gap-2 font-black text-slate-900">
+                      <span className="text-base">🧭</span>
+                      <span>En Google Chrome</span>
+                    </div>
+                    <ol className="list-decimal list-inside space-y-1.5 text-[11px] text-slate-700 leading-relaxed">
+                      <li>
+                        Haz clic en el ícono de <strong>Instalar</strong> (monitor con flecha ↓) en el borde derecho de la barra de dirección, <strong>o</strong> abre el menú{' '}
+                        <span className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-900">⋮</span>.
+                      </li>
+                      <li>
+                        Elige <strong>Transmitir, guardar y compartir</strong> → <strong>Instalar NyTEX ERP</strong>.
+                      </li>
+                    </ol>
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+                <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                  Manifiesto PWA y Service Worker activos
+                </span>
+                <button
+                  type="button"
+                  data-no-auto-fs="true"
+                  onClick={() => setShowInstallGuide(false)}
+                  className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition-colors"
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </DisplayModeContext.Provider>
   );
 }

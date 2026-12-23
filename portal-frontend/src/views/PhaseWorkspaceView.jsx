@@ -746,11 +746,11 @@ export default function PhaseWorkspaceView() {
         
         {/* Barra Superior de la Pantalla de Trabajo (Oculta por defecto y desplegable para máxima presentación) */}
         {showWorkspaceHeader ? (
-          <header className="h-12 bg-white border-b border-slate-200/90 px-4 md:px-5 flex items-center justify-between shadow-xs flex-shrink-0 z-20 print:hidden">
-            <div className="flex items-center gap-3 min-w-0">
+          <header className="h-12 bg-white border-b border-slate-200/90 px-3 md:px-4 flex items-center justify-between gap-2 shadow-xs flex-shrink-0 z-20 overflow-hidden print:hidden">
+            <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
               <button
                 onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                className="text-slate-600 hover:text-slate-900 p-1.5 rounded-lg hover:bg-slate-100 transition-colors"
+                className="text-slate-600 hover:text-slate-900 p-1.5 rounded-lg hover:bg-slate-100 transition-colors shrink-0"
                 title={isSidebarCollapsed ? "Expandir menú lateral" : "Colapsar menú lateral"}
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -759,23 +759,23 @@ export default function PhaseWorkspaceView() {
               </button>
 
               {/* Breadcrumb del espacio de trabajo */}
-              <div className="flex items-center gap-2 text-xs md:text-sm font-medium text-slate-500 truncate">
-                <span className="font-bold text-slate-900">Workspace</span>
-                <span>/</span>
-                <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 min-w-0 overflow-hidden">
+                <span className="font-bold text-slate-900 hidden sm:inline shrink-0">Workspace</span>
+                <span className="hidden sm:inline shrink-0">/</span>
+                <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200 whitespace-nowrap shrink-0">
                   {currentConfig.name}
                 </span>
-                <span>/</span>
-                <span className="font-bold text-slate-800 truncate flex items-center gap-1.5">
-                  <span>{activeTab === 'circuito' ? '⚡' : activeModuleObj?.icon}</span>
-                  <span>{activeTab === 'circuito' ? 'Flujo Operativo Integrado' : activeModuleObj?.label}</span>
+                <span className="shrink-0">/</span>
+                <span className="font-bold text-slate-800 truncate flex items-center gap-1 min-w-0">
+                  <span className="shrink-0">{activeTab === 'circuito' ? '⚡' : activeModuleObj?.icon}</span>
+                  <span className="truncate">{activeTab === 'circuito' ? 'Flujo Integrado' : activeModuleObj?.label}</span>
                 </span>
               </div>
             </div>
 
             {/* Acciones y Estado en Header */}
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <div className="hidden xl:flex items-center gap-2 text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg font-bold">
+            <div className="flex items-center gap-1.5 flex-shrink-0">
+              <div className="hidden 2xl:flex items-center gap-1.5 text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-1 rounded-lg font-bold whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                 <span>{PHASES_CONFIG[contractedPhase]?.badge || currentConfig.badge}</span>
               </div>
@@ -785,10 +785,10 @@ export default function PhaseWorkspaceView() {
                   type="button"
                   data-no-auto-fs="true"
                   onClick={installPwa}
-                  className="bg-cyan-50 hover:bg-cyan-100 text-cyan-800 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors border border-cyan-300 flex items-center gap-1"
+                  className="bg-cyan-50 hover:bg-cyan-100 text-cyan-800 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors border border-cyan-300 flex items-center gap-1 whitespace-nowrap"
                   title="Instalar NyTEX ERP como App de escritorio (sin pestañas ni URL)"
                 >
-                  <span>📲</span> <span className="hidden md:inline">Instalar App</span>
+                  <span>📲</span> <span className="hidden lg:inline">Instalar App</span>
                 </button>
               )}
 
@@ -796,7 +796,7 @@ export default function PhaseWorkspaceView() {
                 type="button"
                 data-no-auto-fs="true"
                 onClick={toggleFullscreen}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors border flex items-center gap-1 ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors border flex items-center gap-1 whitespace-nowrap ${
                   isApiFullscreen || isF11Fullscreen
                     ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-300'
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
@@ -810,12 +810,12 @@ export default function PhaseWorkspaceView() {
                 }
               >
                 <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
-                <span className="hidden md:inline">{isApiFullscreen ? 'Salir' : 'Pantalla Completa'}</span>
+                <span className="hidden lg:inline">{isApiFullscreen ? 'Salir Full' : 'Completa'}</span>
               </button>
 
               <Link
                 to="/portal"
-                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors border border-slate-300 flex items-center gap-1"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors border border-slate-300 flex items-center gap-1 whitespace-nowrap"
               >
                 <span>Portal</span> ➔
               </Link>
@@ -827,7 +827,7 @@ export default function PhaseWorkspaceView() {
                   logout();
                   navigate('/login');
                 }}
-                className="bg-rose-50 hover:bg-rose-100 text-rose-700 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border border-rose-200 flex items-center gap-1"
+                className="bg-rose-50 hover:bg-rose-100 text-rose-700 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all border border-rose-200 flex items-center gap-1 whitespace-nowrap"
                 title="Cerrar sesión"
               >
                 <span>🔒</span> <span className="hidden sm:inline">Salir</span>
@@ -837,7 +837,7 @@ export default function PhaseWorkspaceView() {
                 type="button"
                 data-no-auto-fs="true"
                 onClick={toggleWorkspaceHeader}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded-lg text-xs font-bold transition-colors border border-slate-300"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-colors border border-slate-300 whitespace-nowrap"
                 title="Ocultar barra superior para ganar más espacio"
               >
                 ▲
