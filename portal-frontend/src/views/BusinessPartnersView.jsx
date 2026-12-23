@@ -189,7 +189,7 @@ const BusinessPartnersView = () => {
             <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
             <span className="mx-2 text-gray-400">/</span>
             <span className="font-bold text-[#0A2540] flex items-center gap-2">
-              <span className="px-2 py-0.5 text-xs bg-blue-100 text-[#006EAD] font-bold rounded">Módulo [6 / 23]</span>
+              <span className="px-2 py-0.5 text-xs bg-blue-100 text-[#006EAD] font-bold rounded">Módulo [6]</span>
               NyTEX Business Partners (Directorio Maestro Centralizado)
             </span>
           </div>
@@ -204,7 +204,7 @@ const BusinessPartnersView = () => {
               onClick={() => navigate('/app/compras')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-2 rounded-md text-xs font-semibold transition shadow-sm"
             >
-              Ir a Compras [3]
+              Ir a Compras [4]
             </button>
             <button 
               onClick={openCreateModal}

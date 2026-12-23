@@ -87,7 +87,7 @@ export default function CircuitoComercialView() {
             </span>
             <h2 className="text-2xl font-black">Circuito Empresarial O2C (Order-to-Cash)</h2>
             <p className="text-sm text-blue-100 leading-relaxed">
-              Vea cómo cada pedido avanza sincronizado entre los 4 módulos: desde la cotización y orden en <strong>Ventas [2]</strong>, la preparación y surtido en <strong>WMS [5]</strong>, el transporte y despacho en <strong>Logística [6]</strong>, hasta la emisión de factura y cobranza en <strong>CxC [8]</strong>.
+              Vea cómo cada pedido avanza sincronizado entre los 4 módulos: desde la cotización y orden en <strong>Ventas [1]</strong>, la preparación y surtido en <strong>WMS [17]</strong>, el transporte y despacho en <strong>Logística [7]</strong>, hasta la emisión de factura y cobranza en <strong>CxC [8]</strong>.
             </p>
           </div>
 

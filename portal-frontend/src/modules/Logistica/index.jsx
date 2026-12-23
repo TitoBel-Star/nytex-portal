@@ -89,7 +89,7 @@ export default function Logistica() {
             <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
             <span className="mx-2 text-gray-400">/</span>
             <span className="font-bold text-[#0A2540] flex items-center gap-2">
-              <span className="px-2 py-0.5 text-xs bg-blue-100 text-blue-800 font-bold rounded">Módulo [6]</span>
+              <span className="px-2 py-0.5 text-xs bg-blue-100 text-blue-800 font-bold rounded">Módulo [7]</span>
               NyTEX Logística y Despachos
             </span>
           </div>
@@ -98,7 +98,7 @@ export default function Logistica() {
               onClick={() => navigate('/app/wms')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ir a WMS [5]
+              Ir a WMS [17]
             </button>
             <button 
               onClick={() => navigate('/app/cxc')}
@@ -330,7 +330,7 @@ export default function Logistica() {
               </div>
 
               <div className="flex justify-between items-center pt-3 border-t">
-                <span className="text-xs text-gray-400">Verificado por NyTEX Business Partners [23]</span>
+                <span className="text-xs text-gray-400">Verificado por NyTEX Business Partners [6]</span>
                 <button
                   onClick={() => setSelectedShipment(null)}
                   className="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-lg"

@@ -838,7 +838,7 @@ export default function Ventas() {
             <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
             <span className="mx-2 text-gray-400">/</span>
             <span className="font-bold text-[#0A2540] flex items-center gap-2">
-              <span className="px-2 py-0.5 text-xs bg-blue-100 text-blue-800 font-bold rounded">Módulo [2]</span>
+              <span className="px-2 py-0.5 text-xs bg-blue-100 text-blue-800 font-bold rounded">Módulo [1]</span>
               NyTEX Ventas & Facturación
             </span>
           </div>

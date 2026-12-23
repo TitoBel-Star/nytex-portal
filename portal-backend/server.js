@@ -3795,9 +3795,9 @@ app.post('/api/compras/orders', async (req, res) => {
   }
 });
 
-// Helper: Enviar Orden de Compra (PO) a Bandeja de Recepción Física en Bodega [4] (Segregación de Funciones)
+// Helper: Enviar Orden de Compra (PO) a Bandeja de Recepción Física en Bodega [3] (Segregación de Funciones)
 // NO suma inventario, NO crea CxP ni póliza contable hasta que Bodega realice el conteo físico y confirme.
-async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [3]') {
+async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [4]') {
   const t = await sequelize.transaction();
   try {
     const po = await PurchaseOrder.findOne({ where: { poCode }, transaction: t });
@@ -3833,7 +3833,7 @@ async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [3]
           alreadyQueued: true,
           po,
           reception: existingRec,
-          message: `📦 La orden ${po.poCode} ya se encuentra en Bodega [4] (${existingRec.receptionCode}) en estado "${existingRec.status}". Ingrese a Inventario [4] → "RECEPCIONES BODEGA" para validar físicamente las cantidades.`
+          message: `📦 La orden ${po.poCode} ya se encuentra en Bodega [3] (${existingRec.receptionCode}) en estado "${existingRec.status}". Ingrese a Inventario [3] → "RECEPCIONES BODEGA" para validar físicamente las cantidades.`
         }
       };
     }
@@ -3915,7 +3915,7 @@ async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [3]
         confirmedAt: null,
         shortageAmount: 0,
         shortageLines: [],
-        notes: `Orden de Compra ${po.poCode} reenviada desde ${requestedBy} para conteo y validación física en Bodega [4].`
+        notes: `Orden de Compra ${po.poCode} reenviada desde ${requestedBy} para conteo y validación física en Bodega [3].`
       }, { transaction: t });
       reception = existingRec;
     } else {
@@ -3943,7 +3943,7 @@ async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [3]
         totalBilledAmount,
         totalKardexUnits,
         totalAppliedCost: 0,
-        notes: `Orden de Compra ${po.poCode} enviada desde ${requestedBy} para conteo y validación física en Bodega [4].`
+        notes: `Orden de Compra ${po.poCode} enviada desde ${requestedBy} para conteo y validación física en Bodega [3].`
       }, { transaction: t });
     }
 
@@ -3958,7 +3958,7 @@ async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [3]
       module: 'Compras',
       user: requestedBy,
       ipAddress: '127.0.0.1',
-      details: `Orden de Compra ${po.poCode} (${po.vendorName}, $${Number(po.total || 0).toFixed(2)}) enviada a Bandeja de Recepción Física de Bodega [4] (${reception.receptionCode}). Pendiente de conteo físico antes de afectar Inventario, CxP y Contabilidad.`,
+      details: `Orden de Compra ${po.poCode} (${po.vendorName}, $${Number(po.total || 0).toFixed(2)}) enviada a Bandeja de Recepción Física de Bodega [3] (${reception.receptionCode}). Pendiente de conteo físico antes de afectar Inventario, CxP y Contabilidad.`,
       severity: 'INFO'
     }, { transaction: t });
 
@@ -3969,7 +3969,7 @@ async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [3]
         success: true,
         po,
         reception,
-        message: `📤 Orden ${po.poCode} enviada a Bodega [4] (${reception.receptionCode}). El stock en Inventario, la deuda en CxP y la póliza contable se generarán únicamente cuando Bodega valide físicamente las cantidades recibidas.`
+        message: `📤 Orden ${po.poCode} enviada a Bodega [3] (${reception.receptionCode}). El stock en Inventario, la deuda en CxP y la póliza contable se generarán únicamente cuando Bodega valide físicamente las cantidades recibidas.`
       }
     };
   } catch (error) {
@@ -3978,15 +3978,15 @@ async function queuePurchaseOrderForWarehouse(poCode, requestedBy = 'Compras [3]
   }
 }
 
-// Paso 1 del Circuito Seguro P2P: Compras envía la OC a Bodega [4] para validación física (sin auto-recibir)
+// Paso 1 del Circuito Seguro P2P: Compras envía la OC a Bodega [3] para validación física (sin auto-recibir)
 app.post('/api/compras/orders/:poCode/send-to-warehouse', async (req, res) => {
-  const result = await queuePurchaseOrderForWarehouse(req.params.poCode, req.body?.requestedBy || 'Compras [3]');
+  const result = await queuePurchaseOrderForWarehouse(req.params.poCode, req.body?.requestedBy || 'Compras [4]');
   res.status(result.status).json(result.body);
 });
 
 // Alias retrocompatible: redirige igualmente a validación física en Bodega (ningún botón omite el conteo físico)
 app.post('/api/compras/orders/:poCode/receive', async (req, res) => {
-  const result = await queuePurchaseOrderForWarehouse(req.params.poCode, req.body?.requestedBy || 'Compras [3]');
+  const result = await queuePurchaseOrderForWarehouse(req.params.poCode, req.body?.requestedBy || 'Compras [4]');
   res.status(result.status).json(result.body);
 });
 
@@ -4043,7 +4043,7 @@ app.post('/api/produccion/orders/:opCode/start', async (req, res) => {
       if (inv) {
         if (inv.stock < required) {
           return res.status(400).json({ 
-            error: `Stock insuficiente de materia prima ${inv.name} (${inv.sku}). Se requieren ${required} ${inv.unit} y solo hay ${inv.stock} en inventario. Genere una Orden de Compra en NyTEX Compras [3].`
+            error: `Stock insuficiente de materia prima ${inv.name} (${inv.sku}). Se requieren ${required} ${inv.unit} y solo hay ${inv.stock} en inventario. Genere una Orden de Compra en NyTEX Compras [4].`
           });
         }
         applyBranchStockDelta(inv, inferBranchFromWarehouse(inv.warehouse), -required);
@@ -7706,7 +7706,7 @@ async function createOrGetDteKardexReception(inboundRecord, parsedDoc = null, { 
 // Motor Central de Contabilización Automática Zero-Touch (Ingesta + Validaciones + CxP + Partida Doble + Invalidación MH)
 async function processInboundDteDocument(rawPayload, meta = {}) {
   const parsed = parseOfficialElSalvadorDteJson(rawPayload, meta);
-  // Normalización estricta de claves fiscales para anti-duplicidad infalible entre Compras [3] y Contabilidad [12]
+  // Normalización estricta de claves fiscales para anti-duplicidad infalible entre Compras [4] y Contabilidad [12]
   parsed.codigoGeneracion = String(parsed.codigoGeneracion || '').trim().toUpperCase();
   parsed.numeroControl = String(parsed.numeroControl || '').trim().toUpperCase();
   parsed.vendorNit = String(parsed.vendorNit || '').trim();
@@ -8000,7 +8000,7 @@ async function processInboundDteDocument(rawPayload, meta = {}) {
       };
     }
 
-    // 1. Validación Anti-Duplicidad Estricta Compartida (Compras [3] ↔ Contabilidad [12])
+    // 1. Validación Anti-Duplicidad Estricta Compartida (Compras [4] ↔ Contabilidad [12])
     // Bloquea duplicados por UUID / Código de Generación, Número de Control + NIT, CxP existente o Póliza previa
     // tanto en ingesta inicial como en aprobación de cuarentena (evita doble contabilización concurrente).
     const grantsIvaCredit =
@@ -9113,7 +9113,7 @@ app.post('/api/contabilidad/buzon-dte/webhook', async (req, res) => {
   }
 });
 
-// Endpoint 4: Disparar sincronización IMAP on-demand (compartida entre Compras [3] y Contabilidad [12])
+// Endpoint 4: Disparar sincronización IMAP on-demand (compartida entre Compras [4] y Contabilidad [12])
 app.post('/api/contabilidad/buzon-dte/sync-imap', async (req, res) => {
   try {
     const originModule = req.body?.originModule || 'Contabilidad [12]';
@@ -10088,7 +10088,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
 
     if (isPoReception) {
       // =========================================================================
-      // FLUJO ORDEN DE COMPRA (OC-PO) VALIDADADA FÍSICAMENTE EN BODEGA [4]:
+      // FLUJO ORDEN DE COMPRA (OC-PO) VALIDADADA FÍSICAMENTE EN BODEGA [3]:
       // Genera CxP [9] + Póliza Contable [12] ÚNICAMENTE por las cantidades reales recibidas
       // =========================================================================
       const poCode = reception.poCode || reception.inboundCode;
@@ -10165,7 +10165,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
           invoiceNumber: `${poCode}-REC`,
           uuid: `REC-${poCode}-${Date.now().toString().slice(-6)}`,
           dteType: 'OC-PO',
-          sourceChannel: 'Compras [3] → Bodega [4]',
+          sourceChannel: 'Compras [4] → Bodega [3]',
           issueDate: nowIso.split('T')[0],
           dueDate: dueDateObj.toISOString().split('T')[0],
           subtotal: receivedSubtotal,
@@ -10196,7 +10196,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         const poEntry = await createAutoJournalEntry({
           type: isContadoPo ? 'Egreso' : 'Diario',
           concept: `Entrada Física Almacén s/ OC ${poCode} (${hasAnyShortage ? 'Parcial' : 'Completa'} - ${reception.receptionCode}) - ${reception.vendorName}`,
-          originModule: 'Compras [3] → Bodega [4]',
+          originModule: 'Compras [4] → Bodega [3]',
           originReference: poCode,
           date: nowIso.split('T')[0],
           lines: [
@@ -10524,7 +10524,7 @@ app.post('/api/inventario/dte-receptions/:id/resolve-shortage', async (req, res)
         resEntry = await createAutoJournalEntry({
           type: 'Diario',
           concept: `Entrada Complementaria Faltante OC ${reception.poCode} (${reception.receptionCode}) - ${reception.vendorName}`,
-          originModule: 'Compras [3] → Bodega [4]',
+          originModule: 'Compras [4] → Bodega [3]',
           originReference: reception.poCode || reception.receptionCode,
           date: nowIso.split('T')[0],
           lines: [

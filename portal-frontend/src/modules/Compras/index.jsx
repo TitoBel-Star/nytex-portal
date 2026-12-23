@@ -160,7 +160,7 @@ export default function Compras() {
       if (res.ok) {
         showNotif({
           type: 'success',
-          msg: `Orden de compra ${data.poCode} emitida exitosamente (Estado: Aprobada). Envíela a Bodega [4] cuando arribe la mercancía para conteo físico.`
+          msg: `Orden de compra ${data.poCode} emitida exitosamente (Estado: Aprobada). Envíela a Bodega [3] cuando arribe la mercancía para conteo físico.`
         });
         setCreateModalOpen(false);
         fetchData();
@@ -173,14 +173,14 @@ export default function Compras() {
     }
   };
 
-  // PASO 1 P2P CON SEGREGACIÓN DE FUNCIONES: Enviar OC a Bandeja de Recepción Física de Bodega [4]
+  // PASO 1 P2P CON SEGREGACIÓN DE FUNCIONES: Enviar OC a Bandeja de Recepción Física de Bodega [3]
   const handleSendToWarehouse = async (poCode) => {
     setBusyPoCode(poCode);
     try {
       const res = await fetch(`/api/compras/orders/${poCode}/send-to-warehouse`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestedBy: 'Compras [3]' })
+        body: JSON.stringify({ requestedBy: 'Compras [4]' })
       });
       const result = await res.json();
       if (res.ok) {
@@ -254,7 +254,7 @@ export default function Compras() {
             <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
             <span className="mx-2 text-gray-400">/</span>
             <span className="font-bold text-[#0A2540] flex items-center gap-2">
-              <span className="px-2 py-0.5 text-xs bg-amber-100 text-amber-800 font-bold rounded">Módulo [3]</span>
+              <span className="px-2 py-0.5 text-xs bg-amber-100 text-amber-800 font-bold rounded">Módulo [4]</span>
               NyTEX Compras & Abastecimiento
             </span>
           </div>
@@ -264,7 +264,7 @@ export default function Compras() {
               className="bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition flex items-center gap-1.5"
             >
               <span>📦</span>
-              <span>Recepciones Bodega [4]</span>
+              <span>Recepciones Bodega [3]</span>
               {waitingWarehouseCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-600 text-white text-[10px] font-black">
                   {waitingWarehouseCount}
@@ -337,7 +337,7 @@ export default function Compras() {
           </div>
           <div className="text-[11px] text-gray-500 flex items-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-500"></span>
-            <span>Sincronizado en vivo con <strong>Bodega [4]</strong>, <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> (Anti-duplicidad DTE activa)</span>
+            <span>Sincronizado en vivo con <strong>Bodega [3]</strong>, <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> (Anti-duplicidad DTE activa)</span>
           </div>
         </div>
       </div>
@@ -380,7 +380,7 @@ export default function Compras() {
                   }}
                   className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-lg shadow-xs transition"
                 >
-                  📦 Ir a Validar en Bodega [4] ➔
+                  📦 Ir a Validar en Bodega [3] ➔
                 </button>
               </div>
             )}
@@ -388,7 +388,7 @@ export default function Compras() {
         )}
 
         {/* ============================================================== */}
-        {/* PESTAÑA 1: ÓRDENES DE COMPRA (PO) CON VALIDACIÓN EN BODEGA [4] */}
+        {/* PESTAÑA 1: ÓRDENES DE COMPRA (PO) CON VALIDACIÓN EN BODEGA [3] */}
         {/* ============================================================== */}
         {activeTab === 'Ordenes' && (
           <>
@@ -448,7 +448,7 @@ export default function Compras() {
             {/* Nota de Segregación de Funciones */}
             <div className="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
               <div>
-                🛡️ <strong>Segregación de Funciones Activa (3-Way Match):</strong> Al presionar <strong>"📤 Enviar a Bodega"</strong>, la Orden de Compra pasa a la bandeja de <strong>Inventario [4] → Recepciones Bodega</strong> sin alterar aún el stock ni la contabilidad. Solo cuando el Jefe de Bodega cuenta y valida físicamente las cantidades reales se actualizan el <strong>Kardex (CPP)</strong>, <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong>.
+                🛡️ <strong>Segregación de Funciones Activa (3-Way Match):</strong> Al presionar <strong>"📤 Enviar a Bodega"</strong>, la Orden de Compra pasa a la bandeja de <strong>Inventario [3] → Recepciones Bodega</strong> sin alterar aún el stock ni la contabilidad. Solo cuando el Jefe de Bodega cuenta y valida físicamente las cantidades reales se actualizan el <strong>Kardex (CPP)</strong>, <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong>.
               </div>
             </div>
 
@@ -529,7 +529,7 @@ export default function Compras() {
                                 )}
                               </div>
                             ) : po.status === 'Pendiente Recepción Bodega' ? (
-                              <span className="text-xs text-amber-700 font-bold">Esperando Bodega [4]</span>
+                              <span className="text-xs text-amber-700 font-bold">Esperando Bodega [3]</span>
                             ) : (
                               <span className="text-xs text-gray-400 font-semibold">Pendiente Recepción</span>
                             )}
@@ -547,16 +547,16 @@ export default function Compras() {
                                   type="button"
                                   onClick={() => goToWarehouseValidation(po.receptionCode)}
                                   className="px-3 py-1 text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded shadow-sm transition"
-                                  title="Abrir la bandeja de Bodega [4] para realizar el conteo físico y confirmar cantidades"
+                                  title="Abrir la bandeja de Bodega [3] para realizar el conteo físico y confirmar cantidades"
                                 >
-                                  📦 Validar en Bodega [4] ➔
+                                  📦 Validar en Bodega [3] ➔
                                 </button>
                               ) : po.status === 'Recibida Parcial (Con Faltante)' ? (
                                 <button
                                   type="button"
                                   onClick={() => goToWarehouseValidation(po.receptionCode)}
                                   className="px-3 py-1 text-xs bg-rose-600 hover:bg-rose-700 text-white font-bold rounded shadow-sm transition"
-                                  title="Recibir el faltante pendiente o cerrar el saldo de la OC en Bodega [4]"
+                                  title="Recibir el faltante pendiente o cerrar el saldo de la OC en Bodega [3]"
                                 >
                                   ⚠️ Resolver Faltante en Bodega
                                 </button>
@@ -566,7 +566,7 @@ export default function Compras() {
                                   disabled={busyPoCode === po.poCode}
                                   onClick={() => handleSendToWarehouse(po.poCode)}
                                   className="px-3 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded shadow-sm transition"
-                                  title="Envía esta Orden de Compra a Inventario [4] para conteo físico y validación antes de afectar Stock, CxP y Contabilidad"
+                                  title="Envía esta Orden de Compra a Inventario [3] para conteo físico y validación antes de afectar Stock, CxP y Contabilidad"
                                 >
                                   {busyPoCode === po.poCode ? '⏳ Enviando...' : '📤 Enviar a Bodega (Validación Física)'}
                                 </button>
@@ -599,7 +599,7 @@ export default function Compras() {
               onRefresh={fetchData}
               onSelectEntry={setSelectedJournalEntry}
               onNotify={showNotif}
-              originModule="Compras [3]"
+              originModule="Compras [4]"
             />
           </div>
         )}

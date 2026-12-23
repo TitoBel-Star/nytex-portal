@@ -386,7 +386,7 @@ export default function DteKardexReceptionPanel({
               Recepción Física de Bodega (OC de Compras & Facturas DTE) → Homologación → Kardex Automático
             </h4>
             <p className="text-xs text-teal-100/90 mt-1 max-w-3xl">
-              Aquí llegan tanto las <strong>Órdenes de Compra (OC-PO)</strong> enviadas desde <strong>Compras [3]</strong> como los <strong>DTE de mercadería</strong> del Buzón Fiscal. Bodega verifica y digita las cantidades reales contadas antes de afectar el <strong>Kardex (CPP)</strong>, generar <strong>CxP</strong> o detectar faltantes.
+              Aquí llegan tanto las <strong>Órdenes de Compra (OC-PO)</strong> enviadas desde <strong>Compras [4]</strong> como los <strong>DTE de mercadería</strong> del Buzón Fiscal. Bodega verifica y digita las cantidades reales contadas antes de afectar el <strong>Kardex (CPP)</strong>, generar <strong>CxP</strong> o detectar faltantes.
             </p>
           </div>
           <button
@@ -502,7 +502,7 @@ export default function DteKardexReceptionPanel({
               No hay recepciones en estado "{statusFilter}".
             </div>
             <p className="text-xs text-gray-500 max-w-lg mx-auto">
-              Cuando se envíe una <strong>Orden de Compra (OC-PO)</strong> desde <strong>Compras [3]</strong> o llegue un <strong>JSON DTE</strong> de mercadería al Buzón Fiscal, aparecerá aquí automáticamente listo para conteo físico de bodega y actualización de Kardex.
+              Cuando se envíe una <strong>Orden de Compra (OC-PO)</strong> desde <strong>Compras [4]</strong> o llegue un <strong>JSON DTE</strong> de mercadería al Buzón Fiscal, aparecerá aquí automáticamente listo para conteo físico de bodega y actualización de Kardex.
             </p>
           </div>
         ) : (
@@ -1277,7 +1277,7 @@ export default function DteKardexReceptionPanel({
                     </div>
                     {activeIsPo ? (
                       <p className="text-[11px] text-rose-900/90 leading-relaxed">
-                        Al confirmar esta Orden de Compra: <strong>(1)</strong> al <strong>Kardex [4]</strong> solo entrarán las unidades realmente contadas; <strong>(2)</strong> la cuenta por pagar en <strong>CxP [9]</strong> y la <strong>Póliza Contable [12]</strong> se generarán <strong>ÚNICAMENTE por las unidades físicamente recibidas</strong>; y <strong>(3)</strong> la OC quedará en estado <strong>Parcial (Con Faltante)</strong> por <strong>${fmtMoney(totalShortage)} neto</strong> hasta que llegue la entrega complementaria o se cierre el saldo.
+                        Al confirmar esta Orden de Compra: <strong>(1)</strong> al <strong>Kardex [3]</strong> solo entrarán las unidades realmente contadas; <strong>(2)</strong> la cuenta por pagar en <strong>CxP [9]</strong> y la <strong>Póliza Contable [12]</strong> se generarán <strong>ÚNICAMENTE por las unidades físicamente recibidas</strong>; y <strong>(3)</strong> la OC quedará en estado <strong>Parcial (Con Faltante)</strong> por <strong>${fmtMoney(totalShortage)} neto</strong> hasta que llegue la entrega complementaria o se cierre el saldo.
                       </p>
                     ) : (
                       <p className="text-[11px] text-rose-900/90 leading-relaxed">
@@ -1294,8 +1294,8 @@ export default function DteKardexReceptionPanel({
               <div className="text-xs text-gray-600">
                 Líneas activas: <strong>{draftLines.filter(l => !l.skipLine).length}</strong> de {draftLines.length} •{' '}
                 {isPoRec(activeReception)
-                  ? <>Al confirmar se actualizará el <strong>Kardex [4]</strong> y se dispararán <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> por lo realmente recibido.</>
-                  : <>Al confirmar se crearán los movimientos oficiales en el <strong>Kardex [4]</strong> y se memorizarán los factores de empaque.</>}
+                  ? <>Al confirmar se actualizará el <strong>Kardex [3]</strong> y se dispararán <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> por lo realmente recibido.</>
+                  : <>Al confirmar se crearán los movimientos oficiales en el <strong>Kardex [3]</strong> y se memorizarán los factores de empaque.</>}
               </div>
               <div className="flex gap-2">
                 <button

@@ -480,7 +480,7 @@ export default function InventoryView() {
             <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
             <span className="mx-2 text-gray-400">/</span>
             <span className="font-bold text-[#0A2540] flex items-center gap-2">
-              <span className="px-2 py-0.5 text-xs bg-emerald-100 text-emerald-800 font-bold rounded">Módulo [4]</span>
+              <span className="px-2 py-0.5 text-xs bg-emerald-100 text-emerald-800 font-bold rounded">Módulo [3]</span>
               NyTEX Inventario & Control de Stock
             </span>
           </div>
@@ -495,13 +495,13 @@ export default function InventoryView() {
               onClick={() => navigate('/app/compras')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ir a Compras [3]
+              Ir a Compras [4]
             </button>
             <button 
               onClick={() => navigate('/app/produccion')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ir a Producción [7]
+              Ir a Producción [5]
             </button>
             <button 
               onClick={handleExportCSV}

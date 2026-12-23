@@ -130,7 +130,7 @@ export default function Produccion() {
             <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
             <span className="mx-2 text-gray-400">/</span>
             <span className="font-bold text-[#0A2540] flex items-center gap-2">
-              <span className="px-2 py-0.5 text-xs bg-indigo-100 text-indigo-800 font-bold rounded">Módulo [7]</span>
+              <span className="px-2 py-0.5 text-xs bg-indigo-100 text-indigo-800 font-bold rounded">Módulo [5]</span>
               NyTEX Producción & Manufactura Industrial
             </span>
           </div>
@@ -145,7 +145,7 @@ export default function Produccion() {
               onClick={() => navigate('/app/inventario')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ver Inventario [4]
+              Ver Inventario [3]
             </button>
             <button 
               onClick={() => setCreateModalOpen(true)}

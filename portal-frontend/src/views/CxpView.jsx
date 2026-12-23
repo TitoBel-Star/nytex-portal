@@ -295,13 +295,13 @@ export default function CxpView() {
               onClick={() => navigate('/app/compras')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ir a Compras [3]
+              Ir a Compras [4]
             </button>
             <button 
               onClick={() => navigate('/app/businesspartners')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ver Proveedores en BP [23]
+              Ver Proveedores en BP [6]
             </button>
             <button 
               onClick={() => setAgingModalOpen(true)}

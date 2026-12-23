@@ -150,7 +150,7 @@ export default function CircuitoProduccionView() {
               onClick={() => navigate('/app/produccion')}
               className="text-xs font-bold text-[#006EAD] hover:underline"
             >
-              Ir a Producción [7] ➔
+              Ir a Producción [5] ➔
             </button>
           </div>
 

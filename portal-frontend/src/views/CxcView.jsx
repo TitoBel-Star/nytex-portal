@@ -201,13 +201,13 @@ export default function CxcView() {
               onClick={() => navigate('/app/ventas')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ir a Ventas [2]
+              Ir a Ventas [1]
             </button>
             <button 
               onClick={() => navigate('/app/businesspartners')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
-              Ver Business Partners [23]
+              Ver Business Partners [6]
             </button>
             <button 
               onClick={() => setCreateModalOpen(true)}

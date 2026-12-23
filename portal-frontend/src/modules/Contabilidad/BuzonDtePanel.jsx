@@ -510,7 +510,7 @@ export default function BuzonDtePanel({
                 ⚡ Contabilidad Autónoma Zero-Touch (Cero Digitación Manual)
               </span>
               <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-sky-500/25 text-sky-200 border border-sky-400/40">
-                🔗 Buzón Compartido: Compras [3] ↔ Contabilidad [12] • Anti-Duplicidad Activa
+                🔗 Buzón Compartido: Compras [4] ↔ Contabilidad [12] • Anti-Duplicidad Activa
               </span>
               <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-indigo-500/25 text-indigo-200 border border-indigo-400/30">
                 🇸🇻 11/11 DTE MH CAT-002 + Invalidación
