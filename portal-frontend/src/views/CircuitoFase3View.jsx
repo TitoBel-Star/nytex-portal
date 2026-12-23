@@ -64,7 +64,7 @@ export default function CircuitoFase3View() {
                   Circuito 3 • Paquete Comercial
                 </span>
                 <span className="bg-white/20 text-white text-xs px-3 py-1 rounded-full font-bold">
-                  20 Módulos de Procesos, BI & S&OP
+                  22 Módulos de Procesos, BI & S&OP
                 </span>
               </div>
               <h1 className="text-3xl lg:text-4xl font-black tracking-tight">

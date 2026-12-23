@@ -37,8 +37,8 @@ export const AREAS_CONFIG = [
   {
     num: 4,
     title: '4. Dirección de Finanzas & Administración',
-    modulesText: 'CxP, CxC, Tesorería & Cajas, Conciliaciones Bancarias, Contabilidad & Cierres',
-    modules: ['CxP', 'CxC', 'Tesoreria', 'Contabilidad'],
+    modulesText: 'CxP, CxC, Tesorería & Cajas, Activos Fijos, Administración, Contabilidad & Cierres',
+    modules: ['CxP', 'CxC', 'Tesoreria', 'ActivosFijos', 'Administracion', 'Contabilidad'],
     badgeBg: 'bg-amber-500',
     colorText: 'text-amber-300',
     activeRing: 'ring-amber-400',
@@ -59,8 +59,8 @@ export const AREAS_CONFIG = [
   {
     num: 6,
     title: '6. Inteligencia y Analítica',
-    modulesText: 'BI y Reportes, Dashboards, Big Data, Minería, Modelos, IA, Planeación',
-    modules: ['BIyReportes', 'Dashboards', 'BigData', 'MineriaDatos', 'Predictivos', 'IA', 'Planeacion'],
+    modulesText: 'BI Cubo OLAP, BI y Reportes IFRS, Dashboards, Big Data, Minería, Modelos, IA, Planeación',
+    modules: ['BI', 'BIyReportes', 'Dashboards', 'BigData', 'MineriaDatos', 'Predictivos', 'IA', 'Planeacion'],
     badgeBg: 'bg-blue-600',
     colorText: 'text-blue-300',
     activeRing: 'ring-blue-400',
@@ -92,7 +92,10 @@ export default function NytexEcosistemaDiagram({
 
   // Check if a module is currently highlighted
   const isModuleHighlighted = (modId) => {
-    return highlightedModules && highlightedModules.includes(modId);
+    if (!highlightedModules) return false;
+    if (highlightedModules.includes(modId)) return true;
+    if (modId === 'BIyReportes' && highlightedModules.includes('BI')) return true;
+    return false;
   };
 
   const hasFilter = (highlightedModules && highlightedModules.length > 0) || selectedAreas.length > 0;

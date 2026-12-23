@@ -140,7 +140,7 @@ const LoginView = () => {
                   className="w-full text-left px-2.5 py-1.5 rounded bg-slate-800/80 hover:bg-blue-600 text-slate-200 hover:text-white transition-all flex items-center justify-between font-semibold"
                 >
                   <span>👑 1. Administrador Total</span>
-                  <span className="text-[10px] text-cyan-300">26 Módulos</span>
+                  <span className="text-[10px] text-cyan-300">28 Módulos</span>
                 </button>
                 <button
                   type="button"
@@ -197,7 +197,7 @@ const LoginView = () => {
                   onChange={(e) => handleRoleChange(e.target.value)}
                   className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl bg-white text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100 shadow-sm transition-all"
                 >
-                  <option value="Admin">1. Administrador (Control Total de los 26 Módulos y Gobernanza)</option>
+                  <option value="Admin">1. Administrador (Control Total de los 28 Módulos y Gobernanza)</option>
                   <option value="Partner">2. Partner / Consultor (Implementación y Ecosistema Integral)</option>
                   <option value="Client">3. Cliente Final (Módulos correspondientes a su Fase Contratada)</option>
                 </select>
@@ -216,9 +216,9 @@ const LoginView = () => {
                     className="w-full px-3 py-2 border border-emerald-300 rounded-lg bg-white text-xs font-bold text-emerald-950 focus:outline-none focus:ring-2 focus:ring-emerald-400"
                   >
                     <option value={1}>Fase 1: Starter (6 Módulos Núcleo Transaccional)</option>
-                    <option value={2}>Fase 2: Express (15 Módulos Manufactura, Partners, WMS y Nómina)</option>
-                    <option value={3}>Fase 3: Advanced (20 Módulos BPMN, Process Mining, Dashboards y S&OP)</option>
-                    <option value={4}>Fase 4: Enterprise (25 Módulos Ecosistema Integral)</option>
+                    <option value={2}>Fase 2: Express (17 Módulos Manufactura, Activos Fijos, Partners, WMS y Nómina)</option>
+                    <option value={3}>Fase 3: Advanced (22 Módulos BPMN, Process Mining, Dashboards y S&OP)</option>
+                    <option value={4}>Fase 4: Enterprise (28 Módulos Ecosistema Integral + BI IFRS e IA)</option>
                   </select>
                   <p className="text-[10px] text-emerald-800 mt-1.5 leading-relaxed">
                     Al ingresar se abrirá directamente su <strong>Workspace</strong> con los módulos activos de su fase.

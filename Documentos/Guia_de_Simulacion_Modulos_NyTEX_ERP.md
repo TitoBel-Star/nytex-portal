@@ -29,18 +29,18 @@ Para sesiones iniciadas como **Administrador** o **Partner / Consultor**, la pla
 - **En el Portal Principal (`/portal`):** se encuentra en la **barra superior** bajo la etiqueta **`Simulador de Roles (Consultor)`**.
 
 Desde cualquiera de estas dos ubicaciones se puede alternar instantáneamente entre los **3 perfiles clave** sin cerrar sesión:
-- **Rol Administrador (`👑 Admin`):** Acceso completo e irrestricto a todos los módulos del ecosistema, configuración global de localización fiscal multi-país, auditoría inmutable de accesos y administración de catálogos maestros.
+- **Rol Administrador (`👑 Admin`):** Acceso completo e irrestricto a los 28 módulos de las 4 fases del ecosistema, configuración global de localización fiscal multi-país, auditoría inmutable de accesos y administración de catálogos maestros.
 - **Rol Partner / Consultor (`🤝 Partner`):** Vista de diagnóstico de arquitectura empresarial, matriz de madurez digital, trazabilidad integral de los circuitos operativos y herramientas de consultoría para acelerar la adopción.
 - **Rol Cliente Final (`🏢 Cliente`):** Interfaz ejecutiva y simplificada enfocada en la operación del día a día según la fase contratada, mostrando el estado **`● Cliente Activo`** y restringiendo el acceso a fases superiores.
 
 > **Retorno desde la vista de Cliente:** Cuando un **Administrador** o **Partner** pulsa **`🏢 Cliente`**, los 3 botones del **Simulador de Rol** (`👑 Admin`, `🤝 Partner`, `🏢 Cliente`) y el botón rápido **`↩ Admin` / `↩ Partner`** permanecen visibles para regresar en un clic a su perfil original. En cambio, si se inició sesión directamente como **Cliente Final** (usuario real sin privilegios de consultor), el simulador permanece oculto por seguridad y la tarjeta **`● Cliente Activo`** queda fija; en ese caso, para cambiar de rol se debe pulsar **`🔒 Salir`** en la parte inferior izquierda e ingresar nuevamente en el Control de Acceso como Administrador o Partner.
 
 ### 0.2 Selector Dinámico de Fases de Implementación
-El Workspace unificado permite filtrar y visualizar los módulos correspondientes a cada fase de transformación:
-- **Fase 1: Starter (7 Módulos):** [1] Ventas, [2] CRM, [3] Inventario, [4] Compras, [5] Producción, [6] Directorio de Business Partners, [17] WMS.
-- **Fase 2: Express (+8 = 15 Módulos):** Starter + [7] Logística y Distribución, [8] CxC, [9] CxP, [10] Tesorería, Cajas y Controles Internos, [11] Activos Fijos, [12] Contabilidad Central, [13] RRHH, [14] Nómina.
-- **Fase 3: Advanced (+5 = 20 Módulos):** Express + [15] NyTEX Process Suite (BPMN), [16] NyTEX Process Mining, [19] NyTEX Dashboards Ejecutivos, [20] BI Cubo OLAP HyperCube, [25] Planeación S&OP / MRP II.
-- **Fase 4: Enterprise (+5 = 25 Módulos):** Advanced + [18] NyTEX BI y Reportes Financieros (IFRS / NIIF), [21] NyTEX Big Data e IoT Industrial, [22] Minería de Datos y Machine Learning, [23] Asistente Cognitivo IA Copilot, [24] Modelos Predictivos y Riesgo Crediticio (Logit/ARIMA).
+El Workspace unificado permite filtrar y visualizar los módulos correspondientes a cada fase de transformación en el menú lateral izquierdo (**FASE ACTIVA**):
+- **Fase 1: NyTEX Starter (6 Módulos):** [1] Ventas, [3] Inventario, [4] Compras, [8] CxC, [9] CxP, [12] Contabilidad.
+- **Fase 2: NyTEX Express (+11 = 17 Módulos):** Starter + [2] CRM, [4.1] ROP Inteligente, [5] Producción, [6] Business Partners, [7] Logística y Distribución, [10] Finanzas & Tesorería (Tesorería & Cajas), [11] Activos Fijos, [13] RRHH, [14] Nómina, [17] WMS, [27] Administración & Servicios Generales.
+- **Fase 3: NyTEX Advanced (+5 = 22 Módulos):** Express + [15] NyTEX Process Suite (BPMN), [16] NyTEX Process Mining, [19] NyTEX Dashboards Ejecutivos, [20] BI Cubo OLAP HyperCube, [25] Planeación S&OP / MRP II.
+- **Fase 4: NyTEX Enterprise (+6 = 28 Módulos):** Advanced + [18] NyTEX BI y Reportes Financieros (IFRS / NIIF), [21] NyTEX Big Data e IoT Industrial, [22] Minería de Datos y Machine Learning (K-Means), [23] Asistente Cognitivo IA Copilot, [24] Modelos Predictivos y Riesgo Crediticio (Logit/ARIMA), [26] Configuración del Sistema & Auditoría Inmutable.
 
 ### 0.3 Flujo de Contratación y Activación Instantánea en la Nube
 1. El cliente ingresa a la Landing Page oficial: `https://consultores-nyt.onrender.com/`.
@@ -53,7 +53,7 @@ El Workspace unificado permite filtrar y visualizar los módulos correspondiente
 ### 0.4 Centro de Inducción Multimedia
 En el panel del Workspace y en el Portal se integran accesos a:
 - **Recorrido General en 3 Minutos:** Video introductorio de navegación por el ecosistema.
-- **Capacitación Operativa de Fase 1 Starter:** Video intensivo de operación de compras, inventarios, manufactura industrial y ventas.
+- **Capacitación Operativa de Fase 1 Starter:** Video intensivo de operación del núcleo transaccional de los 6 módulos base (Ventas, Inventario, Compras, CxC, CxP y Contabilidad).
 
 ---
 
@@ -269,7 +269,7 @@ En el panel del Workspace y en el Portal se integran accesos a:
 ---
 
 ### [6] MÓDULO DE BUSINESS PARTNERS (Directorio Central Maestro)
-- **Ruta de Acceso:** `/app/partners` o Pestaña **[6] Partners** en el Workspace.
+- **Ruta de Acceso:** `/app/businesspartners` o Pestaña **[6] Partners** en el Workspace (Fase 2: Express).
 - **Propósito:** Directorio unificado de Clientes, Proveedores, Fleteros y Prospectos comerciales con información fiscal y comercial centralizada.
 
 #### Tarea 6.1: Registrar Nuevo Socio de Negocios
@@ -328,8 +328,8 @@ En el panel del Workspace y en el Portal se integran accesos a:
 
 ---
 
-### [ROP] MÓDULO DE PUNTO DE REORDEN & REABASTECIMIENTO DINÁMICO
-- **Ruta de Acceso:** `/app/rop` o vista integrada de Cadena de Suministro en el Workspace.
+### [4.1] MÓDULO DE ROP INTELIGENTE (Punto de Reorden & Reabastecimiento Dinámico)
+- **Ruta de Acceso:** `/app/rop` o Pestaña **[4.1] ROP Inteligente** en el Workspace (Fase 2: Express).
 - **Propósito:** Monitoreo matemático continuo del inventario para evitar quiebres de stock mediante la fórmula estandarizada de reorden dinámico.
 
 #### Tarea ROP.1: Configuración de Parámetros de SKU y Cálculo del Umbral
@@ -523,8 +523,25 @@ En el panel del Workspace y en el Portal se integran accesos a:
 
 ---
 
+### [27] MÓDULO DE ADMINISTRACIÓN & SERVICIOS GENERALES
+- **Ruta de Acceso:** `/app/administracion` o Pestaña **[27] Administración & Serv.** en el Workspace (Fase 2: Express).
+- **Propósito:** Gestión del orden administrativo interno con segregación activa respecto a Finanzas: contratos y vencimientos, solicitudes internas y mantenimiento, resguardos de activos, flota vehicular, bóveda documental y presupuesto operativo.
+- **Pestañas Principales:** *Contratos, Licencias & Vencimientos*, *Solicitudes Internas & Mantenimiento*, *Resguardos de Activos & Flota*, y *Bóveda Documental & Presupuesto*.
+
+#### Tarea 27.1: Registrar Contrato / Servicio Recurrente y Enviar Obligación a CxP
+1. **Acción inicial:** Hacer clic en el botón superior **`+ Nuevo Contrato`**.
+2. **Campos a registrar:** Proveedor, tipo de servicio/licencia, monto periódico, fecha de inicio/vencimiento y responsable de área.
+3. **Acción de confirmación:** Guardar el contrato y, cuando corresponda un pago programado, enviar la obligación hacia **[9] CxP**.
+4. **Efecto de Integración:** Genera la obligación controlada en **[9] CxP** y permite monitorear su estatus de pago contra **[10] Tesorería** sin exponer saldos bancarios ni pólizas contables.
+
+#### Tarea 27.2: Gestionar Solicitud Interna y Emitir Resguardo de Activo
+1. **Solicitud interna:** Hacer clic en **`+ Nueva Solicitud`**, capturar departamento solicitante, prioridad (SLA automático) y detalle de requerimiento, y dar seguimiento en el hilo de gestión con Jefatura / Gerencia General.
+2. **Resguardo de activo:** Hacer clic en **`+ Resguardo Activo`**, seleccionar activo (vinculado a **[11] Activos Fijos**), colaborador responsable (vinculado a **[13] RRHH**), número de serie y condición física, y confirmar el acta de resguardo.
+
+---
+
 ### [11] MÓDULO DE ACTIVOS FIJOS Y DEPRECIACIONES
-- **Ruta de Acceso:** `/app/activosfijos` o Pestaña **[11] Activos Fijos** en el Workspace.
+- **Ruta de Acceso:** `/app/activosfijos` o Pestaña **[11] Activos Fijos** en el Workspace (Fase 2: Express).
 - **Propósito:** Padrón de bienes de capital, maquinaria industrial y corrida de depreciación según normas internacionales IFRS / NIC 16.
 
 #### Tarea 11.1: Registrar Nuevo Activo de Planta
@@ -724,7 +741,7 @@ En el panel del Workspace y en el Portal se integran accesos a:
 ---
 
 ### [18] BI Y REPORTES FINANCIEROS (IFRS / NIIF)
-- **Ruta de Acceso:** `/app/reportes` o Pestaña **[18] Reportes** en el Workspace.
+- **Ruta de Acceso:** `/app/biyreportes` o Pestaña **[18] BI y Reportes IFRS** en el Workspace (Fase 4: Enterprise).
 - **Propósito:** Emisión ejecutiva de los 4 estados financieros básicos reglamentarios bajo normas internacionales IFRS / NIIF.
 
 #### Tarea 18.1: Generar Estado de Resultados y Balance General
@@ -751,7 +768,7 @@ En el panel del Workspace y en el Portal se integran accesos a:
 ---
 
 ### [20] BI CUBO MULTIDIMENSIONAL (OLAP HyperCube)
-- **Ruta de Acceso:** `/app/bicube` o Pestaña **[20] BI Cubo** en el Workspace.
+- **Ruta de Acceso:** `/app/bi` o Pestaña **[20] BI Cubo OLAP** en el Workspace.
 - **Propósito:** Análisis multidimensional (OLAP Slice & Dice / Drill-Down) para cruzar métricas contra múltiples jerarquías de datos.
 
 #### Tarea 20.1: Ejecutar Navegación Slice & Dice en Cubo de Ventas
@@ -780,7 +797,7 @@ En el panel del Workspace y en el Portal se integran accesos a:
 ---
 
 ### [22] MINERÍA DE DATOS & MACHINE LEARNING
-- **Ruta de Acceso:** `/app/datamining` o Pestaña **[22] Data Mining** en el Workspace.
+- **Ruta de Acceso:** `/app/mineriadatos` o Pestaña **[22] Minería K-Means** en el Workspace.
 - **Propósito:** Algoritmos de clustering (K-Means), reglas de asociación (Market Basket Analysis) y detección de anomalías en consumo.
 
 #### Tarea 22.1: Ejecutar Segmentación de Clientes con K-Means
@@ -795,7 +812,7 @@ En el panel del Workspace y en el Portal se integran accesos a:
 ---
 
 ### [23] ASISTENTE COGNITIVO IA (Copilot Empresarial)
-- **Ruta de Acceso:** `/app/ai-assistant` o Pestaña **[23] Asistente IA** en el Workspace.
+- **Ruta de Acceso:** `/app/ia` o Pestaña **[23] IA Cognitiva** en el Workspace.
 - **Propósito:** Interfaz de lenguaje natural impulsada por Inteligencia Artificial para consultas ejecutivas, auditoría de datos y toma de decisiones.
 
 #### Tarea 23.1: Consultar Disponibilidad y Rentabilidad con Prompt
@@ -849,19 +866,19 @@ Para demostraciones ejecutivas o pruebas de punta a punta, el sistema dispone de
 
 | Circuito | Ruta | Módulos Integrados en el Flujo |
 | :--- | :--- | :--- |
-| **Circuito Fase 1 (Starter)** | `/app/circuito-fase1` | [1] Ventas ➔ [3] Inventario ➔ [4] Compras ➔ [5] Producción ➔ [6] Partners ➔ [17] WMS |
-| **Circuito Fase 2 (Express)** | `/app/circuito-fase2` | Starter + [7] Logística, [8] CxC, [9] CxP, [10] Tesorería & Cajas, [11] Activos Fijos, [12] Contabilidad, [13] RRHH, [14] Nómina |
-| **Circuito Fase 3 (Advanced)** | `/app/circuito-fase3` | Express + [15] Process Suite BPMN, [16] Process Mining, [19] Dashboards, [20] BI Cubo OLAP, [25] Planeación S&OP |
-| **Circuito Fase 4 (Enterprise)** | `/app/circuito-fase4` | Todos los 25 Módulos completos con BI Reportes [18], Big Data [21], Data Mining [22], IA Copilot [23], Modelos Predictivos [24] y Configuración Fiscal [26] |
+| **Circuito Fase 1 — Starter (6 Módulos)** | `/app/circuito-fase1` | [1] Ventas ➔ [3] Inventario ➔ [4] Compras ➔ [8] CxC ➔ [9] CxP ➔ [12] Contabilidad |
+| **Circuito Fase 2 — Express (17 Módulos)** | `/app/circuito-fase2` | Starter (6) + [2] CRM, [4.1] ROP Inteligente, [5] Producción, [6] Business Partners, [7] Logística, [10] Tesorería & Cajas, [11] Activos Fijos, [13] RRHH, [14] Nómina, [17] WMS, [27] Administración & Serv. |
+| **Circuito Fase 3 — Advanced (22 Módulos)** | `/app/circuito-fase3` | Express (17) + [15] Process Suite (BPMN), [16] Process Mining, [19] Dashboards, [20] BI Cubo OLAP, [25] Planeación S&OP |
+| **Circuito Fase 4 — Enterprise (28 Módulos)** | `/app/circuito-fase4` | Advanced (22) + [18] BI y Reportes IFRS, [21] Big Data IoT, [22] Minería K-Means, [23] IA Cognitiva, [24] Modelos Predictivos, [26] Configuración & Auditoría Inmutable |
 
 ### Tarea de Simulación en los Circuitos de Fase:
-1. Entrar a la ruta del circuito deseado (ej. `/app/circuito-fase1`).
+1. Entrar a la ruta del circuito deseado (ej. `/app/circuito-fase1`) o hacer clic en **`⚡ Flujo Integrado`** en la parte superior del menú lateral del Workspace.
 2. Presionar el botón principal **`▶ EJECUTAR FLUJO COMPLETO EN VIVO`** (o presionar paso a paso cada botón de la secuencia).
-3. Observar cómo la transacción avanza automáticamente por compras, inventarios, manufactura, facturación, cobro bancario, arqueo y póliza contable en una sola pantalla interactiva.
+3. Observar cómo la transacción avanza automáticamente por ventas, inventarios, compras, cuentas por cobrar/pagar, manufactura, activos fijos, tesorería y contabilidad según la fase activa en una sola pantalla interactiva.
 
 ---
 
 ## 🖥️ ESPACIO DE TRABAJO UNIFICADO (WORKSPACE INTEGRADO)
 - **Ruta de Acceso:** `https://nytex-erp-portal.onrender.com/app/workspace` (o local `http://localhost:5173/app/workspace`).
-- **Ventaja Operativa:** Permite al usuario u operador alternar libremente entre los 25 módulos a través de una barra de pestañas superior persistente sin necesidad de abrir múltiples pestañas del navegador ni perder el contexto de trabajo.
-- **Selector de Fase:** Filtra la visualización para mostrar solo los módulos contratados (Fase 1: 7 módulos, Fase 2: 15 módulos, Fase 3: 20 módulos, Fase 4: 25 módulos).
+- **Ventaja Operativa:** Permite al usuario u operador alternar libremente entre los **28 módulos** a través del **menú lateral izquierdo (Sidebar)** persistente y su buscador rápido, sin necesidad de abrir múltiples pestañas del navegador ni perder el contexto de trabajo.
+- **Selector de Fase (`FASE ACTIVA`):** Filtra la visualización para mostrar exactamente los módulos de cada plan (**Fase 1: 6 módulos**, **Fase 2: 17 módulos**, **Fase 3: 22 módulos**, **Fase 4: 28 módulos**).

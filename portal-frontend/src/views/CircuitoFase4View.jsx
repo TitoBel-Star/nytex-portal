@@ -43,7 +43,7 @@ export default function CircuitoFase4View() {
       <div className="min-h-screen bg-slate-950 text-white p-8 flex items-center justify-center">
         <div className="text-center">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-purple-500 border-t-transparent mb-3"></div>
-          <p className="text-slate-300 font-semibold">Cargando Circuito Fase 4: Enterprise (26 Módulos)...</p>
+          <p className="text-slate-300 font-semibold">Cargando Circuito Fase 4: Enterprise (28 Módulos)...</p>
         </div>
       </div>
     );
@@ -64,7 +64,7 @@ export default function CircuitoFase4View() {
                   Circuito 4 • Paquete Comercial
                 </span>
                 <span className="bg-emerald-500/20 text-emerald-400 text-xs px-2.5 py-1 rounded-full font-bold border border-emerald-500/30">
-                  ⭐ 25 de 25 Módulos (100% Ecosistema)
+                  ⭐ 28 de 28 Módulos (100% Ecosistema)
                 </span>
               </div>
               <h1 className="text-3xl lg:text-4xl font-black tracking-tight">

@@ -1375,13 +1375,14 @@ const AdminBudgetLine = sequelize.define('AdminBudgetLine', {
 // --- ENDPOINTS COMUNES Y DE AUTENTICACIÓN ---
 // ==========================================
 
-const ALL_25_MODULES = [
+const ALL_28_MODULES = [
   'Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP',
-  'Tesoreria', 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS',
+  'Tesoreria', 'ActivosFijos', 'Administracion', 'BusinessPartners', 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS',
   'ProcessSuite', 'ProcessMining', 'Dashboards', 'BI', 'Planeacion',
-  'BigData', 'MineriaDatos', 'IA', 'Predictivos', 'BusinessPartners', 'Configuracion', 'Administracion'
+  'BIyReportes', 'BigData', 'MineriaDatos', 'IA', 'Predictivos', 'Configuracion'
 ];
-const ALL_26_MODULES = ALL_25_MODULES; // Compatibilidad
+const ALL_25_MODULES = ALL_28_MODULES; // Compatibilidad
+const ALL_26_MODULES = ALL_28_MODULES; // Compatibilidad
 
 app.post('/api/auth/login', async (req, res) => {
   try {
@@ -1389,16 +1390,16 @@ app.post('/api/auth/login', async (req, res) => {
     let subscriptions = [];
     
     if (role === 'Admin' || role === 'Partner') {
-      subscriptions = [...ALL_25_MODULES];
+      subscriptions = [...ALL_28_MODULES];
     } else if (role === 'Client') {
       const p1 = ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP'];
-      const p2 = [...p1, 'Tesoreria', 'Administracion', 'BusinessPartners', 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS'];
+      const p2 = [...p1, 'Tesoreria', 'ActivosFijos', 'Administracion', 'BusinessPartners', 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS'];
       const p3 = [...p2, 'ProcessSuite', 'ProcessMining', 'Dashboards', 'BI', 'Planeacion'];
       const pVal = parseInt(phaseId, 10) || 1;
       if (pVal === 1) subscriptions = p1;
       else if (pVal === 2) subscriptions = p2;
       else if (pVal === 3) subscriptions = p3;
-      else subscriptions = [...ALL_25_MODULES];
+      else subscriptions = [...ALL_28_MODULES];
     }
 
     const [user] = await User.findOrCreate({
@@ -1423,14 +1424,7 @@ app.post('/api/auth/login', async (req, res) => {
 app.get('/api/auth/me', async (req, res) => {
   try {
     const email = req.query.email || 'partner@nytex.com';
-    const allModulesList = [
-      'Ventas', 'CRM', 'Inventario', 'Compras', 'Produccion',
-      'Contabilidad', 'CxC', 'CxP', 'Tesoreria', 'ActivosFijos',
-      'Logistica', 'RRHH', 'Nomina', 'ProcessSuite', 'ProcessMining',
-      'BusinessPartners', 'BIyReportes', 'Configuracion', 'WMS',
-      'Dashboards', 'BI', 'BigData', 'MineriaDatos', 'IA',
-      'Predictivos', 'Planeacion'
-    ];
+    const allModulesList = [...ALL_28_MODULES];
     let user = await User.findOne({ where: { email } });
     if (user) {
       user.subscriptions = allModulesList;

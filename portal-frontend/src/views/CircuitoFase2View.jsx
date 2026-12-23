@@ -64,7 +64,7 @@ export default function CircuitoFase2View() {
                   Circuito 2 • Paquete Comercial
                 </span>
                 <span className="bg-white/20 text-white text-xs px-3 py-1 rounded-full font-bold">
-                  15 Módulos Operativos
+                  17 Módulos Operativos
                 </span>
               </div>
               <h1 className="text-3xl lg:text-4xl font-black tracking-tight">

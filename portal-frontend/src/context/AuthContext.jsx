@@ -3,8 +3,8 @@ import { createContext, useContext, useState, useEffect, useRef } from 'react';
 const AuthContext = createContext();
 
 const ALL_MODULES = [
-  'Ventas', 'CRM', 'Inventario', 'Compras', 'Produccion',
-  'Contabilidad', 'CxC', 'CxP', 'Tesoreria', 'ActivosFijos',
+  'Ventas', 'CRM', 'Inventario', 'Compras', 'Rop', 'Produccion',
+  'Contabilidad', 'CxC', 'CxP', 'Tesoreria', 'ActivosFijos', 'Administracion',
   'Logistica', 'RRHH', 'Nomina', 'ProcessSuite', 'ProcessMining',
   'BusinessPartners', 'BIyReportes', 'Configuracion', 'WMS',
   'Dashboards', 'BI', 'BigData', 'MineriaDatos', 'IA',
@@ -24,9 +24,9 @@ const getDefaultUser = (role = 'Partner', customEmail = null, customPhase = null
     email = customEmail || 'cliente@empresa.com';
     name = 'Cliente Final (Empresa)';
     const phaseVal = customPhase || parseInt(localStorage.getItem('nytex_active_phase'), 10) || 1;
-    const p1 = ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP', 'Tesoreria'];
-    const p2 = [...p1, 'CRM', 'Rop', 'Produccion', 'Logistica', 'RRHH', 'Nomina', 'WMS'];
-    const p3 = [...p2, 'ActivosFijos', 'ProcessSuite', 'ProcessMining', 'Dashboards', 'BI', 'Planeacion'];
+    const p1 = ['Ventas', 'Inventario', 'Compras', 'Contabilidad', 'CxC', 'CxP'];
+    const p2 = [...p1, 'CRM', 'Rop', 'Produccion', 'BusinessPartners', 'Logistica', 'Tesoreria', 'ActivosFijos', 'Administracion', 'RRHH', 'Nomina', 'WMS'];
+    const p3 = [...p2, 'ProcessSuite', 'ProcessMining', 'Dashboards', 'BI', 'Planeacion'];
     if (phaseVal === 1) subscriptions = p1;
     else if (phaseVal === 2) subscriptions = p2;
     else if (phaseVal === 3) subscriptions = p3;
