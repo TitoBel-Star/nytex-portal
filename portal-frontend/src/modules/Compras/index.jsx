@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import BuzonDtePanel from '../Contabilidad/BuzonDtePanel';
 
@@ -35,11 +35,20 @@ export default function Compras() {
 
   // Modal Detalle PO
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const notifTimerRef = useRef(null);
 
   const showNotif = useCallback((payload) => {
     if (!payload) return;
     const obj = typeof payload === 'string' ? { type: 'success', msg: payload } : payload;
     setNotif(obj);
+    if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
+    notifTimerRef.current = setTimeout(() => setNotif(null), 10000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
+    };
   }, []);
 
   const fetchData = useCallback(async () => {
@@ -334,40 +343,47 @@ export default function Compras() {
       </div>
 
       <div className="flex-1 overflow-auto p-6 text-gray-800 w-full space-y-6">
-        {/* Banner de Mensaje Integrado */}
+        {/* Notificación flotante fija en pantalla (idéntica a Contabilidad [12], siempre visible al hacer scroll) */}
         {notif && (
-          <div className={`border-l-4 p-4 rounded-r-lg shadow-sm flex flex-wrap items-center justify-between gap-3 ${
-            notif.type === 'error'
-              ? 'bg-rose-50 border-rose-500 text-rose-900'
-              : notif.type === 'warning'
-                ? 'bg-amber-50 border-amber-500 text-amber-950'
-                : 'bg-emerald-50 border-emerald-500 text-emerald-900'
-          }`}>
-            <div className="flex items-center gap-3">
-              <span className="text-xl">{notif.type === 'error' ? '⛔' : notif.type === 'warning' ? '⚠️' : '⚡'}</span>
-              <div>
-                <p className="text-sm font-bold">
-                  {notif.type === 'error'
-                    ? 'Bloqueo de Control / Anti-Duplicidad'
-                    : notif.type === 'warning'
-                      ? 'Aviso de Control P2P / Fiscal'
-                      : 'Sincronización P2P Exitosa'}
-                </p>
-                <p className="text-xs opacity-90">{notif.msg}</p>
+          <div
+            className={`fixed bottom-6 right-6 z-50 max-w-lg p-4 rounded-2xl flex flex-col gap-2.5 text-sm font-semibold shadow-2xl transition-all border ${
+              notif.type === 'error'
+                ? 'bg-red-50 text-red-950 border-red-400'
+                : notif.type === 'warning'
+                  ? 'bg-amber-50 text-amber-950 border-amber-400'
+                  : 'bg-emerald-50 text-emerald-950 border-emerald-400'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xl shrink-0">
+                  {notif.type === 'error' ? '⛔' : notif.type === 'warning' ? '⚠️' : '✅'}
+                </span>
+                <span className="leading-snug">{notif.msg}</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setNotif(null)}
+                className="font-bold ml-2 text-gray-500 hover:text-gray-900 text-lg leading-none shrink-0"
+              >
+                ✕
+              </button>
             </div>
-            <div className="flex items-center gap-2">
-              {notif.receptionCode && (
+            {notif.receptionCode && (
+              <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() => goToWarehouseValidation(notif.receptionCode)}
-                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-lg shadow-xs transition"
+                  onClick={() => {
+                    const code = notif.receptionCode;
+                    setNotif(null);
+                    goToWarehouseValidation(code);
+                  }}
+                  className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-lg shadow-xs transition"
                 >
                   📦 Ir a Validar en Bodega [4] ➔
                 </button>
-              )}
-              <button onClick={() => setNotif(null)} className="text-xs font-bold opacity-75 hover:opacity-100">✕ Cerrar</button>
-            </div>
+              </div>
+            )}
           </div>
         )}
 
