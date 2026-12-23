@@ -171,6 +171,17 @@
       margin: 16px 0;
     }
 
+    .note-box {
+      background: #f0f9ff;
+      border-left: 4px solid #0284c7;
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin: 8px 0 12px 0;
+      font-size: 9pt;
+      color: #0c4a6e;
+      line-height: 1.45;
+    }
+
     /* Tablas */
     .table-responsive {
       margin: 12px 0;
@@ -241,13 +252,19 @@
 <hr class="divider" />
 <h2 class="section-title">🧭 SECCIÓN 0: MARCO DE OPERACIÓN, SIMULADOR DE ROLES Y SELECTOR DE FASES</h2>
 <p class="doc-text">El ERP NyTEX incorpora una arquitectura adaptativa que permite operar el sistema desde múltiples perspectivas directivas y según la etapa de madurez digital de la empresa.</p>
-<h3 class="module-title">0.1 Simulador de Roles en Tiempo Real (Barra Superior)</h3>
-<p class="doc-text">En la parte superior de la aplicación y del Workspace se dispone del <strong>Simulador de Roles</strong>, el cual permite alternar instantáneamente entre los 3 perfiles clave:</p>
+<h3 class="module-title">0.1 Simulador de Roles en Tiempo Real (Parte Inferior del Workspace y Barra Superior del Portal)</h3>
+<p class="doc-text">Para sesiones iniciadas como <strong>Administrador</strong> o <strong>Partner / Consultor</strong>, la plataforma dispone del <strong>Simulador de Roles</strong>, ubicado según la vista activa:</p>
 <ul class="custom-list">
-<li><strong>Rol Administrador:</strong> Acceso completo e irrestricto a los 25 módulos del ecosistema, configuración global de localización fiscal multi-país, auditoría inmutable de accesos y administración de catálogos maestros.</li>
-<li><strong>Rol Partner / Consultor:</strong> Vista de diagnóstico de arquitectura empresarial, matriz de madurez digital, trazabilidad integral de los circuitos operativos y herramientas de consultoría para acelerar la adopción.</li>
-<li><strong>Rol Cliente Final:</strong> Interfaz ejecutiva y simplificada enfocada en la operación del día a día según la fase contratada, eliminando sobrecarga visual y restringiendo las acciones a su alcance operativo.</li>
+<li><strong>En el Workspace Integrado (<code>/app/workspace</code>):</strong> se encuentra en la <strong>parte inferior del menú lateral izquierdo (panel de navegación)</strong>, justo encima del indicador de licencia y los controles de pantalla (<code>Full App</code>, <code>Ocultar</code>, <code>Portal</code> y <code>Salir</code>).</li>
+<li><strong>En el Portal Principal (<code>/portal</code>):</strong> se encuentra en la <strong>barra superior</strong> bajo la etiqueta <strong><code>Simulador de Roles (Consultor)</code></strong>.</li>
 </ul>
+<p class="doc-text">Desde cualquiera de estas dos ubicaciones se puede alternar instantáneamente entre los <strong>3 perfiles clave</strong> sin cerrar sesión:</p>
+<ul class="custom-list">
+<li><strong>Rol Administrador (<code>👑 Admin</code>):</strong> Acceso completo e irrestricto a todos los módulos del ecosistema, configuración global de localización fiscal multi-país, auditoría inmutable de accesos y administración de catálogos maestros.</li>
+<li><strong>Rol Partner / Consultor (<code>🤝 Partner</code>):</strong> Vista de diagnóstico de arquitectura empresarial, matriz de madurez digital, trazabilidad integral de los circuitos operativos y herramientas de consultoría para acelerar la adopción.</li>
+<li><strong>Rol Cliente Final (<code>🏢 Cliente</code>):</strong> Interfaz ejecutiva y simplificada enfocada en la operación del día a día según la fase contratada, mostrando el estado <strong><code>● Cliente Activo</code></strong> y restringiendo el acceso a fases superiores.</li>
+</ul>
+<div class="note-box"><strong>Retorno desde la vista de Cliente:</strong> Cuando un <strong>Administrador</strong> o <strong>Partner</strong> pulsa <strong><code>🏢 Cliente</code></strong>, los 3 botones del <strong>Simulador de Rol</strong> (<code>👑 Admin</code>, <code>🤝 Partner</code>, <code>🏢 Cliente</code>) y el botón rápido <strong><code>↩ Admin</code> / <code>↩ Partner</code></strong> permanecen visibles para regresar en un clic a su perfil original. En cambio, si se inició sesión directamente como <strong>Cliente Final</strong> (usuario real sin privilegios de consultor), el simulador permanece oculto por seguridad y la tarjeta <strong><code>● Cliente Activo</code></strong> queda fija; en ese caso, para cambiar de rol se debe pulsar <strong><code>🔒 Salir</code></strong> en la parte inferior izquierda e ingresar nuevamente en el Control de Acceso como Administrador o Partner.</div>
 <h3 class="module-title">0.2 Selector Dinámico de Fases de Implementación</h3>
 <p class="doc-text">El Workspace unificado permite filtrar y visualizar los módulos correspondientes a cada fase de transformación:</p>
 <ul class="custom-list">

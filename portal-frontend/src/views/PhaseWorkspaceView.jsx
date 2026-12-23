@@ -154,7 +154,7 @@ const PHASES_CONFIG = {
 export default function PhaseWorkspaceView() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, login, logout } = useAuth();
+  const { user, logout, baseRole, canSimulateRoles, switchRole } = useAuth();
   const {
     isApiFullscreen,
     isF11Fullscreen,
@@ -176,6 +176,7 @@ export default function PhaseWorkspaceView() {
   };
 
   const isClient = safeUser.role === 'Client';
+  const isSimulatingClient = isClient && canSimulateRoles;
   const contractedPhase = isClient 
     ? (parseInt(localStorage.getItem('nytex_contracted_phase') || localStorage.getItem('nytex_active_phase'), 10) || 1)
     : 4;
@@ -249,12 +250,15 @@ export default function PhaseWorkspaceView() {
   };
 
   const handleSwitchRole = (newRole, phaseNum = activePhase) => {
-    if (isClient) return; // Clientes no pueden cambiar su rol
+    if (!canSimulateRoles) return; // Clientes reales no pueden cambiar su rol
     if (newRole === 'Client') {
-      handleSelectPhase(phaseNum);
-      if (login) login('Client');
+      localStorage.setItem('nytex_contracted_phase', phaseNum.toString());
+      localStorage.setItem('nytex_active_phase', phaseNum.toString());
+      localStorage.setItem('nytex_user_plan', PHASES_CONFIG[phaseNum]?.name || `Fase ${phaseNum}`);
+      setActivePhase(phaseNum);
+      if (switchRole) switchRole('Client', phaseNum);
     } else {
-      if (login) login(newRole);
+      if (switchRole) switchRole(newRole, activePhase);
     }
   };
 
@@ -546,12 +550,14 @@ export default function PhaseWorkspaceView() {
         <div className="p-3 border-t border-slate-800/90 bg-[#051322] space-y-2">
           {!isSidebarCollapsed ? (
             <>
-              {/* Simulador de Rol (SOLO para Admin/Partner) o Ficha de Cliente */}
-              {!isClient ? (
-                <div className="bg-slate-900 border border-slate-800 rounded-lg p-1.5">
+              {/* Simulador de Rol (visible para Admin/Partner incluso al simular Cliente) o Ficha fija para Cliente real */}
+              {canSimulateRoles ? (
+                <div className={`bg-slate-900 rounded-lg p-1.5 border ${isSimulatingClient ? 'border-emerald-500/40' : 'border-slate-800'}`}>
                   <div className="text-[10px] text-slate-400 font-bold mb-1 flex items-center justify-between">
                     <span>Simulador de Rol:</span>
-                    <span className="text-cyan-400 font-bold">{safeUser.role || 'Admin'}</span>
+                    <span className={`font-bold ${isSimulatingClient ? 'text-emerald-400' : 'text-cyan-400'}`}>
+                      {isSimulatingClient ? 'Cliente (Sim.)' : (safeUser.role || 'Admin')}
+                    </span>
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     <button
@@ -582,6 +588,25 @@ export default function PhaseWorkspaceView() {
                       🏢 Cliente
                     </button>
                   </div>
+                  {isSimulatingClient && (
+                    <div className="mt-1.5 pt-1.5 border-t border-emerald-500/30 flex items-center justify-between gap-1.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 text-emerald-400 font-bold text-[10px]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                          <span className="truncate">Cliente Activo</span>
+                        </div>
+                        <p className="text-[10px] text-slate-400 truncate">{safeUser.email}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchRole(baseRole === 'Admin' ? 'Admin' : 'Partner')}
+                        className="shrink-0 bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-400/40 px-1.5 py-0.5 rounded text-[9px] font-extrabold transition-all"
+                        title={`Volver a mi rol real (${baseRole === 'Admin' ? 'Administrador' : 'Partner'})`}
+                      >
+                        ↩ {baseRole === 'Admin' ? 'Admin' : 'Partner'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="bg-slate-900 border border-emerald-500/30 rounded-lg p-2 text-xs">
@@ -682,6 +707,16 @@ export default function PhaseWorkspaceView() {
             </>
           ) : (
             <div className="flex flex-col items-center gap-1.5">
+              {isSimulatingClient && (
+                <button
+                  type="button"
+                  onClick={() => handleSwitchRole(baseRole === 'Admin' ? 'Admin' : 'Partner')}
+                  title={`Simulando Cliente — Clic para volver a ${baseRole === 'Admin' ? 'Administrador' : 'Partner'}`}
+                  className="w-9 h-9 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 flex items-center justify-center text-sm font-bold border border-amber-400/40 transition-colors"
+                >
+                  ↩
+                </button>
+              )}
               <button
                 type="button"
                 data-no-auto-fs="true"

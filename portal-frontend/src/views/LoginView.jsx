@@ -74,6 +74,7 @@ const LoginView = () => {
     try {
       if (role === 'Client') {
         localStorage.setItem('nytex_active_phase', clientPhase.toString());
+        localStorage.setItem('nytex_contracted_phase', clientPhase.toString());
       }
       await login(role, email, password, clientPhase);
     } catch (err) {

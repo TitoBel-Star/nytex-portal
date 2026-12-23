@@ -23,11 +23,17 @@ Esta guía describe **módulo por módulo** y **tarea por tarea** el procedimien
 
 El ERP NyTEX incorpora una arquitectura adaptativa que permite operar el sistema desde múltiples perspectivas directivas y según la etapa de madurez digital de la empresa.
 
-### 0.1 Simulador de Roles en Tiempo Real (Barra Superior)
-En la parte superior de la aplicación y del Workspace se dispone del **Simulador de Roles**, el cual permite alternar instantáneamente entre los 3 perfiles clave:
-- **Rol Administrador:** Acceso completo e irrestricto a los 25 módulos del ecosistema, configuración global de localización fiscal multi-país, auditoría inmutable de accesos y administración de catálogos maestros.
-- **Rol Partner / Consultor:** Vista de diagnóstico de arquitectura empresarial, matriz de madurez digital, trazabilidad integral de los circuitos operativos y herramientas de consultoría para acelerar la adopción.
-- **Rol Cliente Final:** Interfaz ejecutiva y simplificada enfocada en la operación del día a día según la fase contratada, eliminando sobrecarga visual y restringiendo las acciones a su alcance operativo.
+### 0.1 Simulador de Roles en Tiempo Real (Parte Inferior del Workspace y Barra Superior del Portal)
+Para sesiones iniciadas como **Administrador** o **Partner / Consultor**, la plataforma dispone del **Simulador de Roles**, ubicado según la vista activa:
+- **En el Workspace Integrado (`/app/workspace`):** se encuentra en la **parte inferior del menú lateral izquierdo (panel de navegación)**, justo encima del indicador de licencia y los controles de pantalla (`Full App`, `Ocultar`, `Portal` y `Salir`).
+- **En el Portal Principal (`/portal`):** se encuentra en la **barra superior** bajo la etiqueta **`Simulador de Roles (Consultor)`**.
+
+Desde cualquiera de estas dos ubicaciones se puede alternar instantáneamente entre los **3 perfiles clave** sin cerrar sesión:
+- **Rol Administrador (`👑 Admin`):** Acceso completo e irrestricto a todos los módulos del ecosistema, configuración global de localización fiscal multi-país, auditoría inmutable de accesos y administración de catálogos maestros.
+- **Rol Partner / Consultor (`🤝 Partner`):** Vista de diagnóstico de arquitectura empresarial, matriz de madurez digital, trazabilidad integral de los circuitos operativos y herramientas de consultoría para acelerar la adopción.
+- **Rol Cliente Final (`🏢 Cliente`):** Interfaz ejecutiva y simplificada enfocada en la operación del día a día según la fase contratada, mostrando el estado **`● Cliente Activo`** y restringiendo el acceso a fases superiores.
+
+> **Retorno desde la vista de Cliente:** Cuando un **Administrador** o **Partner** pulsa **`🏢 Cliente`**, los 3 botones del **Simulador de Rol** (`👑 Admin`, `🤝 Partner`, `🏢 Cliente`) y el botón rápido **`↩ Admin` / `↩ Partner`** permanecen visibles para regresar en un clic a su perfil original. En cambio, si se inició sesión directamente como **Cliente Final** (usuario real sin privilegios de consultor), el simulador permanece oculto por seguridad y la tarjeta **`● Cliente Activo`** queda fija; en ese caso, para cambiar de rol se debe pulsar **`🔒 Salir`** en la parte inferior izquierda e ingresar nuevamente en el Control de Acceso como Administrador o Partner.
 
 ### 0.2 Selector Dinámico de Fases de Implementación
 El Workspace unificado permite filtrar y visualizar los módulos correspondientes a cada fase de transformación:

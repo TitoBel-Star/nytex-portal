@@ -88,7 +88,7 @@ const phases = [
 ];
 
 export default function Dashboard() {
-  const { user, login, logout } = useAuth();
+  const { user, login, logout, baseRole, canSimulateRoles, switchRole } = useAuth();
   const {
     isApiFullscreen,
     isF11Fullscreen,
@@ -265,15 +265,17 @@ export default function Dashboard() {
     navigate(`/app/workspace?phase=${pId}`);
   };
 
-  const handleSwitchRole = (newRole, phaseNum = 1) => {
-    if (isClient) return; // Clientes no pueden alternar roles
+  const handleSwitchRole = (newRole, phaseNum = null) => {
+    if (!canSimulateRoles) return; // Clientes reales no pueden alternar roles
+    const targetPhase = phaseNum || (typeof activePhase === 'number' ? activePhase : (parseInt(localStorage.getItem('nytex_active_phase'), 10) || 1));
     if (newRole === 'Client') {
-      localStorage.setItem('nytex_active_phase', phaseNum.toString());
-      const p = phases.find(ph => ph.id === phaseNum);
+      localStorage.setItem('nytex_contracted_phase', targetPhase.toString());
+      localStorage.setItem('nytex_active_phase', targetPhase.toString());
+      const p = phases.find(ph => ph.id === targetPhase);
       if (p) localStorage.setItem('nytex_user_plan', p.name);
-      if (login) login('Client');
+      if (switchRole) switchRole('Client', targetPhase);
     } else {
-      if (login) login(newRole);
+      if (switchRole) switchRole(newRole, targetPhase);
     }
   };
 
@@ -289,8 +291,8 @@ export default function Dashboard() {
 
       <div className="max-w-[1600px] mx-auto relative z-10">
 
-        {/* BARRA SUPERIOR: PERFIL DE CLIENTE O SIMULADOR PARA CONSULTOR */}
-        {isClient ? (
+        {/* BARRA SUPERIOR: PERFIL DE CLIENTE REAL O SIMULADOR PARA CONSULTOR/ADMIN */}
+        {!canSimulateRoles ? (
           <div className="mb-6 bg-slate-900 border border-emerald-500/40 rounded-xl p-3.5 shadow-xl flex flex-wrap items-center justify-between gap-3 text-white">
             <div className="flex items-center gap-3">
               <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-black uppercase px-2.5 py-1 rounded tracking-wide flex items-center gap-1.5">
@@ -364,8 +366,12 @@ export default function Dashboard() {
               </span>
               <div className="text-xs">
                 <span className="text-slate-400">Rol Activo: </span>
-                <strong className="text-cyan-300 font-bold">
-                  {safeUser.role === 'Admin' ? '👑 Administrador' : '🤝 Partner Consultor'}
+                <strong className={`font-bold ${isClient ? 'text-emerald-400' : 'text-cyan-300'}`}>
+                  {safeUser.role === 'Admin'
+                    ? '👑 Administrador'
+                    : safeUser.role === 'Client'
+                    ? `🏢 Cliente Activo (Simulación Fase ${contractedPhase})`
+                    : '🤝 Partner Consultor'}
                 </strong>
               </div>
             </div>
@@ -395,6 +401,29 @@ export default function Dashboard() {
               >
                 🤝 Partner
               </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchRole('Client')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                  safeUser.role === 'Client'
+                    ? 'bg-emerald-600 border-emerald-400 text-white shadow-md'
+                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700 hover:text-white'
+                }`}
+              >
+                🏢 Cliente
+              </button>
+
+              {isClient && (
+                <button
+                  type="button"
+                  onClick={() => handleSwitchRole(baseRole === 'Admin' ? 'Admin' : 'Partner')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-400/40 transition-all"
+                  title="Salir de la simulación de Cliente"
+                >
+                  ↩ Volver a {baseRole === 'Admin' ? 'Admin' : 'Partner'}
+                </button>
+              )}
 
               {canInstallPwa && (
                 <button
