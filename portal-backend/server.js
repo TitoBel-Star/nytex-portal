@@ -2760,7 +2760,17 @@ app.post('/api/ventas/orders', async (req, res) => {
 
     const normalizedMode = deliveryMode === 'mostrador'
       ? 'mostrador'
-      : (deliveryMode === 'mixto' ? 'mixto' : 'logistica');
+      : deliveryMode === 'mixto'
+        ? 'mixto'
+        : deliveryMode === 'rampa_bodega'
+          ? 'rampa_bodega'
+          : 'logistica';
+
+    if (normalizedMode === 'rampa_bodega') {
+      formattedItems.forEach(it => { it.dispatchLocation = 'Bodega'; });
+    } else if (normalizedMode === 'mostrador') {
+      formattedItems.forEach(it => { it.dispatchLocation = 'Caja'; });
+    }
 
     let status = reqStatus || 'Cotización';
     let defaultAddress = 'Dirección de Entrega';
@@ -2774,15 +2784,23 @@ app.post('/api/ventas/orders', async (req, res) => {
       if (!reqStatus) status = 'En Preparación WMS';
       defaultAddress = `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${selectedBranch})`;
       defaultTerms = 'Contado / Anticipado';
+    } else if (normalizedMode === 'rampa_bodega') {
+      if (!reqStatus) status = 'En Preparación WMS';
+      defaultAddress = `Entrega en Rampa de Bodega (${selectedBranch})`;
+      defaultTerms = 'Contado / Anticipado';
     }
 
     const finalDeliveryAddress = normalizedMode === 'mostrador'
       ? `Mostrador / Caja (${selectedBranch})`
-      : normalizedMode === 'mixto'
+      : (normalizedMode === 'mixto' || normalizedMode === 'rampa_bodega')
         ? (String(deliveryAddress || '').trim() || defaultAddress)
         : (String(deliveryAddress || '').trim() || defaultAddress);
 
-    const deductImmediately = shouldEnforceStock && (normalizedMode === 'mostrador' || normalizedMode === 'mixto');
+    const deductImmediately = shouldEnforceStock && (
+      normalizedMode === 'mostrador' ||
+      normalizedMode === 'mixto' ||
+      normalizedMode === 'rampa_bodega'
+    );
 
     const newOrder = await SaleOrder.create({
       orderCode,
@@ -2809,7 +2827,9 @@ app.post('/api/ventas/orders', async (req, res) => {
     if (deductImmediately) {
       const reasonPrefix = normalizedMode === 'mostrador'
         ? `Venta Mostrador - Orden ${orderCode}`
-        : `Venta Despacho Mixto - Orden ${orderCode}`;
+        : normalizedMode === 'rampa_bodega'
+          ? `Venta Rampa de Bodega - Orden ${orderCode}`
+          : `Venta Despacho Mixto - Orden ${orderCode}`;
       const deductRes = await deductOrderStockForBranch(newOrder, selectedBranch, reasonPrefix);
       if (deductRes.ok) {
         newOrder.stockDeducted = true;
@@ -2817,20 +2837,26 @@ app.post('/api/ventas/orders', async (req, res) => {
       }
     }
 
-    // Si es despacho mixto, se genera la orden de alistamiento en Rampa Bodega en WMS (NO se manda a envío a domicilio)
-    if (normalizedMode === 'mixto') {
+    // Si es despacho mixto o entrega total en rampa de bodega, se genera la orden de alistamiento en Rampa Bodega en WMS (NO se manda a envío a domicilio)
+    if (normalizedMode === 'mixto' || normalizedMode === 'rampa_bodega') {
       const maxWmsId = (await WmsTask.max('id')) || 0;
       const wmsCount = await WmsTask.count();
       const taskCode = `WMS-PK-${String(Math.max(wmsCount, maxWmsId) + 1).padStart(3, '0')}`;
-      const bodegaItems = formattedItems.filter(it => it.dispatchLocation === 'Bodega' || (it.description && it.description.toLowerCase().includes('rollo')));
-      const itemsForWms = bodegaItems.length > 0 ? bodegaItems : formattedItems;
+      const itemsForWms = normalizedMode === 'rampa_bodega'
+        ? formattedItems
+        : (() => {
+            const bodegaItems = formattedItems.filter(it => it.dispatchLocation === 'Bodega' || (it.description && it.description.toLowerCase().includes('rollo')));
+            return bodegaItems.length > 0 ? bodegaItems : formattedItems;
+          })();
       await WmsTask.create({
         taskCode,
         orderCode,
         clientName: clientName || 'Cliente General',
         warehouse: `${selectedBranch} - Rampa Bodega`,
-        zone: 'Rampa de Entrega Bodega (Retiro Cliente)',
-        deliveryMode: 'mixto',
+        zone: normalizedMode === 'rampa_bodega'
+          ? 'Rampa de Bodega (Retiro Total Cliente)'
+          : 'Rampa de Entrega Bodega (Retiro Cliente)',
+        deliveryMode: normalizedMode,
         deliveryPoint: finalDeliveryAddress,
         items: itemsForWms,
         operator: 'Carlos Almacenista',
@@ -2898,8 +2924,13 @@ app.post('/api/ventas/orders/:orderCode/deliver', async (req, res) => {
     // Actualizar tarea WMS asociada si existe
     const wmsTask = await WmsTask.findOne({ where: { orderCode } });
     if (wmsTask) {
-      const isMixtoTask = wmsTask.deliveryMode === 'mixto' || order.deliveryMode === 'mixto' || /rampa|bodega|mostrador/i.test(wmsTask.zone || '');
-      wmsTask.status = isMixtoTask ? 'Entregado en Rampa Bodega' : 'Listo para Despacho';
+      const isRampaTask =
+        wmsTask.deliveryMode === 'mixto' ||
+        wmsTask.deliveryMode === 'rampa_bodega' ||
+        order.deliveryMode === 'mixto' ||
+        order.deliveryMode === 'rampa_bodega' ||
+        /rampa|bodega|mostrador/i.test(wmsTask.zone || '');
+      wmsTask.status = isRampaTask ? 'Entregado en Rampa Bodega' : 'Listo para Despacho';
       await wmsTask.save();
     }
 
@@ -2942,7 +2973,10 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
     const maxWmsId = (await WmsTask.max('id')) || 0;
     const wmsCount = await WmsTask.count();
     const taskCode = `WMS-PK-${String(Math.max(wmsCount, maxWmsId) + 1).padStart(3, '0')}`;
-    const orderMode = order.deliveryMode === 'mixto' ? 'mixto' : 'logistica';
+    const orderMode = order.deliveryMode === 'mixto'
+      ? 'mixto'
+      : (order.deliveryMode === 'rampa_bodega' ? 'rampa_bodega' : 'logistica');
+    const isRampaMode = orderMode === 'mixto' || orderMode === 'rampa_bodega';
     
     const [wmsTask] = await WmsTask.findOrCreate({
       where: { orderCode },
@@ -2950,8 +2984,12 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
         taskCode,
         orderCode,
         clientName: order.clientName,
-        warehouse: orderMode === 'mixto' ? `${orderBranch} - Rampa Bodega` : orderBranch,
-        zone: orderMode === 'mixto' ? 'Rampa de Entrega Bodega (Retiro Cliente)' : 'Zona A - Racks 02-05 (Envío a Domicilio)',
+        warehouse: isRampaMode ? `${orderBranch} - Rampa Bodega` : orderBranch,
+        zone: orderMode === 'rampa_bodega'
+          ? 'Rampa de Bodega (Retiro Total Cliente)'
+          : orderMode === 'mixto'
+            ? 'Rampa de Entrega Bodega (Retiro Cliente)'
+            : 'Zona A - Racks 02-05 (Envío a Domicilio)',
         deliveryMode: orderMode,
         deliveryPoint: order.deliveryAddress || 'Dirección de Entrega Cliente',
         items: order.items,
@@ -3094,14 +3132,29 @@ app.get('/api/wms/tasks', async (req, res) => {
     const enriched = tasks.map(t => {
       const plain = t.toJSON();
       const ord = orderMap.get(plain.orderCode);
+      const explicitRampa =
+        plain.deliveryMode === 'rampa_bodega' ||
+        (ord && ord.deliveryMode === 'rampa_bodega');
       const inferredMixto =
-        plain.deliveryMode === 'mixto' ||
-        (ord && ord.deliveryMode === 'mixto') ||
-        /rampa|mixto|menudeo en caja|mostrador/i.test(plain.zone || '') ||
-        /rampa|menudeo en caja|andén bodega/i.test(plain.deliveryPoint || '') ||
-        /rampa|menudeo en caja|andén bodega/i.test(ord?.deliveryAddress || '');
-      plain.deliveryMode = inferredMixto ? 'mixto' : (plain.deliveryMode || ord?.deliveryMode || 'logistica');
-      plain.deliveryPoint = plain.deliveryPoint || ord?.deliveryAddress || (inferredMixto ? `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${ord?.branch || DEFAULT_BRANCH})` : 'Dirección de Entrega Cliente');
+        !explicitRampa && (
+          plain.deliveryMode === 'mixto' ||
+          (ord && ord.deliveryMode === 'mixto') ||
+          /rampa|mixto|menudeo en caja|mostrador/i.test(plain.zone || '') ||
+          /rampa|menudeo en caja|andén bodega/i.test(plain.deliveryPoint || '') ||
+          /rampa|menudeo en caja|andén bodega/i.test(ord?.deliveryAddress || '')
+        );
+      plain.deliveryMode = explicitRampa
+        ? 'rampa_bodega'
+        : inferredMixto
+          ? 'mixto'
+          : (plain.deliveryMode || ord?.deliveryMode || 'logistica');
+      plain.deliveryPoint = plain.deliveryPoint || ord?.deliveryAddress || (
+        explicitRampa
+          ? `Entrega en Rampa de Bodega (${ord?.branch || DEFAULT_BRANCH})`
+          : inferredMixto
+            ? `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${ord?.branch || DEFAULT_BRANCH})`
+            : 'Dirección de Entrega Cliente'
+      );
       plain.branch = ord?.branch || DEFAULT_BRANCH;
       return plain;
     });
@@ -3118,24 +3171,30 @@ app.post('/api/wms/tasks/:taskCode/advance', async (req, res) => {
     if (!task) return res.status(404).json({ error: 'Tarea WMS no encontrada' });
 
     const order = await SaleOrder.findOne({ where: { orderCode: task.orderCode } });
+    const isRampaOnly =
+      task.deliveryMode === 'rampa_bodega' ||
+      (order && order.deliveryMode === 'rampa_bodega');
     const isMixto =
-      task.deliveryMode === 'mixto' ||
-      (order && order.deliveryMode === 'mixto') ||
-      /rampa|mixto|menudeo en caja|mostrador/i.test(task.zone || '') ||
-      /rampa|menudeo en caja|andén bodega/i.test(task.deliveryPoint || '') ||
-      /rampa|menudeo en caja|andén bodega/i.test(order?.deliveryAddress || '');
+      !isRampaOnly && (
+        task.deliveryMode === 'mixto' ||
+        (order && order.deliveryMode === 'mixto') ||
+        /rampa|mixto|menudeo en caja|mostrador/i.test(task.zone || '') ||
+        /rampa|menudeo en caja|andén bodega/i.test(task.deliveryPoint || '') ||
+        /rampa|menudeo en caja|andén bodega/i.test(order?.deliveryAddress || '')
+      );
+    const isRampaPickup = isRampaOnly || isMixto;
 
     let nextStatus = task.status;
     let createdShipment = null;
 
-    if (isMixto) {
-      // Flujo Despacho Mixto: el cliente retira bultos en Rampa Bodega de la sucursal (NUNCA genera envío a domicilio)
+    if (isRampaPickup) {
+      // Flujo Retiro en Rampa de Bodega (Mixto o Entrega Total en Rampa): el cliente retira en Rampa Bodega de la sucursal (NUNCA genera envío a domicilio)
       if (task.status === 'Pendiente') nextStatus = 'En Picking';
       else if (task.status === 'En Picking') nextStatus = 'Empacado';
       else if (task.status === 'Empacado') nextStatus = 'Listo para Retiro en Bodega';
       else if (task.status === 'Listo para Retiro en Bodega') nextStatus = 'Entregado en Rampa Bodega';
 
-      task.deliveryMode = 'mixto';
+      task.deliveryMode = isRampaOnly ? 'rampa_bodega' : 'mixto';
       task.status = nextStatus;
       await task.save();
 
@@ -3149,13 +3208,14 @@ app.post('/api/wms/tasks/:taskCode/advance', async (req, res) => {
         }
       }
 
+      const modeTag = isRampaOnly ? 'Entregar en Rampa de Bodega' : 'Despacho Mixto';
       return res.json({
         success: true,
         message: nextStatus === 'Listo para Retiro en Bodega'
-          ? `Tarea ${taskCode} (${task.orderCode}) lista en Rampa Bodega para retiro del cliente (Despacho Mixto — no enviado a domicilio).`
+          ? `Tarea ${taskCode} (${task.orderCode}) lista en Rampa de Bodega para retiro del cliente (${modeTag} — no enviado a domicilio).`
           : nextStatus === 'Entregado en Rampa Bodega'
-          ? `Tarea ${taskCode} (${task.orderCode}) confirmada como ENTREGADA en Rampa Bodega.`
-          : `Tarea ${taskCode} actualizada a '${nextStatus}' (Despacho Mixto - Rampa Bodega).`,
+          ? `Tarea ${taskCode} (${task.orderCode}) confirmada como ENTREGADA en Rampa de Bodega.`
+          : `Tarea ${taskCode} actualizada a '${nextStatus}' (${modeTag} - Rampa de Bodega).`,
         task,
         shipment: null
       });

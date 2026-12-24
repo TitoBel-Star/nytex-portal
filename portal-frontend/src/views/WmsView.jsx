@@ -7,17 +7,21 @@ export default function WmsView() {
   const [loading, setLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState(null);
   const [filterStatus, setFilterStatus] = useState('Todos');
-  const [filterMode, setFilterMode] = useState('Todos'); // 'Todos' | 'mixto' | 'logistica'
+  const [filterMode, setFilterMode] = useState('Todos'); // 'Todos' | 'rampa_bodega' | 'mixto' | 'logistica'
   const [actionMessage, setActionMessage] = useState('');
 
+  const isRampaOnlyTask = (t) => Boolean(t && t.deliveryMode === 'rampa_bodega');
+
   const isMixtoTask = (t) => {
-    if (!t) return false;
+    if (!t || t.deliveryMode === 'rampa_bodega') return false;
     return (
       t.deliveryMode === 'mixto' ||
       /rampa|mixto|menudeo en caja|mostrador/i.test(t.zone || '') ||
       /rampa|menudeo en caja|andén bodega/i.test(t.deliveryPoint || '')
     );
   };
+
+  const isRampaPickupTask = (t) => isRampaOnlyTask(t) || isMixtoTask(t);
 
   const fetchTasks = async () => {
     try {
@@ -74,8 +78,9 @@ export default function WmsView() {
   };
 
   const filteredTasks = tasks.filter(t => {
+    if (filterMode === 'rampa_bodega' && !isRampaOnlyTask(t)) return false;
     if (filterMode === 'mixto' && !isMixtoTask(t)) return false;
-    if (filterMode === 'logistica' && isMixtoTask(t)) return false;
+    if (filterMode === 'logistica' && isRampaPickupTask(t)) return false;
     if (filterStatus === 'Todos') return true;
     return t.status === filterStatus;
   });
@@ -102,14 +107,14 @@ export default function WmsView() {
   };
 
   const getNextActionLabel = (task) => {
-    const mixto = isMixtoTask(task);
+    const rampaPickup = isRampaPickupTask(task);
     switch (task.status) {
       case 'Pendiente':
         return '▶ Iniciar Picking';
       case 'En Picking':
         return '📦 Finalizar Empaque';
       case 'Empacado':
-        return mixto ? '🏪 Poner en Rampa Bodega' : '🚀 Liberar a Logística (Domicilio)';
+        return rampaPickup ? '🏪 Poner en Rampa Bodega' : '🚀 Liberar a Logística (Domicilio)';
       case 'Listo para Retiro en Bodega':
         return '✅ Confirmar Entrega en Rampa';
       case 'Listo para Despacho':
@@ -198,14 +203,14 @@ export default function WmsView() {
 
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
             <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Rampa Bodega (Mixto)</span>
+              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Rampa de Bodega</span>
               <span className="block text-3xl font-extrabold text-amber-600">
-                {tasks.filter(t => isMixtoTask(t) && t.status !== 'Cancelada').length}
+                {tasks.filter(t => isRampaPickupTask(t) && t.status !== 'Cancelada').length}
               </span>
-              <span className="text-xs text-amber-600 font-semibold">Retiro en bodega sucursal</span>
+              <span className="text-xs text-amber-600 font-semibold">Retiro en bodega (Rampa / Mixto)</span>
             </div>
             <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center text-xl font-bold">
-              🏪
+              🏭
             </div>
           </div>
 
@@ -230,7 +235,8 @@ export default function WmsView() {
               <span className="text-xs font-bold text-gray-500 uppercase">Modalidad:</span>
               {[
                 { id: 'Todos', label: 'Todas' },
-                { id: 'mixto', label: '📦 Rampa Bodega (Mixto)' },
+                { id: 'rampa_bodega', label: '🏭 Rampa de Bodega' },
+                { id: 'mixto', label: '📦 Mixto (Caja + Rampa)' },
                 { id: 'logistica', label: '🚚 Envío a Domicilio' }
               ].map(m => (
                 <button
@@ -291,7 +297,9 @@ export default function WmsView() {
                   </tr>
                 ) : (
                   filteredTasks.map(task => {
+                    const rampaOnly = isRampaOnlyTask(task);
                     const mixto = isMixtoTask(task);
+                    const rampaPickup = rampaOnly || mixto;
                     return (
                     <tr key={task.id} className="hover:bg-blue-50/40 transition">
                       <td className="px-6 py-4 font-mono font-bold text-[#006EAD]">
@@ -307,11 +315,15 @@ export default function WmsView() {
                       <td className="px-6 py-4">
                         <div className="space-y-1">
                           <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold border ${
-                            mixto
+                            rampaOnly
+                              ? 'bg-indigo-50 text-indigo-900 border-indigo-300'
+                              : mixto
                               ? 'bg-amber-50 text-amber-900 border-amber-300'
                               : 'bg-blue-50 text-blue-800 border-blue-200'
                           }`}>
-                            {mixto
+                            {rampaOnly
+                              ? '🏭 Entregar en Rampa de Bodega (Retiro Total)'
+                              : mixto
                               ? '📦 Despacho Mixto (Menudeo en Caja + Bultos Rampa Bodega)'
                               : '🚚 Envío a Domicilio (Logística)'}
                           </span>
@@ -343,7 +355,7 @@ export default function WmsView() {
                             <span className="px-2.5 py-1 text-xs bg-rose-50 text-rose-700 border border-rose-200 font-bold rounded">
                               ✕ Cancelada
                             </span>
-                          ) : mixto ? (
+                          ) : rampaPickup ? (
                             task.status === 'Entregado en Rampa Bodega' ? (
                               <span className="px-3 py-1 text-xs bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold rounded">
                                 ✓ Entregado en Rampa Bodega
@@ -354,6 +366,8 @@ export default function WmsView() {
                                 className={`px-3 py-1 text-xs text-white font-bold rounded shadow-sm transition cursor-pointer ${
                                   task.status === 'Listo para Retiro en Bodega'
                                     ? 'bg-emerald-600 hover:bg-emerald-700'
+                                    : rampaOnly
+                                    ? 'bg-indigo-600 hover:bg-indigo-700'
                                     : 'bg-amber-600 hover:bg-amber-700'
                                 }`}
                               >
@@ -399,12 +413,16 @@ export default function WmsView() {
               </div>
 
               <div className={`p-3 rounded-lg border text-xs space-y-1 ${
-                isMixtoTask(selectedTask)
+                isRampaOnlyTask(selectedTask)
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-950'
+                  : isMixtoTask(selectedTask)
                   ? 'bg-amber-50 border-amber-300 text-amber-950'
                   : 'bg-blue-50 border-blue-200 text-blue-950'
               }`}>
                 <div className="font-bold">
-                  {isMixtoTask(selectedTask)
+                  {isRampaOnlyTask(selectedTask)
+                    ? '🏭 Entregar en Rampa de Bodega — Retiro Total en Bodega (NO envío a domicilio)'
+                    : isMixtoTask(selectedTask)
                     ? '📦 Despacho Mixto — Retiro en Rampa Bodega (NO envío a domicilio)'
                     : '🚚 Envío por Logística (Despacho a Domicilio)'}
                 </div>

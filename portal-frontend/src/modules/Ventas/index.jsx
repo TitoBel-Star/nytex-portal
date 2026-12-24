@@ -177,6 +177,7 @@ export default function Ventas() {
 
   const getMostradorPoint = (br) => `Mostrador / Caja (${br || DEFAULT_BRANCHES[0]})`;
   const getMixtoPoint = (br) => `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${br || DEFAULT_BRANCHES[0]})`;
+  const getRampaBodegaPoint = (br) => `Entrega en Rampa de Bodega (${br || DEFAULT_BRANCHES[0]})`;
 
   const resetOrderForm = (partnerList = partners, branchList = branches) => {
     const defaultBr = (branchList && branchList.length > 0 ? branchList[0] : DEFAULT_BRANCHES[0]);
@@ -440,6 +441,8 @@ export default function Ventas() {
       setDeliveryAddress(getMostradorPoint(newBranch));
     } else if (deliveryMode === 'mixto') {
       setDeliveryAddress(getMixtoPoint(newBranch));
+    } else if (deliveryMode === 'rampa_bodega') {
+      setDeliveryAddress(getRampaBodegaPoint(newBranch));
     }
   };
 
@@ -452,6 +455,10 @@ export default function Ventas() {
       setPaymentMethod('Efectivo');
     } else if (mode === 'mixto') {
       setDeliveryAddress(getMixtoPoint(selectedBranch));
+      setPaymentTerms('Contado / Anticipado');
+      setPaymentMethod('Efectivo');
+    } else if (mode === 'rampa_bodega') {
+      setDeliveryAddress(getRampaBodegaPoint(selectedBranch));
       setPaymentTerms('Contado / Anticipado');
       setPaymentMethod('Efectivo');
     } else {
@@ -793,7 +800,11 @@ export default function Ventas() {
       sku: String(it.sku || '').trim(),
       quantity: it.quantity === '' || Number(it.quantity) <= 0 ? 1 : Number(it.quantity),
       unitPrice: it.unitPrice === '' || Number(it.unitPrice) < 0 ? 0 : Number(it.unitPrice),
-      dispatchLocation: it.dispatchLocation || ((it.description && it.description.toLowerCase().includes('rollo')) ? 'Bodega' : 'Caja')
+      dispatchLocation: deliveryMode === 'rampa_bodega'
+        ? 'Bodega'
+        : deliveryMode === 'mostrador'
+          ? 'Caja'
+          : (it.dispatchLocation || ((it.description && it.description.toLowerCase().includes('rollo')) ? 'Bodega' : 'Caja'))
     }));
 
     const finalPaymentMethod = paymentTerms.includes('Crédito') ? 'Crédito en Cuenta' : paymentMethod;
@@ -806,7 +817,9 @@ export default function Ventas() {
       ? getMostradorPoint(selectedBranch)
       : deliveryMode === 'mixto'
         ? (String(deliveryAddress || '').trim() || getMixtoPoint(selectedBranch))
-        : String(deliveryAddress || '').trim();
+        : deliveryMode === 'rampa_bodega'
+          ? (String(deliveryAddress || '').trim() || getRampaBodegaPoint(selectedBranch))
+          : String(deliveryAddress || '').trim();
 
     if (deliveryMode === 'logistica' && !effectiveDeliveryAddress) {
       setOrderError('Debe ingresar la dirección de entrega a domicilio para envíos por logística.');
@@ -837,6 +850,8 @@ export default function Ventas() {
           setActionMessage(`Venta de Mostrador ${newOrd.orderCode} registrada en ${selectedBranch} con estado ENTREGADO y descuento automático en Kardex.`);
         } else if (deliveryMode === 'mixto') {
           setActionMessage(`Despacho Mixto ${newOrd.orderCode} (${selectedBranch}): Mercancía ligera entregada en caja; bultos mayores enviados a Bodega y stock rebajado en Kardex.`);
+        } else if (deliveryMode === 'rampa_bodega') {
+          setActionMessage(`Entrega en Rampa de Bodega ${newOrd.orderCode} (${selectedBranch}): Toda la orden fue enviada a Bodega / WMS para retiro en rampa y stock rebajado en Kardex.`);
         } else {
           setActionMessage(`Cotización ${newOrd.orderCode} creada exitosamente en ${selectedBranch}.`);
         }
@@ -1221,12 +1236,16 @@ export default function Ventas() {
                               ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                               : order.deliveryMode === 'mixto'
                               ? 'bg-amber-50 text-amber-900 border-amber-300'
+                              : order.deliveryMode === 'rampa_bodega'
+                              ? 'bg-indigo-50 text-indigo-900 border-indigo-300'
                               : 'bg-blue-50 text-blue-800 border-blue-200'
                           }`}>
                             {order.deliveryMode === 'mostrador'
                               ? '🏪 Mostrador / Caja'
                               : order.deliveryMode === 'mixto'
                               ? '📦 Mixto (Rampa Bodega)'
+                              : order.deliveryMode === 'rampa_bodega'
+                              ? '🏭 Rampa de Bodega'
                               : '🚚 Domicilio'}
                           </div>
                         )}
@@ -1701,6 +1720,7 @@ export default function Ventas() {
                       <option value="logistica">🚚 Envío por Logística (Flujo B2B / Camión a Domicilio)</option>
                       <option value="mostrador">🏪 Entrega Inmediata en Caja / Mostrador (Supermercado / Retail)</option>
                       <option value="mixto">📦 Despacho Mixto (Menudeo en Caja + Bultos en Rampa Bodega)</option>
+                      <option value="rampa_bodega">🏭 Entregar en Rampa de Bodega (Retiro Total en Bodega)</option>
                     </select>
                   </div>
 
@@ -1711,6 +1731,8 @@ export default function Ventas() {
                           ? 'Punto de Entrega Física' 
                           : deliveryMode === 'mixto'
                           ? 'Punto de Entrega Física (Bodega Sucursal)'
+                          : deliveryMode === 'rampa_bodega'
+                          ? 'Punto de Entrega Física (Rampa de Bodega)'
                           : 'Dirección de Entrega (A Domicilio)'}
                       </span>
                       {deliveryMode === 'mostrador' && (
@@ -1721,6 +1743,11 @@ export default function Ventas() {
                       {deliveryMode === 'mixto' && (
                         <span className="text-[10px] normal-case bg-amber-100 text-amber-900 px-1.5 py-0.5 rounded font-bold border border-amber-300">
                           📦 Rampa Bodega (WMS)
+                        </span>
+                      )}
+                      {deliveryMode === 'rampa_bodega' && (
+                        <span className="text-[10px] normal-case bg-indigo-100 text-indigo-900 px-1.5 py-0.5 rounded font-bold border border-indigo-300">
+                          🏭 Rampa de Bodega (WMS)
                         </span>
                       )}
                     </label>
@@ -1737,6 +1764,8 @@ export default function Ventas() {
                           ? 'Mostrador / Caja' 
                           : deliveryMode === 'mixto'
                           ? 'Entrega de Menudeo en Caja y Bultos en Rampa Bodega'
+                          : deliveryMode === 'rampa_bodega'
+                          ? 'Entrega en Rampa de Bodega'
                           : 'Sin dirección en Business Partners — digite la dirección de entrega aquí...'
                       }
                       className={`w-full px-3 py-2 border rounded-lg text-xs focus:outline-none ${
@@ -1744,6 +1773,8 @@ export default function Ventas() {
                           ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950 font-bold cursor-not-allowed'
                           : deliveryMode === 'mixto'
                           ? 'border-amber-300 bg-amber-50/40 text-amber-950 font-semibold focus:border-amber-600'
+                          : deliveryMode === 'rampa_bodega'
+                          ? 'border-indigo-300 bg-indigo-50/50 text-indigo-950 font-semibold focus:border-indigo-600'
                           : 'border-gray-300 bg-white text-gray-800 focus:border-blue-600'
                       }`}
                     />
@@ -1768,6 +1799,15 @@ export default function Ventas() {
                       <span className="text-base">📦</span>
                       <span>
                         <strong>Modalidad Despacho Mixto activada:</strong> El menudeo se entrega en caja y los bultos mayores se envían directamente a la pantalla de <strong>Bodega / WMS ({selectedBranch})</strong> como <strong>«Entrega de Menudeo en Caja y Bultos en Rampa Bodega»</strong> (NO se envía a despacho a domicilio).
+                      </span>
+                    </div>
+                  )}
+
+                  {deliveryMode === 'rampa_bodega' && (
+                    <div className="col-span-full text-[11px] bg-indigo-50 border border-indigo-300 text-indigo-950 font-semibold px-3 py-2 rounded-lg flex items-center gap-2">
+                      <span className="text-base">🏭</span>
+                      <span>
+                        <strong>Modalidad Entregar en Rampa de Bodega activada:</strong> El <strong>100% de los artículos de la orden</strong> se envía directamente a <strong>Bodega / WMS ({selectedBranch})</strong> para ser alistados y entregados al cliente en la <strong>Rampa de Bodega</strong> (NO se envía a despacho a domicilio). El stock se rebaja en Kardex y el ticket genera el <em>Vale de Retiro en Rampa</em>.
                       </span>
                     </div>
                   )}
@@ -2241,6 +2281,8 @@ export default function Ventas() {
                         ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer' 
                         : deliveryMode === 'mixto'
                         ? 'bg-amber-600 hover:bg-amber-700 cursor-pointer'
+                        : deliveryMode === 'rampa_bodega'
+                        ? 'bg-indigo-600 hover:bg-indigo-700 cursor-pointer'
                         : 'bg-[#006EAD] hover:bg-[#005587] cursor-pointer'
                     }`}
                   >
@@ -2254,6 +2296,8 @@ export default function Ventas() {
                       ? '🏪 Registrar Venta Entregada en Caja' 
                       : deliveryMode === 'mixto'
                       ? '📦 Registrar Despacho Mixto (Caja + Bodega)'
+                      : deliveryMode === 'rampa_bodega'
+                      ? '🏭 Registrar Entrega en Rampa de Bodega'
                       : 'Registrar Cotización'}
                   </button>
                 </div>
@@ -2515,7 +2559,7 @@ export default function Ventas() {
                 </div>
 
                 {/* TALÓN DESPRENDIBLE DE RETIRO EN BODEGA */}
-                {Array.isArray(printOrder.items) && printOrder.items.some(it => it.dispatchLocation === 'Bodega') && (
+                {Array.isArray(printOrder.items) && (printOrder.deliveryMode === 'rampa_bodega' || printOrder.items.some(it => it.dispatchLocation === 'Bodega')) && (
                   <div className="pt-3">
                     <div className="text-center text-[9px] text-gray-500 font-bold tracking-widest border-t-2 border-dashed border-gray-500 pt-2 mb-2">
                       ✂️ CORTE AQUÍ • TALÓN DE RETIRO EN BODEGA 📦
@@ -2534,7 +2578,10 @@ export default function Ventas() {
 
                       <div className="text-[10px] border-t border-b border-gray-300 py-1 space-y-1">
                         <div className="font-bold text-[9px] text-gray-700 uppercase">Bultos Autorizados para Entrega:</div>
-                        {printOrder.items.filter(it => it.dispatchLocation === 'Bodega').map((it, idx) => (
+                        {(printOrder.deliveryMode === 'rampa_bodega'
+                          ? printOrder.items
+                          : printOrder.items.filter(it => it.dispatchLocation === 'Bodega')
+                        ).map((it, idx) => (
                           <div key={idx} className="flex items-center justify-between text-[10px]">
                             <span className="flex items-center gap-1.5">
                               <span className="font-bold">[  ]</span>
