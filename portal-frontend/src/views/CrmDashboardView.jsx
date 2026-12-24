@@ -2196,14 +2196,15 @@ const CrmDashboardView = () => {
     return `Estimado/a ${deal.contact || deal.company || 'cliente'},\n\nCompartimos el detalle de su cotización "${deal.title}":\n\n${lines.join('\n')}\n\n• Total Estimado: $${total.toLocaleString()} USD\n• Condición de Pago: ${deal.quote?.paymentTerms || 'Contado'}\n• Modalidad de Entrega: ${deal.quote?.deliveryMode || 'Entrega en Sucursal'}${deal.quote?.deliveryAddress ? ` (${deal.quote.deliveryAddress})` : ''}\n\nPor favor confírmenos si desea aprobar esta cotización para proceder con la emisión del pedido.\n\nSaludos cordiales,\n${deal.assignedTo || 'Equipo Comercial NyTEX'}`;
   };
 
-  const handleOpenWhatsAppModal = (deal = null) => {
+  const handleOpenWhatsAppModal = (deal = null, presetMessage = '') => {
     if (deal) {
       setNewWaDealId(deal.id);
       setNewWaClientName(deal.contact || deal.company || 'Cliente');
       setNewWaTargetPhone(deal.phone ? deal.phone : '+503 ');
-      setNewWaMessage(buildQuoteSummaryText(deal));
+      setNewWaMessage(presetMessage ? presetMessage : buildQuoteSummaryText(deal));
     } else {
       setNewWaDealId(null);
+      if (presetMessage) setNewWaMessage(presetMessage);
     }
     setIsNewWhatsAppModalOpen(true);
   };
@@ -2224,7 +2225,7 @@ const CrmDashboardView = () => {
 
     const waActivity = {
       id: Date.now() + 2,
-      contactType: 'Llamada',
+      contactType: 'WhatsApp',
       notes: `💬 Mensaje de WhatsApp enviado a ${cleanPhone || clientName}:\n${String(messageText || '').slice(0, 260)}`,
       nextTask: 'Dar seguimiento a respuesta por WhatsApp',
       nextTaskDate: nowDateStr,
@@ -4051,7 +4052,7 @@ const CrmDashboardView = () => {
       
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-16 right-6 z-50 bg-[#0A2540] text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 border-l-4 border-l-[#006EAD] animate-bounce">
+        <div className="fixed top-16 right-6 z-[90] bg-[#0A2540] text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 border-l-4 border-l-[#006EAD] animate-bounce">
           <i className="fas fa-check-circle text-green-400 text-lg"></i>
           <span className="text-sm font-semibold">{toastMessage}</span>
           <button onClick={() => setToastMessage('')} className="text-gray-400 hover:text-white ml-2 text-xs">✕</button>
@@ -6461,7 +6462,7 @@ const CrmDashboardView = () => {
       {/* DRAWER / MODAL: CHAT BIDIRECCIONAL OMNICANAL              */}
       {/* ========================================================= */}
       {activeChatDeal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col h-[85vh] overflow-hidden animate-fadeIn border border-gray-100">
             
             {/* Header del Chat */}
@@ -7319,7 +7320,7 @@ const CrmDashboardView = () => {
       {/* MODAL: ENVIAR MENSAJE DIRECTO DE WHATSAPP                 */}
       {/* ========================================================= */}
       {isNewWhatsAppModalOpen && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fadeIn">
+        <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-xs animate-fadeIn">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg flex flex-col max-h-[92vh] overflow-hidden border border-emerald-100 animate-scaleUp">
             
             {/* Header */}
@@ -7491,7 +7492,7 @@ const CrmDashboardView = () => {
       {/* MODAL: ENVIAR CORREO ELECTRÓNICO REAL (Resend / SendGrid / SMTP + mailto:) */}
       {/* ========================================================= */}
       {isEmailModalOpen && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-fadeIn">
+        <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-xs animate-fadeIn">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col max-h-[92vh] overflow-hidden border border-blue-100 animate-scaleUp">
             
             {/* Header */}
@@ -9096,7 +9097,7 @@ const CrmDashboardView = () => {
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleOpenWhatsAppModal(selectedDeal)}
+                            onClick={() => handleOpenWhatsAppModal(selectedDeal, activityForm.notes.trim())}
                             className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-bold text-[11px] transition flex items-center space-x-1 shadow-2xs cursor-pointer"
                           >
                             <i className="fab fa-whatsapp text-xs"></i>
