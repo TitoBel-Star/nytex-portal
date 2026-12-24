@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 export default function Logistica() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const highlightedOrder = searchParams.get('order') || '';
   const [shipments, setShipments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('Todos');
@@ -11,7 +13,7 @@ export default function Logistica() {
 
   const fetchShipments = async () => {
     try {
-      const res = await fetch('/api/logistica/shipments');
+      const res = await fetch(`/api/logistica/shipments?_t=${Date.now()}`, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         setShipments(data);
@@ -25,6 +27,19 @@ export default function Logistica() {
 
   useEffect(() => {
     fetchShipments();
+    const interval = setInterval(fetchShipments, 6000);
+    const onFocus = () => fetchShipments();
+    window.addEventListener('focus', onFocus);
+    let channel;
+    try {
+      channel = new BroadcastChannel('nytex_sales_sync');
+      channel.onmessage = () => fetchShipments();
+    } catch (_) {}
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      if (channel) channel.close();
+    };
   }, []);
 
   const handleAdvanceStatus = async (trackingCode) => {
@@ -36,6 +51,11 @@ export default function Logistica() {
       if (res.ok) {
         setActionMessage(result.message);
         setTimeout(() => setActionMessage(''), 6000);
+        try {
+          const channel = new BroadcastChannel('nytex_sales_sync');
+          channel.postMessage({ type: 'SHIPMENT_UPDATED', trackingCode, time: Date.now() });
+          channel.close();
+        } catch (_) {}
         fetchShipments();
       } else {
         alert(result.error || 'Error al actualizar envío');
@@ -46,6 +66,7 @@ export default function Logistica() {
   };
 
   const filteredShipments = shipments.filter(s => {
+    if (highlightedOrder && s.orderCode !== highlightedOrder) return false;
     if (filterStatus === 'Todos') return true;
     return s.status === filterStatus;
   });
@@ -131,8 +152,36 @@ export default function Logistica() {
           </div>
         )}
 
+        {/* Banner de Filtro por Orden desde WMS / Ventas */}
+        {highlightedOrder && (
+          <div className="bg-indigo-50 border-l-4 border-indigo-500 p-4 rounded-r-lg shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="text-xl">🔍</span>
+              <div>
+                <p className="text-sm font-bold text-indigo-950">
+                  Mostrando seguimiento específico para la orden <span className="font-mono">{highlightedOrder}</span>
+                </p>
+                <p className="text-xs text-indigo-700">
+                  {filteredShipments.length > 0
+                    ? `Guía encontrada: ${filteredShipments[0].trackingCode} — Estado actual: ${filteredShipments[0].status}.`
+                    : `No existe una guía de envío a domicilio registrada para ${highlightedOrder} (puede ser entrega en mostrador/rampa o aún pendiente de liberar en WMS).`}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                setSearchParams({});
+                setFilterStatus('Todos');
+              }}
+              className="px-3 py-1.5 bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-300 rounded-md text-xs font-bold shadow-xs transition cursor-pointer"
+            >
+              Ver todos los envíos ({shipments.length})
+            </button>
+          </div>
+        )}
+
         {/* KPIs Logísticos */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
             <div>
               <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Envíos Totales</span>
@@ -141,6 +190,19 @@ export default function Logistica() {
             </div>
             <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold">
               📦
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
+            <div>
+              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Programados</span>
+              <span className="block text-3xl font-extrabold text-blue-600">
+                {shipments.filter(s => s.status === 'Programado').length}
+              </span>
+              <span className="text-xs text-blue-500 font-semibold">Por salir a ruta</span>
+            </div>
+            <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center text-xl font-bold">
+              🗓️
             </div>
           </div>
 

@@ -875,7 +875,7 @@ export default function Ventas() {
     }
   };
 
-  // Confirmar entrega de bultos en bodega / rampa
+  // Confirmar entrega de bultos en bodega / rampa / mostrador
   const handleCompleteDelivery = async (orderCode) => {
     try {
       const res = await fetch(`/api/ventas/orders/${orderCode}/deliver`, {
@@ -885,6 +885,11 @@ export default function Ventas() {
       if (res.ok) {
         setActionMessage(result.message);
         setTimeout(() => setActionMessage(''), 6000);
+        try {
+          const channel = new BroadcastChannel('nytex_sales_sync');
+          channel.postMessage({ type: 'ORDER_DELIVERED', orderCode, time: Date.now() });
+          channel.close();
+        } catch (_) {}
         fetchData();
       } else {
         alert(result.error || 'Error al confirmar entrega');
@@ -904,6 +909,11 @@ export default function Ventas() {
       if (res.ok) {
         setActionMessage(result.message);
         setTimeout(() => setActionMessage(''), 6000);
+        try {
+          const channel = new BroadcastChannel('nytex_sales_sync');
+          channel.postMessage({ type: 'ORDER_CONFIRMED', orderCode, time: Date.now() });
+          channel.close();
+        } catch (_) {}
         fetchData();
       } else {
         alert(result.error || 'Error al confirmar orden');
@@ -1318,13 +1328,35 @@ export default function Ventas() {
                           )}
 
                           {order.status !== 'Cotización' && order.status !== 'Entregado' && order.status !== 'Cancelada' && (
-                            <button
-                              onClick={() => handleCompleteDelivery(order.orderCode)}
-                              className="px-2.5 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded shadow-sm transition"
-                              title="Confirmar que el cliente retiró los bultos de bodega"
-                            >
-                              ✓ Entrega Bodega
-                            </button>
+                            order.deliveryMode === 'logistica' ? (
+                              order.status === 'Listo para Despacho' ? (
+                                <button
+                                  onClick={() => navigate(`/app/logistica?order=${encodeURIComponent(order.orderCode)}`)}
+                                  className="px-2.5 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold rounded shadow-sm transition"
+                                  title="Seguimiento de envío a domicilio en Módulo Logística [7]"
+                                >
+                                  🚚 Ver en Logística ➔
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => navigate('/app/wms')}
+                                  className="px-2.5 py-1 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded shadow-sm transition"
+                                  title="Completar picking y liberación a Logística en Módulo WMS [17]"
+                                >
+                                  📦 Surtir en WMS ➔
+                                </button>
+                              )
+                            ) : (
+                              <button
+                                onClick={() => handleCompleteDelivery(order.orderCode)}
+                                className="px-2.5 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded shadow-sm transition"
+                                title={order.deliveryMode === 'mostrador'
+                                  ? 'Confirmar entrega presencial al cliente en Mostrador / Sucursal'
+                                  : 'Confirmar que el cliente retiró los bultos en Rampa de Bodega'}
+                              >
+                                {order.deliveryMode === 'mostrador' ? '✓ Entregar en Sucursal' : '✓ Entrega Bodega'}
+                              </button>
+                            )
                           )}
 
                           {!order.isInvoiced && order.status !== 'Cancelada' && (

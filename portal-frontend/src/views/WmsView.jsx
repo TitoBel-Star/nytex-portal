@@ -7,21 +7,32 @@ export default function WmsView() {
   const [loading, setLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState(null);
   const [filterStatus, setFilterStatus] = useState('Todos');
-  const [filterMode, setFilterMode] = useState('Todos'); // 'Todos' | 'rampa_bodega' | 'mixto' | 'logistica'
+  const [filterMode, setFilterMode] = useState('Todos'); // 'Todos' | 'mostrador' | 'rampa_bodega' | 'mixto' | 'logistica'
   const [actionMessage, setActionMessage] = useState('');
 
-  const isRampaOnlyTask = (t) => Boolean(t && t.deliveryMode === 'rampa_bodega');
+  const isMostradorTask = (t) => {
+    if (!t) return false;
+    return (
+      t.deliveryMode === 'mostrador' ||
+      (!t.shipmentTrackingCode && (
+        /mostrador\s*\/\s*caja|retiro en sucursal/i.test(t.deliveryPoint || '') ||
+        /mostrador\s*\/\s*retiro en sucursal/i.test(t.zone || '')
+      ))
+    );
+  };
+
+  const isRampaOnlyTask = (t) => Boolean(t && !isMostradorTask(t) && t.deliveryMode === 'rampa_bodega');
 
   const isMixtoTask = (t) => {
-    if (!t || t.deliveryMode === 'rampa_bodega') return false;
+    if (!t || isMostradorTask(t) || t.deliveryMode === 'rampa_bodega') return false;
     return (
       t.deliveryMode === 'mixto' ||
-      /rampa|mixto|menudeo en caja|mostrador/i.test(t.zone || '') ||
+      /rampa|mixto|menudeo en caja/i.test(t.zone || '') ||
       /rampa|menudeo en caja|andén bodega/i.test(t.deliveryPoint || '')
     );
   };
 
-  const isRampaPickupTask = (t) => isRampaOnlyTask(t) || isMixtoTask(t);
+  const isRampaPickupTask = (t) => isMostradorTask(t) || isRampaOnlyTask(t) || isMixtoTask(t);
 
   const fetchTasks = async () => {
     try {
@@ -78,6 +89,7 @@ export default function WmsView() {
   };
 
   const filteredTasks = tasks.filter(t => {
+    if (filterMode === 'mostrador' && !isMostradorTask(t)) return false;
     if (filterMode === 'rampa_bodega' && !isRampaOnlyTask(t)) return false;
     if (filterMode === 'mixto' && !isMixtoTask(t)) return false;
     if (filterMode === 'logistica' && isRampaPickupTask(t)) return false;
@@ -96,6 +108,7 @@ export default function WmsView() {
       case 'Listo para Retiro en Bodega':
         return 'bg-amber-100 text-amber-900 border-amber-400';
       case 'Entregado en Rampa Bodega':
+      case 'Entregado en Mostrador':
         return 'bg-emerald-100 text-emerald-800 border-emerald-300';
       case 'Listo para Despacho':
         return 'bg-emerald-100 text-emerald-800 border-emerald-300';
@@ -107,6 +120,7 @@ export default function WmsView() {
   };
 
   const getNextActionLabel = (task) => {
+    const mostrador = isMostradorTask(task);
     const rampaPickup = isRampaPickupTask(task);
     switch (task.status) {
       case 'Pendiente':
@@ -114,9 +128,13 @@ export default function WmsView() {
       case 'En Picking':
         return '📦 Finalizar Empaque';
       case 'Empacado':
-        return rampaPickup ? '🏪 Poner en Rampa Bodega' : '🚀 Liberar a Logística (Domicilio)';
+        return mostrador
+          ? '🏪 Poner en Mostrador / Sucursal'
+          : rampaPickup
+            ? '🏪 Poner en Rampa Bodega'
+            : '🚀 Liberar a Logística (Domicilio)';
       case 'Listo para Retiro en Bodega':
-        return '✅ Confirmar Entrega en Rampa';
+        return mostrador ? '✅ Confirmar Entrega en Mostrador' : '✅ Confirmar Entrega en Rampa';
       case 'Listo para Despacho':
         return '✅ En Manos de Logística';
       default:
@@ -203,11 +221,11 @@ export default function WmsView() {
 
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
             <div>
-              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Rampa de Bodega</span>
+              <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Retiro en Sucursal</span>
               <span className="block text-3xl font-extrabold text-amber-600">
                 {tasks.filter(t => isRampaPickupTask(t) && t.status !== 'Cancelada').length}
               </span>
-              <span className="text-xs text-amber-600 font-semibold">Retiro en bodega (Rampa / Mixto)</span>
+              <span className="text-xs text-amber-600 font-semibold">Mostrador / Rampa / Mixto</span>
             </div>
             <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center text-xl font-bold">
               🏭
@@ -218,9 +236,9 @@ export default function WmsView() {
             <div>
               <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Listos / Entregados</span>
               <span className="block text-3xl font-extrabold text-emerald-600">
-                {tasks.filter(t => t.status === 'Listo para Despacho' || t.status === 'Listo para Retiro en Bodega' || t.status === 'Entregado en Rampa Bodega').length}
+                {tasks.filter(t => t.status === 'Listo para Despacho' || t.status === 'Listo para Retiro en Bodega' || t.status === 'Entregado en Rampa Bodega' || t.status === 'Entregado en Mostrador').length}
               </span>
-              <span className="text-xs text-emerald-500 font-semibold">En andén / rampa bodega</span>
+              <span className="text-xs text-emerald-500 font-semibold">En andén / rampa / mostrador</span>
             </div>
             <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center text-xl font-bold">
               🚛
@@ -235,6 +253,7 @@ export default function WmsView() {
               <span className="text-xs font-bold text-gray-500 uppercase">Modalidad:</span>
               {[
                 { id: 'Todos', label: 'Todas' },
+                { id: 'mostrador', label: '🏪 Mostrador / Sucursal' },
                 { id: 'rampa_bodega', label: '🏭 Rampa de Bodega' },
                 { id: 'mixto', label: '📦 Mixto (Caja + Rampa)' },
                 { id: 'logistica', label: '🚚 Envío a Domicilio' }
@@ -253,7 +272,7 @@ export default function WmsView() {
               ))}
               <span className="text-gray-300 mx-1">|</span>
               <span className="text-xs font-bold text-gray-500 uppercase">Estado:</span>
-              {['Todos', 'Pendiente', 'En Picking', 'Empacado', 'Listo para Retiro en Bodega', 'Entregado en Rampa Bodega', 'Listo para Despacho'].map(st => (
+              {['Todos', 'Pendiente', 'En Picking', 'Empacado', 'Listo para Retiro en Bodega', 'Entregado en Rampa Bodega', 'Entregado en Mostrador', 'Listo para Despacho'].map(st => (
                 <button
                   key={st}
                   onClick={() => setFilterStatus(st)}
@@ -297,9 +316,11 @@ export default function WmsView() {
                   </tr>
                 ) : (
                   filteredTasks.map(task => {
+                    const mostrador = isMostradorTask(task);
                     const rampaOnly = isRampaOnlyTask(task);
                     const mixto = isMixtoTask(task);
-                    const rampaPickup = rampaOnly || mixto;
+                    const rampaPickup = mostrador || rampaOnly || mixto;
+                    const shipDelivered = task.shipmentStatus === 'Entregado';
                     return (
                     <tr key={task.id} className="hover:bg-blue-50/40 transition">
                       <td className="px-6 py-4 font-mono font-bold text-[#006EAD]">
@@ -315,13 +336,17 @@ export default function WmsView() {
                       <td className="px-6 py-4">
                         <div className="space-y-1">
                           <span className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold border ${
-                            rampaOnly
+                            mostrador
+                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                              : rampaOnly
                               ? 'bg-indigo-50 text-indigo-900 border-indigo-300'
                               : mixto
                               ? 'bg-amber-50 text-amber-900 border-amber-300'
                               : 'bg-blue-50 text-blue-800 border-blue-200'
                           }`}>
-                            {rampaOnly
+                            {mostrador
+                              ? '🏪 Entrega en Mostrador / Sucursal'
+                              : rampaOnly
                               ? '🏭 Entregar en Rampa de Bodega (Retiro Total)'
                               : mixto
                               ? '📦 Despacho Mixto (Menudeo en Caja + Bultos Rampa Bodega)'
@@ -339,9 +364,22 @@ export default function WmsView() {
                         👤 {task.operator}
                       </td>
                       <td className="px-6 py-4 text-center">
-                        <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${getStatusBadge(task.status)}`}>
-                          {task.status}
-                        </span>
+                        <div className="flex flex-col items-center gap-1">
+                          <span className={`inline-block px-3 py-1 rounded-full text-xs font-bold border ${getStatusBadge(task.status)}`}>
+                            {task.status}
+                          </span>
+                          {!rampaPickup && task.shipmentTrackingCode && (
+                            <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              shipDelivered
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : task.shipmentStatus === 'Programado'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}>
+                              {shipDelivered ? '✓' : '🚚'} Logística ({task.shipmentTrackingCode}): {task.shipmentStatus}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="flex justify-end gap-2 flex-wrap">
@@ -356,9 +394,9 @@ export default function WmsView() {
                               ✕ Cancelada
                             </span>
                           ) : rampaPickup ? (
-                            task.status === 'Entregado en Rampa Bodega' ? (
+                            (task.status === 'Entregado en Rampa Bodega' || task.status === 'Entregado en Mostrador') ? (
                               <span className="px-3 py-1 text-xs bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold rounded">
-                                ✓ Entregado en Rampa Bodega
+                                ✓ {task.status}
                               </span>
                             ) : (
                               <button
@@ -366,6 +404,8 @@ export default function WmsView() {
                                 className={`px-3 py-1 text-xs text-white font-bold rounded shadow-sm transition cursor-pointer ${
                                   task.status === 'Listo para Retiro en Bodega'
                                     ? 'bg-emerald-600 hover:bg-emerald-700'
+                                    : mostrador
+                                    ? 'bg-teal-600 hover:bg-teal-700'
                                     : rampaOnly
                                     ? 'bg-indigo-600 hover:bg-indigo-700'
                                     : 'bg-amber-600 hover:bg-amber-700'
@@ -383,10 +423,18 @@ export default function WmsView() {
                             </button>
                           ) : (
                             <button
-                              onClick={() => navigate('/app/logistica')}
-                              className="px-3 py-1 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded shadow-sm transition cursor-pointer"
+                              onClick={() => navigate(`/app/logistica?order=${encodeURIComponent(task.orderCode)}`)}
+                              className={`px-3 py-1 text-xs font-bold rounded shadow-sm transition cursor-pointer ${
+                                shipDelivered
+                                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                              }`}
                             >
-                              Ver en Logística ➔
+                              {shipDelivered
+                                ? `✓ Entregado (${task.shipmentTrackingCode}) ➔`
+                                : task.shipmentTrackingCode
+                                  ? `Despachar en Logística (${task.shipmentTrackingCode}) ➔`
+                                  : 'Ver en Logística ➔'}
                             </button>
                           )}
                         </div>
@@ -413,14 +461,18 @@ export default function WmsView() {
               </div>
 
               <div className={`p-3 rounded-lg border text-xs space-y-1 ${
-                isRampaOnlyTask(selectedTask)
+                isMostradorTask(selectedTask)
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                  : isRampaOnlyTask(selectedTask)
                   ? 'bg-indigo-50 border-indigo-300 text-indigo-950'
                   : isMixtoTask(selectedTask)
                   ? 'bg-amber-50 border-amber-300 text-amber-950'
                   : 'bg-blue-50 border-blue-200 text-blue-950'
               }`}>
                 <div className="font-bold">
-                  {isRampaOnlyTask(selectedTask)
+                  {isMostradorTask(selectedTask)
+                    ? '🏪 Entrega en Mostrador / Sucursal — Retiro presencial en sucursal (NO envío a domicilio)'
+                    : isRampaOnlyTask(selectedTask)
                     ? '🏭 Entregar en Rampa de Bodega — Retiro Total en Bodega (NO envío a domicilio)'
                     : isMixtoTask(selectedTask)
                     ? '📦 Despacho Mixto — Retiro en Rampa Bodega (NO envío a domicilio)'
