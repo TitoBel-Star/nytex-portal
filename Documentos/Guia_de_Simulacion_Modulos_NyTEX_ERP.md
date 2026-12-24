@@ -61,113 +61,190 @@ En el panel del Workspace y en el Portal se integran accesos a:
 
 ---
 
-### [1] MÓDULO DE VENTAS (Order-to-Cash)
+### [1] MÓDULO DE VENTAS & FACTURACIÓN (Order-to-Cash)
 - **Ruta de Acceso:** `/app/ventas` o Pestaña **[1] Ventas** en el Workspace.
-- **Propósito:** Captura de cotizaciones, confirmación de pedidos, orden de surtido y facturación electrónica certificada (DTE).
+- **Propósito:** Captura de cotizaciones y órdenes de venta por sucursal con control estricto de existencias en vivo, buscador predictivo de clientes (**Business Partners**), 4 modalidades de despacho (*Logística a Domicilio*, *Mostrador / Caja*, *Despacho Mixto* y *Entregar en Rampa de Bodega*), cálculo de vuelto en caja, impresión de ticket térmico con **Vale de Retiro en Rampa**, facturación electrónica (DTE) con plazo/vencimiento dinámico en **[8] CxC**, póliza automática en **[12] Contabilidad** y retorno automático hacia **[2] CRM**.
+- **Estructura de la Pantalla y Barra de Acciones:**
+  - **4 KPIs en vivo:** *Total Facturado*, *Órdenes Totales*, *En Flujo (WMS / Logística)* y *Cotizaciones Abiertas*.
+  - **Botones superiores:** **`Actualizar`**, **`Limpiar Ventas y Facturas`**, **`⚡ Monitor Trazabilidad O2C`** y **`+ NUEVA ORDEN / COTIZACIÓN`**.
+  - **Filtros y buscador:** Pestañas rápidas (`Todas`, `Cotizaciones`, `En Proceso`, `Entregadas`, `Canceladas`) + buscador instantáneo (`🔍 Buscar folio, cliente, SKU...`) que filtra por folio, cliente, código BP, factura, plazo/medio de pago, SKU, sucursal u origen CRM (`CRM: ...`). Sincronización automática cada 6 segundos, al volver al foco de la ventana y vía `BroadcastChannel('nytex_sales_sync')` (sin sobrescribir el formulario mientras el modal está abierto).
 
-#### Tarea 1.1: Captura de Nueva Cotización / Pedido de Venta
-1. **Acción inicial:** Hacer clic en el botón superior derecho **`+ NUEVA ORDEN / COTIZACIÓN`**.
-2. **Campos a registrar en el modal:**
-   - **Cliente:** Seleccionar del menú desplegable `BP-001 | Confecciones Modernas S.A.`.
-   - **Dirección de Entrega:** Verificar que se autocomplete `Av. Central #120, Parque Industrial Norte`.
-   - **Términos de Pago:** Seleccionar `Crédito 30 días`.
-   - **Buscador Rápido de Catálogo / Partidas:**
-     - En el buscador digitar `Gabardina` o seleccionar la categoría `Producto Terminado`.
-     - Presionar **`+ Agregar a la orden`** en el artículo `PT-IND-101 | Lote de Producto Terminado Estándar (Modelo Alfa)`.
-     - Alternativamente, en la tabla de partidas escribir directamente:
-       - **SKU:** `PT-TEL-101`
-       - **Descripción:** `Lote Producto Terminado Modelo Alfa (PT-101)`
-       - **Cantidad:** Digitar `10`
-       - **Precio Unitario ($):** Verificar `1,850.00`
-   - Si se requiere una segunda partida, hacer clic en **`+ Agregar Partida`** y capturar:
-     - **SKU:** `SKU-MEZ-01`
-     - **Descripción:** `Rollo Mezclilla Denim 12oz Índigo Strech`
-     - **Cantidad:** Digitar `5`
-     - **Precio Unitario ($):** `2,400.00`
-   - **Resumen Financiero:** Verificar que el sistema calcula automáticamente:
-     - Subtotal: `$30,500.00`
-     - IVA (13%): `$3,965.00`
-     - Total: `$34,465.00`
-3. **Acción de confirmación:** Hacer clic en el botón verde **`Crear Orden`**.
-4. **Resultado en pantalla:**
-   - Aparece notificación: `✓ Cotización SO-XXXX creada exitosamente.`
-   - La nueva orden aparece en la primera fila de la tabla con el badge amarillo **`Cotización`**.
-5. **Efecto de Integración:** La cotización queda registrada en el historial comercial disponible para seguimiento en el CRM y planeación S&OP.
+| Modalidad de Despacho | Punto de Entrega Física | Descuento en Kardex [3] | Flujo Operativo (WMS [17] / Logística [7]) | Estado Inicial |
+| :--- | :--- | :--- | :--- | :--- |
+| **🚚 Envío por Logística (Domicilio)** | Dirección de Business Partner (o digitada manualmente) | Al confirmar (**`⚡ Confirmar ➔ WMS`**) o al facturar | WMS Picking/Empaque ➔ **`🚀 Liberar a Logística (Domicilio)`** ➔ Guía `TRK-NYT-XXXX` en **[7] Logística** | `Cotización` |
+| **🏪 Entrega Inmediata en Caja / Mostrador** | **🔒 Fijo (solo lectura):** `Mostrador / Caja (Sucursal)` | Inmediato al registrar (en la sucursal elegida) | Entrega en el acto en piso/caja (nunca genera guía de domicilio; si pasa a WMS cierra en `Entregado en Mostrador`) | `Entregado` |
+| **📦 Despacho Mixto (Caja + Rampa Bodega)** | `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (Sucursal)` | Inmediato al registrar (en la sucursal elegida) | Selector por fila **`[🏪 Caja]`** / **`[📦 Bodega]`**; bultos van a **[17] WMS** (Rampa Bodega, sin envío a domicilio) + *Vale de Retiro* | `En Preparación WMS` |
+| **🏭 Entregar en Rampa de Bodega (Retiro Total)** | `Entrega en Rampa de Bodega (Sucursal)` | Inmediato al registrar (en la sucursal elegida) | **100% de las partidas** se asignan a `Bodega` y van a **[17] WMS** (Rampa Bodega, sin envío a domicilio) + *Vale de Retiro en Rampa* | `En Preparación WMS` |
 
-#### Tarea 1.2: Confirmar Pedido en Firme y Disparar Surtido a Almacén (WMS)
-1. **Acción inicial:** En la tabla de órdenes, ubicar la orden recién creada (estado `Cotización`) y hacer clic en el botón **`⚡ Confirmar ➔ WMS`**.
+#### Tarea 1.1: Captura de Nueva Cotización / Orden de Venta con Buscador Predictivo de Cliente y Control de Stock por Sucursal
+1. **Acción inicial:** Hacer clic en el botón superior derecho **`+ NUEVA ORDEN / COTIZACIÓN`**. El formulario se reinicia limpio automáticamente cada vez que se abre, cierra o crea una orden (sin arrastrar partidas anteriores).
+2. **Sucursal de Venta / Existencias en Vivo (`🏢`):**
+   - Seleccionar la sucursal operativa (`Sucursal Central (San Salvador)`, `Sucursal Norte (Santa Ana)`, `Sucursal Oriente (San Miguel)` o `Sucursal Occidente (Sonsonate)`).
+   - Revisar la tarjeta **Existencias Actuales Sucursal** (`X/Y SKUs con stock` y total de unidades disponibles).
+3. **Buscador Predictivo de Cliente (Business Partner) en Tiempo Real:**
+   - Hacer clic en el campo **`Cliente (Business Partner)`** para abrir el buscador dedicado (`Escriba una o varias letras para buscar cliente...`).
+   - Digitar letras del nombre, código (`BP-001`) o NIT: las coincidencias se resaltan en amarillo al instante; se puede alternar entre **`Todos`** y **`Solo Clientes`** y navegar con el teclado (`↑`, `↓`, `Enter`, `Esc`).
+   - Al elegir al cliente (ej. `BP-001 | Confecciones Modernas S.A.`), el desplegable se cierra limpiamente sin reabrirse automáticamente. En modalidad *Logística* carga la dirección registrada en **[6] Business Partners** (si el socio no tiene dirección registrada, permite digitarla manualmente).
+4. **Condiciones de Pago y Medio de Pago en Caja:**
+   - Seleccionar **Condiciones de Pago:** `Contado / Anticipado`, `Crédito 15 días` o `Crédito 30 días`.
+   - Si se elige **`Contado / Anticipado`**, se habilita el bloque verde **`💳 Medio de Pago en Caja`** (`💵 Efectivo (Cash USD)`, `💳 Tarjeta Débito / Crédito (POS)`, `🏦 Transferencia Bancaria Directa` o `📝 Cheque Certificado`). En **`Efectivo`**, al digitar **`Efectivo Recibido ($ USD)`** el sistema calcula automáticamente el badge **`Vuelto: $X.XX`**.
+5. **Buscador de Catálogo y Validación Anti-Sobreventa por Sucursal:**
+   - Usar las pestañas rápidas (**`Todos`**, **`Terminados (PT)`**, **`Insumos (MP)`**) o escribir el SKU/descripción (ej. `PT-TEL-101 | Lote Producto Terminado Estándar Alfa` o `PT-POP-102 | Lote Producto Terminado Modelo Estándar`).
+   - Cada producto muestra su existencia real en la sucursal seleccionada (`Sucursal: X uds` y total de red). Si un SKU está agotado o alcanzó el límite, el botón cambia a **`Sin stock`** o **`Tope stock`** e informa en qué **otras sucursales** sí existe inventario.
+   - Pulsar **`+ Agregar`** (o **`+ Agregar Fila Manual`** con autocompletado por SKU/descripción). En cada partida se muestra la barra **`✓ Existencia en [Sucursal]`** y **`Quedarán tras venta`**.
+   - Si la cantidad solicitada supera la existencia de la sucursal, la fila se resalta en rojo con botón rápido **`Ajustar a máx. (X)`**, se muestra la alerta consolidada y se bloquea el botón de guardado (**`🚫 Inventario Insuficiente en Sucursal`**), validado también en el servidor (HTTP 400 `INSUFFICIENT_STOCK`). Los servicios (`SRV-*`) no requieren inventario físico.
+6. **Resumen Financiero y Confirmación:**
+   - Verificar **Subtotal**, **IVA (13%)** y **Total ($ USD)** calculados automáticamente.
+   - Hacer clic en el botón de confirmación correspondiente a la modalidad: **`Registrar Cotización`** (Logística), **`🏪 Registrar Venta Entregada en Caja`** (Mostrador), **`📦 Registrar Despacho Mixto (Caja + Bodega)`** (Mixto) o **`🏭 Registrar Entrega en Rampa de Bodega`** (Rampa de Bodega).
+7. **Resultado en pantalla y Efecto de Integración:**
+   - Se crea la orden `SO-2026-XXX` con badges de sucursal (`🏢`) y modalidad de despacho; el formulario se limpia automáticamente y notifica en vivo por `BroadcastChannel` a WMS, Logística y demás pestañas abiertas.
+
+#### Tarea 1.2: Operar Despacho en Sucursal (Mostrador, Mixto y Entregar en Rampa de Bodega) e Imprimir Ticket / Vale de Retiro
+1. **Modalidad `🏪 Entrega Inmediata en Caja / Mostrador`:** El campo **Punto de Entrega Física** permanece fijo en modo solo lectura (**`🔒 Fijo Mostrador / Caja`**), preconfigura `Contado / Anticipado` y `Efectivo`, descuenta el inventario de la sucursal inmediatamente en **[3] Inventario** y guarda la orden con estatus **`Entregado`** (sin pasar por Logística).
+2. **Modalidad `📦 Despacho Mixto (Menudeo en Caja + Bultos en Rampa Bodega)`:** En la tabla de partidas aparece en cada fila el botón interactivo **`[🏪 Caja]`** / **`[📦 Bodega]`** (`cambiar`) para definir qué artículos entrega el cajero en el acto y cuáles retira el cliente en rampa. Al registrar, el stock se rebaja en Kardex [3], la orden nace en **`En Preparación WMS`** y envía únicamente los bultos de bodega a **[17] WMS** (flujo Rampa Bodega, sin envío a domicilio).
+3. **Modalidad `🏭 Entregar en Rampa de Bodega (Retiro Total en Bodega)`:** Asigna automáticamente el **100% de las partidas** a `Bodega`, rebaja el stock de la sucursal en Kardex [3], coloca la orden en **`En Preparación WMS`** y crea la tarea `WMS-PK-XXX` en **[17] WMS** bajo modalidad **`🏭 Entregar en Rampa de Bodega (Retiro Total)`** (nunca genera guía de flete a domicilio).
+4. **Imprimir Ticket Térmico y Talón de Retiro en Rampa:**
+   - En la fila de la orden pulsar **`🖨️ Ticket`** (o desde **`Detalle`** ➔ **`🖨️ Ver / Imprimir Ticket`**) y luego **`🖨️ Imprimir / PDF`**.
+   - El comprobante incluye encabezado fiscal, partidas con etiquetas `[🏪 Caja]` / `[📦 Bodega]`, Subtotal, IVA (13%), Total USD, importe recibido y cambio entregado. En órdenes **Mixtas** o **Rampa de Bodega**, genera automáticamente el talón desprendible **`✂️ CORTE AQUÍ • VALE DE RETIRO EN RAMPA / BODEGA`** con casillas de conteo de bultos, firma de *Cliente Recibí Conforme* y *Sello Despacho Bodega WMS*.
+5. **Confirmar Entrega Física:** Cuando el cliente retira los bultos, confirmar desde **[17] WMS** (**`✅ Confirmar Entrega en Rampa`** / **`✅ Confirmar Entrega en Mostrador`**) o directamente en **[1] Ventas** con el botón verde **`✓ Entrega Bodega`**; la orden pasa a **`Entregado`** y la tarea WMS cierra en **`Entregado en Rampa Bodega`** o **`Entregado en Mostrador`**.
+
+#### Tarea 1.3: Confirmar Cotización B2B en Firme y Disparar Surtido a Almacén (WMS)
+1. **Acción inicial:** En la pestaña `Cotizaciones`, ubicar una orden creada bajo `🚚 Envío por Logística` (o recibida desde **[2] CRM**) y hacer clic en **`⚡ Confirmar ➔ WMS`**.
 2. **Resultado en pantalla:**
-   - El estado de la orden cambia inmediatamente a badge azul **`En Proceso`**.
-   - Aparece la alerta: `Orden SO-XXXX confirmada. Se ha generado la Tarea de Picking en WMS.`
-3. **Efecto de Integración:** Se genera automáticamente una orden de surtido en **[17] WMS** con los códigos de barras de los rollos listos para escanear en los racks.
+   - El sistema valida y descuenta existencias de la sucursal en **[3] Inventario**.
+   - El estado cambia a badge azul animado **`En Preparación WMS`** y muestra la alerta: `Orden SO-XXXX confirmada exitosamente en [Sucursal]. Stock descontado en Kardex y tarea WMS-PK-XXX creada en WMS.`
+3. **Efecto de Integración:** Genera automáticamente la orden de surtido en **[17] WMS** para picking, empaque y posterior liberación a **[7] Logística** (`TRK-NYT-XXXX`).
 
-#### Tarea 1.3: Emitir Factura Electrónica y Enviar a Cuentas por Cobrar (CxC)
-1. **Acción inicial:** Una vez preparado o entregado el pedido (o directamente sobre la orden confirmada), hacer clic en el botón **`🧾 Facturar ➔ CxC`**.
+#### Tarea 1.4: Emitir Factura Electrónica (`🧾 Facturar ➔ CxC`), Vencimiento Dinámico en CxC [8] y Cierre Automático en CRM [2]
+1. **Acción inicial:** Sobre cualquier orden no cancelada (propia o con badge morado `CRM: ...`), hacer clic en el botón morado **`🧾 Facturar ➔ CxC`**.
 2. **Resultado en pantalla:**
-   - El estado de la orden cambia a **`Facturada`**.
-   - Se muestra la alerta: `Factura FAC-XXXX generada y enviada a Cuentas por Cobrar.`
-3. **Efecto de Integración:**
-   - Descuenta físicamente las existencias en **[3] Inventario**.
-   - Crea el título de crédito en **[8] CxC** con el saldo por cobrar.
-   - Dispara en **[12] Contabilidad** la **Póliza de Diario** (Cargo a Clientes CxC, Abono a Ventas e Impuestos Trasladados).
+   - La columna *Facturación (CxC)* cambia al badge verde **`✓ FAC-2026-XXXX`**.
+   - Se muestra la notificación confirmando folio fiscal, monto USD, **plazo de pago calculado**, **fecha exacta de vencimiento** y número de póliza contable generada.
+3. **Efecto de Integración Automatizada:**
+   - **[3] Inventario:** Descuenta existencias de la sucursal en Kardex si no se habían rebajado previamente.
+   - **[8] CxC:** Crea el título de cobro calculando automáticamente los **días de crédito y la fecha de vencimiento (`dueDate`)** a partir de las **Condiciones de Pago** de la orden (`Contado / Anticipado` = 0 días / vence hoy; `Crédito 15 días` = +15 días; `Crédito 30 días` = +30 días) y actualiza el saldo del cliente en **[6] Business Partners**.
+   - **[12] Contabilidad:** Dispara la **Póliza de Diario** cuadrada al centavo (Cargo `1105-01 Clientes Nacionales CxC`, Abono `4101-01 Ventas` y `2108-01 IVA Trasladado 13%`).
+   - **[2] CRM (Sincronización Inversa Automática):** Si la orden provino de una oportunidad del CRM, el backend y el canal en vivo colocan automáticamente la etiqueta verde **`✓ Facturada (FAC-2026-XXXX)`** en la tarjeta y la mueven de **`Ganado`** a la columna **`Facturado`** del Kanban.
+
+#### Tarea 1.5: Anulación Individual (`✕ Anular`) y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)
+1. **Anulación individual:** En cualquier orden aún no facturada, hacer clic en **`✕ Anular`** y confirmar. La orden cambia a **`Cancelada`**, **reintegra automáticamente el inventario** a la sucursal en **[3] Inventario** (si ya había sido descontado) y cancela la tarea asociada en **[17] WMS**. Las órdenes ya facturadas bloquean la anulación directa y requieren Nota de Crédito en CxC.
+2. **Limpieza total para reiniciar demostraciones:** En la barra superior del módulo, pulsar **`Limpiar Ventas y Facturas`** (`POST /api/ventas/orders/clear-all`) y confirmar el diálogo de seguridad.
+3. **Resultado y control:** Elimina las órdenes de venta, facturas CxC, tareas WMS, guías de Logística y pólizas de ventas/facturación dejando el módulo en `$0.00` / `0` órdenes, **preservando intactos Inventario, Business Partners, Empleados y Configuración**, y notificando en vivo a **[2] CRM** (donde se habilita el botón de respaldo **`Reenviar a Módulo 2`** si se requiere regenerar un pedido).
 
 ---
 
-### [2] MÓDULO DE CRM (Embudo Comercial y Oportunidades)
-- **Ruta de Acceso:** `/app/crm` o Pestaña **[2] CRM** en el Workspace.
-- **Propósito:** Gestión de prospectos (leads), avance de etapas en pipeline y cálculo de probabilidad de cierre.
+### [2] MÓDULO DE CRM (Embudo Comercial, Omnicanalidad & Oportunidades)
+- **Ruta de Acceso:** `/app/crm` o Pestaña **[2] CRM** en el Workspace (Fase 2: Express).
+- **Propósito:** Gestión integral del ciclo **Lead-to-Order (L2O)** mediante **Tablero Kanban de 6 Etapas** (`Nuevo` ➔ `Contactado` ➔ `Calificado` ➔ `Cotizado` ➔ `Ganado` ➔ **`Facturado`**) con persistencia centralizada en servidor y sincronización multi-navegador, **Bandeja Omnicanal** (WhatsApp Business directo, **Correo Electrónico Real** vía Resend/SendGrid/SMTP y recepción automática **IMAP**), **Cotización Formal / PDF desde Kardex**, auditoría de **Venta Perdida (5 causales)** e integración bidireccional en vivo con **[1] Ventas & Facturación**.
+- **Estructura de la Consola (3 Vistas Principales y 6 KPIs en Vivo):**
+  - **Selector de 3 Vistas:** **`Tablero Kanban`**, **`Bandeja Omnicanal`** (con contador de solicitudes pendientes) e **`Indicadores: Cotizaciones vs Vendidas (BI)`** (con banner superior de *Efectividad Comercial*, análisis por **`📦 Por Códigos (SKU)`** y desglose de causales de descarte).
+  - **6 Tarjetas KPI en vivo:** `OPORTUNIDADES ABIERTAS`, `VALOR DEL PIPELINE`, `TASA DE CIERRE`, `VELOCIDAD DE VENTA`, `TIEMPO DE RESPUESTA` y `GANADO ESTE MES` (las métricas comerciales se conservan intactas al pasar oportunidades de `Ganado` a `Facturado`).
+  - **Barra de herramientas:** **`Filtrar`** (búsqueda por proyecto/empresa, Ejecutivo, Prioridad y Etapa), **`Vaciar Tablero`** / **`Restaurar Demo`** y **`+ NUEVA OPORTUNIDAD`**.
 
-#### Tarea 2.1: Registrar Nueva Oportunidad Comercial
+#### Tarea 2.1: Registrar Nueva Oportunidad con Selector de Calendario, WhatsApp, BANT y Cotización Inicial
 1. **Acción inicial:** Hacer clic en el botón superior derecho **`+ NUEVA OPORTUNIDAD`**.
-2. **Campos a registrar en el modal:**
-   - **Título del Trato / Negocio:** Digitar `Suministro Anual de Popelina y Gabardina`.
-   - **Empresa / Prospecto:** Digitar `Corporación Industrial del Bajío S.A.`.
-   - **Valor Estimado ($):** Digitar `45,000`.
-   - **Etapa Inicial:** Seleccionar `Nuevo` o `Contactado`.
-   - **Prioridad:** Seleccionar `Alta`.
-   - **Fecha Objetivo de Cierre:** Seleccionar fecha futura (ej. `15/10/2026`).
-3. **Acción de confirmación:** Hacer clic en **`Guardar Oportunidad`**.
-4. **Resultado en pantalla:** La tarjeta de la oportunidad se incorpora a la primera columna (**Nuevo**) del tablero Kanban, y el KPI *Valor del Pipeline* se incrementa en `$45,000`.
+2. **Pestaña `1. Datos del Proyecto y Cliente`:**
+   - **Título de la Oportunidad / Proyecto:** Digitar `Suministro Corporativo de Lotes Industriales Q4`.
+   - **Monto Estimado ($ USD):** Digitar `18,500`.
+   - **Empresa / Razón Social:** Elegir pestaña **`Business Partners`** y utilizar el **buscador predictivo en tiempo real** escribiendo una letra, varias palabras o un número (nombre/razón social, código `BP-001` / `PRV-AUTO-...`, NIT, contacto o teléfono, con filtros `Todos` / `Solo Clientes`) para vincular un cliente de **[6] Business Partners** (autocompleta empresa, contacto, correo y teléfono), o pulsar **`Escribir Manual`** (o el atajo `+ Usar "..." como Prospecto Manual`) para registrar un prospecto nuevo (ej. `Corporación Industrial del Pacífico S.A.`).
+   - **Etapa Inicial y Prioridad:** Seleccionar etapa (`Nuevo` a `Facturado`) y prioridad (`🔴 Alta`, `🟡 Media` o `🟢 Baja`).
+   - **Selector Visual de Calendario:** Hacer clic en **`Fecha de Cierre / Seguimiento`** (por defecto hoy + 7 días) y **`Fecha de Creación`** (por defecto hoy) para elegir las fechas directamente desde el calendario desplegable, evitando errores de digitación manual.
+   - **Contacto, WhatsApp y Sucursal:** Capturar **Contacto Principal**, **Correo Electrónico**, el campo dedicado **`Teléfono / WhatsApp`** (ej. `+503 7890-1234`), **Asesor Comercial** y **Sucursal de Registro**.
+   - **Notas de Calificación BANT / Descripción:** Documentar Presupuesto (*Budget*), Autoridad (*Authority*), Necesidad (*Need*) y Horizonte de Compra (*Timing*).
+3. **Pestaña `2. Cotización Kardex (SKUs, Crédito/Contado, Entrega)` (Opcional desde alta):** Definir desde la creación la **Condición de Pago** (`Contado`, `Crédito 15/30/60 días`), el **Tipo de Entrega** (`Entrega en Sucursal` o `A Domicilio`) y agregar SKUs del catálogo Kardex.
+4. **Acción de confirmación:** Hacer clic en **`✓ Guardar Oportunidad`**.
+5. **Resultado y Efecto de Integración:** La tarjeta aparece en el Kanban, actualiza los 6 KPIs en vivo y se guarda automáticamente en el servidor (`/api/crm/deals`), sincronizándose al instante entre pestañas y navegadores abiertos.
 
-#### Tarea 2.2: Avanzar Oportunidad por el Embudo Kanban
-1. **Acción inicial:** Arrastrar la tarjeta o hacer clic en los controles de avance de la oportunidad:
-   - Pasar de **Nuevo** ➔ **Contactado** (después de llamada inicial de prospección).
-   - Pasar de **Contactado** ➔ **Calificado** (al validar capacidad financiera y volumen requerido).
-   - Pasar de **Calificado** ➔ **Cotizado** (al enviar propuesta formal desde el módulo [1] Ventas).
-   - Pasar de **Cotizado** ➔ **Ganado**.
-2. **Resultado en pantalla:** Al mover la oportunidad a **Ganado**, el contador *Ganado este mes* suma el importe y la tasa de conversión global del CRM se recalcula en tiempo real.
+#### Tarea 2.2: Gestionar el Embudo Kanban de 6 Etapas, Sincronización Multi-Navegador y Bitácora
+1. **Avance por las 6 columnas oficiales:** `Nuevo` ➔ `Contactado` ➔ `Calificado` ➔ `Cotizado` ➔ `Ganado` ➔ **`Facturado`** (columna verde esmeralda).
+2. **Indicadores y acciones rápidas en cada tarjeta:** Verificar badges de prioridad y canal (`Correo`, `WhatsApp`, `IG`, `Web`), código de Business Partner, correo y WhatsApp, vista previa del último mensaje (`📥 Cliente:` / `📤 NyTEX:`), botones directos **`Enviar WhatsApp`** y **`Ver Correos / Chat (N)`**, contadores de actividades y SKUs, folio de pedido vinculado (`SO-XXXX`), badge verde **`✓ Facturada`** e íconos de eliminación individual o vaciado por columna.
+3. **Bitácora de seguimiento:** Hacer clic sobre la tarjeta para abrir el expediente; cambiar de etapa desde la barra superior del modal y, en la pestaña **`Seguimiento y Actividades`**, registrar interacciones en el **Paso 2: Seleccionar Tipo de Contacto** (*Llamada, WhatsApp, Reunión Presencial, Videoconferencia, Correo, Envío de Muestras* — con accesos directos **`Enviar WhatsApp ➔`** y **`Redactar y Enviar Correo ➔`**) con minuta y fecha de próxima tarea.
+4. **Persistencia multi-dispositivo:** Todos los cambios se persisten en el backend con control de versión optimista y se sincronizan automáticamente cada 5 segundos y al recuperar el foco de la ventana (con desplazamiento horizontal dedicado en móvil).
+
+#### Tarea 2.3: Armar Cotización Predictiva desde Kardex y Vista Previa Formal / PDF
+1. **Acción inicial:** Abrir la oportunidad desde el **`Tablero Kanban`** y entrar a la segunda pestaña **`Cotización (Kardex) & Compra Parcial/Total`**.
+2. **Condiciones Comerciales:** Configurar **Condición de Pago**, **Tipo de Entrega** (`🏢 Entrega en Sucursal (Mostrador)` o `🚚 A Domicilio (Logística / Flete)`) y **Dirección de Despacho**.
+3. **Agregar SKUs desde Kardex:** Utilizar la pestaña **`Buscador por Código / Texto`** (predictivo en tiempo real con existencias y precio de lista) o **`Lista Completa`**, ajustar Cantidad y Precio Unitario (ej. `PT-TEL-101` o `SRV-CONS-01`) y pulsar **`Agregar SKU a Cotización`**. El sistema actualiza los 4 KPIs de la cotización (*Total Cotizado*, *Comprado / Aprobado*, *Venta Perdida*, *Pendiente / Abierto*).
+4. **Documento Formal de Cotización / Imprimir PDF:**
+   - Pulsar **`📄 Ver Cotización / PDF`** (junto a `Enviar Cotización por Correo`) para abrir una vista previa limpia sin controles de búsqueda.
+   - Revisar la hoja formal con membrete **NyTEX ERP · CRM**, folio (`COT-XXXX` / `SO-XXXX`), fecha de emisión y vigencia, datos del cliente, condiciones de pago/entrega, tabla de SKUs, Subtotal, IVA (13%), Total General USD y espacio de firmas.
+   - Pulsar **`Imprimir / Guardar PDF`** para generar la hoja carta imprimible/descargable o **`Enviar por Correo`** para despacharla directamente al cliente.
+
+#### Tarea 2.4: Registrar y Auditar Venta Perdida (Por SKU o Cotización Completa)
+> **Ubicación y requisito previo:** La **Venta Perdida** se registra desde el expediente de la oportunidad en el **`Tablero Kanban`** (no desde la `Bandeja Omnicanal`, la cual muestra únicamente `Ver Chat` y `✓ Finalizar`). Además, la oportunidad debe tener **al menos un SKU agregado** en su cotización para poder registrar el motivo de no compra.
+
+1. **Cambiar al Tablero Kanban:** En la barra superior del CRM hacer clic en **`Tablero Kanban`** (a la izquierda de *Bandeja Omnicanal*) o pulsar el botón **`Ver Kanban`**.
+2. **Abrir el expediente y entrar a Cotización:** Hacer clic sobre la tarjeta de la oportunidad y seleccionar la segunda pestaña **`Cotización (Kardex) & Compra Parcial/Total`** (si la oportunidad aún no tiene productos cotizados, agregar primero al menos un SKU desde el buscador de Kardex en esa misma pestaña).
+3. **Disparar el registro de Venta Perdida (2 opciones):**
+   - **Por producto específico (compra parcial):** En la tabla *Desglose de SKUs Solicitados*, columna **Acciones**, hacer clic en el botón rojo de papelera (**`🗑️`** — *Eliminar SKU / Registrar Venta Perdida*) del artículo que el cliente descartó (en la misma fila también se puede aprobar con **`✓`** o restaurar a *Cotizado* con **`↩`**).
+   - **Toda la cotización:** En la esquina superior derecha de la tabla de SKUs, presionar el botón rojo **`Rechazar Toda la Cotización`** (disponible mientras la oportunidad no haya sido enviada como pedido a **[1] Ventas**).
+4. **Seleccionar causal obligatoria y confirmar:** En el modal emergente elegir una de las **5 razones oficiales de no compra**:
+   - `1. No compró por precio alto`
+   - `2. No compró por la Marca`
+   - `3. No compró porque no hay existencias`
+   - `4. No compró porque quería crédito y no se le dio`
+   - `5. No compra por mal servicio`
+   - Agregar notas u observaciones de respaldo y confirmar el registro.
+5. **Resultado y dónde auditarla después:**
+   - En la tabla de cotización el artículo cambia al badge rojo **`Venta Perdida`** mostrando su razón y nota, y en el **Tablero Kanban** la tarjeta muestra la etiqueta roja **`Venta perdida`**.
+   - **Auditoría por oportunidad:** Consultar la tercera pestaña del mismo expediente (**`Rastro & Auditoría Venta Perdida`**), que muestra *Monto Total Solicitado*, *Comprado*, *Venta Perdida*, tasa de fuga y desglose por las 5 razones.
+   - **Auditoría gerencial consolidada (BI):** Ingresar a la pestaña superior **`Indicadores: Cotizaciones vs Vendidas (BI)`** (incluyendo el análisis **`📦 Por Códigos (SKU)`**).
+
+#### Tarea 2.5: Operar la Bandeja Omnicanal, WhatsApp Directo, Correo Real (Resend/SendGrid/SMTP) y Recepción IMAP
+1. **Acción inicial:** Cambiar a la vista **`Bandeja Omnicanal`** (`Omnichannel Live Hub`) y usar las tarjetas KPI clicables (**`⏳ Solo Pendientes`**, **`✓ Solo Finalizadas`**, **`💰 Cotizaciones`**, **`Consultas`**, **`Reclamos`**) para priorizar leads y cumplir el SLA de respuesta (< 15 min).
+2. **WhatsApp Business (Vinculación por Código QR y Envío Directo):**
+   - **Botón dinámico de estado y Código QR (ubicado a la izquierda de `Enviar a WhatsApp`):** Este botón cambia automáticamente de etiqueta según el estado de la sesión comercial: cuando está **conectada** muestra **`WhatsApp Activo (+503 6090-6926) ●`**, y cuando está **desconectada** muestra **`Vincular WhatsApp (QR)`**.
+   - Hacer clic sobre dicho botón (en cualquiera de sus dos estados) para abrir el modal **`Conectar WhatsApp Business — Código QR`**, donde se visualiza el código QR de enlace, el estado de la sesión (*En Línea* / *Esperando QR*) y la opción para desvincular o volver a vincular la línea comercial.
+   - **Envío proactivo:** Pulsar **`Enviar a WhatsApp`** en la bandeja (o **`Enviar WhatsApp`** en cualquier tarjeta del Kanban), redactar el mensaje y abrir el enlace directo en `web.whatsapp.com` con el texto precargado; el envío queda registrado automáticamente en el hilo del cliente y en la bitácora.
+3. **Envío Real de Correos Electrónicos (`Enviar Correo` / `Enviar Cotización por Correo`):**
+   - Verificar destinatario(s) en *Para* (soporta múltiples correos separados por coma y autocompletado del navegador), elegir una plantilla rápida (*Cotización, Seguimiento, Confirmación*) y adjuntar documentos si aplica (hasta 8 MB).
+   - Despachar vía servidor configurado (**Resend**, **SendGrid** o **SMTP**, o mediante cliente local `mailto:` como respaldo automático), quedando documentado en la pestaña **`Correos & Chat`** del expediente.
+4. **Recepción Automática vía IMAP y Persistencia de Descartes:**
+   - Pulsar **`Sincronizar Correos (IMAP)`** (o esperar el ciclo automático) para inyectar en el expediente las respuestas reales que los clientes envían a la casilla corporativa (`POST /api/crm/email/sync`). Para pruebas rápidas en vivo también están disponibles **`Simular Mensaje Entrante`** y el registro manual de respuesta entrante en el chat.
+   - Al eliminar una conversación o pulsar **`Vaciar Tablero`**, los identificadores de correos descartados se guardan en el servidor (`/api/crm/email/dismiss`) para evitar que vuelvan a aparecer en futuras sincronizaciones IMAP.
+
+#### Tarea 2.6: Cierre Ganado, Pase Automático a [1] Ventas y Transición Automática a la Columna `Facturado`
+1. **Acción inicial:** En la pestaña **`Cotización (Kardex) & Compra Parcial/Total`**, pulsar **`✓ Comprar Todos los SKUs`** (para compra total) o aprobar SKUs individuales con **`✓`** y pulsar **`🚀 Generar Pedido en Módulo 2`** (puente directo hacia **[1] Ventas & Facturación**).
+2. **Resultado inmediato:**
+   - La oportunidad avanza automáticamente a la etapa **`Ganado`**.
+   - Se crea sin recaptura la Orden de Venta **`SO-2026-XXX`** en **[1] Ventas & Facturación** con el cliente, sucursal, condiciones de pago, modalidad de entrega y SKUs precargados, mostrando el acceso directo **`Ir a Facturar en Módulo 2 ➔`**.
+   - Si el pedido fue eliminado en una limpieza de Ventas y requiere regenerarse, el CRM habilita el botón de respaldo **`Reenviar a Módulo 2`**.
+3. **Transición Automática a `Facturado`:**
+   - Hacer clic en **`Ir a Facturar en Módulo 2 ➔`** y ejecutar **`🧾 Facturar ➔ CxC`** en **[1] Ventas**.
+   - Al volver al Tablero Kanban del CRM, verificar que el sistema colocó automáticamente la etiqueta verde **`✓ Facturada`** con el folio fiscal (`FAC-2026-XXXX`) y trasladó la tarjeta de **`Ganado`** a la columna **`Facturado`**, manteniendo intactos los KPIs *Tasa de Cierre* y *Ganado este mes*.
 
 ---
 
 ### [3] MÓDULO DE INVENTARIO Y STOCK
 - **Ruta de Acceso:** `/app/inventario` o Pestaña **[3] Inventario** en el Workspace.
-- **Propósito:** Catálogo maestro de artículos (SKUs), control de existencias por almacén, lotes, caducidades y valorización PEPS.
+- **Propósito:** Catálogo maestro de artículos (SKUs), control de existencias multi-sucursal, niveles Mín/Máx, precios de venta, recepción física 3-Way Match, armado/desarmado de **Canastas / Kits Multi-SKU promocionales** y valorización CPP/PEPS.
 
 #### Tarea 3.1: Alta de Nuevo Artículo en Catálogo Maestro (SKU)
-1. **Acción inicial:** Hacer clic en el botón superior derecho **`+ NUEVO PRODUCTO / ARTÍCULO`**.
-2. **Campos a registrar en el modal:**
+1. **Acción inicial:** Hacer clic en el botón superior derecho **`+ NUEVO SKU / PRODUCTO`**.
+2. **Campos a registrar en el modal (`Alta de Nuevo SKU en Inventario`):**
    - **Código SKU:** Digitar `MP-HIL-501`.
-   - **Nombre / Descripción:** Digitar `Materia Prima Sintética Grado Industrial MP-02`.
-   - **Categoría:** Seleccionar `Materia Prima` (opciones: *Materia Prima, Producto en Proceso, Producto Terminado, Insumos / Químicos*).
-   - **Almacén Principal:** Seleccionar `Almacén Central Materias Primas` (o `Bodega Planta 1`).
-   - **Unidad de Medida:** Seleccionar `kg` (o `metros`, `piezas`, `rollos`).
-   - **Costo Unitario ($):** Digitar `85.50`.
-   - **Precio de Venta ($):** Dejar en blanco o digitar `120.00`.
+   - **Categoría:** Seleccionar `Materia Prima` (opciones: *Materia Prima, Insumo Químico, Producto Terminado, Inventario para Vender (Mercadería), Empaque*).
+   - **Nombre / Descripción del Material:** Digitar `Materia Prima Sintética Grado Industrial MP-02`.
    - **Stock Inicial:** Digitar `1,200`.
    - **Stock Mínimo (Alerta de Reorden):** Digitar `300`.
-   - **Stock Máximo:** Digitar `3,000`.
-3. **Acción de confirmación:** Hacer clic en el botón verde **`Guardar en Catálogo`**.
-4. **Resultado en pantalla:** El nuevo SKU aparece en la tabla con badge verde de *Stock Óptimo* y el valor total del inventario aumenta en `$102,600.00`.
+   - **Stock Máximo:** Digitar `3,000` (opcional; se muestra junto al mínimo en la columna *Stock Mín / Máx* y en la exportación CSV).
+   - **Unidad Medida:** Digitar `kg` (o `metros`, `piezas`, `rollos`).
+   - **Sucursal Inicial y Ubicación / Rack:** Seleccionar `Sucursal Central (San Salvador)` y digitar `Rack A-05`.
+   - **Costo Unitario ($ USD):** Digitar `85.50`.
+   - **Precio de Venta ($ USD):** Dejar en blanco o digitar `120.00` (al capturar ambos valores, el modal calcula automáticamente el indicador de **`Margen %`** en vivo).
+3. **Acción de confirmación:** Hacer clic en el botón azul **`Guardar en Inventario`**.
+4. **Resultado en pantalla y Efecto de Integración:**
+   - El nuevo SKU aparece en la tabla con badge verde de *Stock Óptimo*, columna **`Stock Mín / Máx`** (`Mín: 300 kg` / `Máx: 3000 kg`), **`Costo Unit`** y **`• P. Venta`**, aumentando el valor total del inventario en `$102,600.00`.
+   - Si se definió **Precio de Venta ($)**, los módulos **[1] Ventas**, **[2] CRM** y **[8] CxC** utilizan automáticamente ese precio real al cotizar o facturar el SKU.
 
-#### Tarea 3.2: Registrar Ajuste Manual de Inventario (Entrada / Salida)
-1. **Acción inicial:** Hacer clic en el botón **`⚖️ Registrar Ajuste de Inventario`**.
+#### Tarea 3.2: Registrar Ajuste Manual de Inventario (Entrada / Salida / Merma)
+1. **Acción inicial:** Hacer clic en **`📥 ENTRADA / INGRESO DE STOCK`** (o en los botones de cada fila **`+ Entrada`** y **`- Merma`**).
 2. **Campos a registrar en el modal:**
-   - **Artículo / SKU:** Seleccionar `MP-HIL-501`.
-   - **Tipo de Movimiento:** Seleccionar `Entrada (+)` o `Salida (-)`.
+   - **Artículo / SKU y Sucursal:** Seleccionar `MP-HIL-501` y la sucursal a afectar.
    - **Cantidad:** Digitar `100`.
-   - **Motivo del Ajuste:** Seleccionar `Reconteo Físico Auditoría` (opciones: *Merma de Operación, Daño por Humedad, Muestra Comercial*).
-3. **Acción de confirmación:** Hacer clic en **`Aplicar Ajuste Físico`**.
-4. **Resultado en pantalla:** El stock se actualiza a 1,300 kg y se genera un registro en el Kardex físico.
+   - **Motivo / Referencia:** Seleccionar motivo (*Entrada Directa, Reconteo Físico Auditoría, Merma por Defecto de Calidad, Daño o Consumo Interno*).
+3. **Acción de confirmación:** Hacer clic en **`Confirmar Entrada en Almacén`** o **`Confirmar Salida / Merma`**.
+4. **Resultado en pantalla:** El stock por sucursal y consolidado se actualiza en tiempo real y queda auditado en el modal **`📜 Kardex`** del SKU.
 5. **Efecto de Integración:** Genera en **[12] Contabilidad** la póliza de variación de existencias.
 
 #### Tarea 3.3: Recepción Física y Validación 3-Way Match en Bodega (Órdenes de Compra OC-PO & DTEs)
@@ -181,6 +258,46 @@ En el panel del Workspace y en el Portal se integran accesos a:
 5. **Resultado en pantalla y Efecto de Integración:**
    - **En Órdenes de Compra (`OC-PO`):** Ingresa al **Kardex [3]** (recalculando CPP según Art. 142-A C.T.), provisiona **[9] CxP** y genera la póliza en **[12] Contabilidad** **exclusivamente por las unidades físicamente contadas**. Si faltaron unidades, la OC queda en estado `Recepción Parcial (Backorder)` para recibir posteriormente con **`📥 Recibir Faltante Pendiente`** o cerrar el saldo con **`🚫 Cerrar Saldo Faltante OC`**.
    - **En Facturas DTE (`DTE-03/01`):** Ingresa al Kardex solo lo recibido; si hubo faltante, reclasifica automáticamente el costo neto faltante a la cuenta puente `1104-09 Reclamos a Proveedores` en **[12] Contabilidad** y activa la retención `En Disputa / Faltante` en **[9] CxP** hasta entrega complementaria o cierre con Nota de Crédito (`DTE-05`).
+
+#### Tarea 3.4: Armado de Canastas / Kits Promocionales Multi-SKU (`🧺 ARMAR KIT / CANASTA`)
+> **Caso de uso:** Permite crear nuevos códigos SKU unificados a partir de 2, 10, 20 o más SKUs ya existentes (ej. canastas navideñas, combos promocionales o paquetes por tamaño), descontando automáticamente las existencias de cada SKU individual y consolidándolas en un solo SKU listo para vender.
+
+1. **Acción inicial:** En la barra superior de **[3] Inventario**, hacer clic en el botón naranja **`🧺 ARMAR KIT / CANASTA`**.
+2. **Sección 1 — Datos del Nuevo SKU Unificado (Canasta / Kit):**
+   - **Código SKU Canasta:** Digitar un identificador único (ej. `KIT-CAN-NAV-10` para canasta de 10 productos o `KIT-CAN-PREM-20` para canasta de 20 productos).
+   - **Nombre del Producto / Canasta:** Digitar el nombre comercial personalizado (ej. `Canasta Navideña Familiar (10 Productos)`).
+   - **Promoción / Temporada:** Digitar el nombre de campaña para trazabilidad futura (ej. `Navidad 2026`).
+   - **Sucursal de Armado, Categoría y Ubicación:** Elegir la sucursal (ej. `Sucursal Central (San Salvador)`), categoría (`Kit / Canasta (Promoción)` o `Inventario para Vender`) y rack (`Zona Kits / Promociones`).
+   - **Canastas a Armar, Unidad y Mín/Máx:** Digitar la cantidad de canastas a producir (ej. `10`), unidad (`canastas`), stock mínimo (`2`) y stock máximo (`50`).
+3. **Sección 2 — Agregar SKUs Individuales (Receta de la Canasta):**
+   - Utilizar el buscador de la izquierda (`🔍 Buscar SKU por código o nombre...`) donde se muestra la existencia disponible real de cada artículo en la sucursal elegida.
+   - Pulsar **`+ Añadir`** sobre cada SKU a incluir (se pueden agregar 10, 20 o los SKUs necesarios) y definir en la tabla derecha la **`Cant./Canasta`** de cada uno.
+   - Verificar en tiempo real las columnas **`Total a Retirar`** (`Cant./Canasta × Canastas a Armar`), **`Disp. Sucursal`** y el indicador **`Máx. armable`** (el sistema impide confirmar si algún SKU individual no tiene existencia suficiente).
+4. **Sección 3 — Costos y Precio de Venta:**
+   - Revisar el **`Costo Unitario ($ USD)`** auto-calculado por la suma de los componentes (editable si desea añadir costo de canasta/empaque).
+   - Digitar el **`Precio de Venta ($ USD)`** de la canasta (con cálculo de **`Margen %`** en vivo).
+5. **Acción de confirmación:** Hacer clic en **`🧺 Crear Canasta y Retirar SKUs`**.
+6. **Resultado en pantalla y Efecto de Integración:**
+   - **Descuento automático en SKUs individuales:** Retira las unidades exactas de cada SKU componente en la sucursal seleccionada y registra en su Kardex el movimiento **`ARMADO KIT SALIDA`** con folio `KIT-ARM-XXXXX`.
+   - **Alta de la Canasta:** Crea el nuevo SKU con distintivo **`🧺 KIT (N SKUs)`** (filtrable desde **`🧺 Kits / Canastas`** e **`Inventario para Vender`**), registra su **`ARMADO KIT ENTRADA`** en Kardex y lo deja **disponible para vender inmediatamente** en **[1] Ventas**, **[2] CRM** y **[8] CxC**.
+   - **Armado adicional en marcha:** Si la campaña demanda más unidades, presionar **`+ Armar`** directamente en la fila de la canasta para armar más unidades con la misma receta sin volver a capturarla.
+
+#### Tarea 3.5: Desarmado de Canastas Sobrantes y Eliminación al Fin de Promoción (`🔓 Desarmar / Eliminar`)
+1. **Acción inicial:** Al concluir una temporada o promoción con canastas sin vender, ubicar el SKU de la canasta en la tabla de **[3] Inventario** y hacer clic en el botón **`🔓 Desarmar / Eliminar`**.
+2. **Elegir modalidad de desarmado en el modal:**
+   - **Opción A — `🗑️ Fin de Promoción: Desarmar y Eliminar SKU` (Recomendada al cierre):** Desarma automáticamente todas las canastas sobrantes en cada sucursal donde exista stock, regresa cada SKU individual a su existencia correspondiente, elimina el SKU de canasta del catálogo activo y conserva la receta e indicadores en el historial permanente.
+   - **Opción B — `↩️ Desarmado Parcial (Mantener SKU Activo)`:** Permite seleccionar una sucursal y desarmar únicamente una cantidad parcial de canastas, manteniendo el SKU de canasta vigente.
+3. **Verificación previa y motivo:** Revisar la tabla **`Existencias que Regresarán al Inventario Individual`** (mostrando en verde `+cantidad` por cada SKU componente) y confirmar o editar el **Motivo / Observación** (ej. `Fin de promoción - devolución de canastas sobrantes`).
+4. **Acción de confirmación:** Hacer clic en **`🔓 Desarmar y Eliminar Canasta`** (o **`↩️ Desarmar y Reintegrar`**).
+5. **Resultado en pantalla y Efecto de Integración:**
+   - Cada SKU individual incrementa inmediatamente su stock en la sucursal original y registra el movimiento verde **`DESARMADO KIT REINGRESO`** (`KIT-DES-XXXXX`) en su **Kardex**.
+   - El SKU de canasta desaparece del catálogo activo de Inventario y Ventas (si se eligió eliminación), sin perder ningún rastro de auditoría.
+
+#### Tarea 3.6: Trazabilidad Histórica y Reutilización de Recetas para Futuras Promociones (`📜 HISTORIAL KITS`)
+1. **Acción inicial:** Hacer clic en el botón superior **`📜 HISTORIAL KITS`** en **[3] Inventario**.
+2. **Consulta y auditoría de campañas:** Filtrar por **`Todas`**, **`Activas`** o **`Finalizadas / Eliminadas`**, o buscar por código SKU, nombre de canasta, temporada o cualquier SKU componente.
+3. **Indicadores permanentes de cada promoción:** Verificar el resumen **Armadas**, **Vendidas**, **En Stock**, **Desarmadas (Devueltas)**, **Costo Unit.** y **P. Venta**; pulsar **`▾ Ver Receta y Bitácora`** para inspeccionar todos los SKUs que integraron la canasta y los folios cronológicos `KIT-ARM-...` / `KIT-DES-...`.
+4. **Relanzar en futuras promociones con 1 clic:** Hacer clic en **`🔄 Reutilizar Receta`** sobre cualquier canasta histórica (activa o eliminada) para precargar automáticamente todos sus SKUs y cantidades en el modal **`Armar Kit / Canasta`**, ajustar el nuevo código/temporada y armar la nueva campaña en segundos.
 
 ---
 
@@ -295,36 +412,33 @@ En el panel del Workspace y en el Portal se integran accesos a:
 
 ### [17] MÓDULO DE WMS (Gestión de Almacenes, Picking & Packing)
 - **Ruta de Acceso:** `/app/wms` o Pestaña **[17] WMS** en el Workspace.
-- **Propósito:** Surtido físico guiado por código de barras, empaque de mercancía y traspaso a logística.
+- **Propósito:** Surtido físico guiado por sucursal, empaque de mercancía y separación estricta de flujos entre **Retiro en Sucursal** (*Mostrador*, *Despacho Mixto* y *Entregar en Rampa de Bodega*) y **Envío a Domicilio** hacia **[7] Logística**.
+- **Filtros de Modalidad y Estado:** Permite filtrar tareas por modalidad (**`Todas`**, **`🏭 Rampa de Bodega`**, **`📦 Mixto (Caja + Rampa)`**, **`🚚 Envío a Domicilio`**) y por estatus (`Pendiente`, `En Picking`, `Empacado`, `Listo para Retiro en Bodega`, `Entregado en Rampa Bodega`, `Listo para Despacho`), con sincronización automática cada 6 segundos y vía `BroadcastChannel('nytex_sales_sync')`.
 
-#### Tarea 17.1: Ejecutar Picking con Lector de Código de Barras
-1. **Acción inicial:** En la tabla de tareas de surtido, ubicar la tarea originada por Ventas en estado `Pendiente`.
-2. **Acción en pantalla:** Hacer clic en el botón azul **`▶ Iniciar Picking`**.
-3. **Verificación visual:** El estado cambia a **`En Picking`**. Se muestra la lista de rollos a surtir con su ubicación en racks (ej. *Rack B-03, Pasillo 2*).
-4. **Lectura de código:** Simular la lectura con pistola láser haciendo clic en la casilla de validación de código de barras.
+#### Tarea 17.1: Ejecutar Picking y Empaque de Orden Proveniente de [1] Ventas
+1. **Acción inicial:** Ubicar la tarea `WMS-PK-XXX` (revisando en la columna *Modalidad & Punto de Entrega Física* si corresponde a `🏭 Entregar en Rampa de Bodega`, `📦 Despacho Mixto` o `🚚 Envío a Domicilio`) y pulsar **`Ver Ítems`** si se desea auditar la lista de SKUs.
+2. **Secuencia de surtido:** Hacer clic en **`▶ Iniciar Picking`** (cambia a `En Picking`) y, al concluir la recolección en pasillos/racks, presionar **`📦 Finalizar Empaque`** (cambia a `Empacado`).
 
-#### Tarea 17.2: Finalizar Empaque y Liberar a Despacho
-1. **Acción inicial:** Una vez recolectadas las piezas, presionar el botón morado **`📦 Finalizar Empaque`**.
-2. **Paso final:** Hacer clic en el botón verde **`🚀 Liberar a Despacho`**.
-3. **Resultado en pantalla:** El estatus cambia a **`Listo para Despacho`**.
-4. **Efecto de Integración:** Se genera automáticamente una guía de envío en **[7] Logística** con chofer y unidad preasignada.
+#### Tarea 17.2: Liberar a Logística (Domicilio) o Entregar en Rampa de Bodega / Mostrador
+1. **Ruta A — Envío a Domicilio (`🚚 logistica`):** Desde `Empacado`, hacer clic en **`🚀 Liberar a Logística (Domicilio)`**. El estatus pasa a **`Listo para Despacho`**, aparece el acceso directo **`Ver en Logística ➔`** y se genera automáticamente la guía `TRK-NYT-XXXX` (estado `Programado`) en **[7] Logística**.
+2. **Ruta B — Retiro en Rampa de Bodega (`🏭 rampa_bodega` / `📦 mixto`) o Mostrador (`🏪 mostrador`):** Estas modalidades **nunca generan guía de envío a domicilio**. Desde `Empacado`, pulsar **`🏪 Poner en Rampa Bodega`** (o **`🏪 Poner en Mostrador / Sucursal`**) para pasar la tarea y la orden de Ventas a **`Listo para Retiro en Bodega`**; cuando el cliente retira con su *Vale de Retiro*, confirmar con **`✅ Confirmar Entrega en Rampa`** (o **`✅ Confirmar Entrega en Mostrador`**), cerrando en **`Entregado en Rampa Bodega`** / **`Entregado en Mostrador`** y actualizando la orden en **[1] Ventas** a **`Entregado`**.
 
 ---
 
 ### [7] MÓDULO DE LOGÍSTICA Y DISTRIBUCIÓN
 - **Ruta de Acceso:** `/app/logistica` o Pestaña **[7] Logística** en el Workspace.
-- **Propósito:** Gestión de unidades de transporte, seguimiento de ruta (tracking) y confirmación de entrega física.
+- **Propósito:** Gestión de unidades de transporte, seguimiento de ruta (tracking) y confirmación de entrega física exclusivamente para órdenes liberadas bajo modalidad **`🚚 Envío a Domicilio`** desde **[17] WMS** (nunca recibe pedidos de *Mostrador*, *Despacho Mixto* ni *Rampa de Bodega*). Soporta filtro directo por orden (`?order=SO-XXXX`) y sincronización en tiempo real vía `BroadcastChannel`.
 
 #### Tarea 7.1: Iniciar Ruta de Tránsito de Mercancía
-1. **Acción inicial:** En la tabla de despachos, ubicar el embarque en estatus `Programado`.
+1. **Acción inicial:** En la tabla de despachos, ubicar la guía `TRK-NYT-XXXX` en estatus `Programado` (o abrir **`Carta Porte`** para verificar destinatario, chofer y placas).
 2. **Acción en pantalla:** Hacer clic en el botón **`🚛 Iniciar Ruta de Tránsito`**.
-3. **Resultado en pantalla:** El estado avanza a **`En Tránsito`** (badge amarillo animado) y se activa el cronómetro de tiempo en ruta.
+3. **Resultado en pantalla:** El estado avanza a **`En Tránsito`** (badge amarillo animado) y se activa el seguimiento de ruta.
 
 #### Tarea 7.2: Ingreso a Zona de Reparto y Confirmación de Entrega
 1. **Acción inicial:** Al llegar a la ciudad de destino, hacer clic en **`📍 Entrar en Zona de Reparto`** (estado: `En Reparto`).
 2. **Acción de entrega:** Al recibir el acuse firmado del cliente, hacer clic en el botón verde **`✅ Confirmar Entrega al Cliente`**.
-3. **Resultado en pantalla:** El envío pasa a **`Entregado`**.
-4. **Efecto de Integración:** Actualiza la orden de venta en **[1] Ventas** a estatus *Entregada* y notifica al área de cobranza en **[8] CxC**.
+3. **Resultado en pantalla:** El envío pasa a **`Entregado`** registrando hora exacta de entrega.
+4. **Efecto de Integración:** Actualiza la orden de venta en **[1] Ventas** a estatus *Entregado* y sincroniza en vivo todas las pestañas abiertas.
 
 ---
 
@@ -361,7 +475,7 @@ En el panel del Workspace y en el Portal se integran accesos a:
 
 ### [8] MÓDULO DE CUENTAS POR COBRAR (CxC & Cartera)
 - **Ruta de Acceso:** `/app/cxc` o Pestaña **[8] CxC** en el Workspace.
-- **Propósito:** Control de cartera de clientes, facturación directa y aplicación de cobranzas bancarias.
+- **Propósito:** Control de cartera de clientes, facturación directa, recepción automática de facturas desde **[1] Ventas** (con cálculo exacto de plazo y fecha de vencimiento según las *Condiciones de Pago* de la orden: `Contado (0 días)`, `Crédito 15 días` o `Crédito 30 días`, sincronizando también facturas existentes) y aplicación de cobranzas bancarias.
 
 #### Tarea 8.1: Emisión Directa de Factura a Crédito
 1. **Acción inicial:** Hacer clic en el botón superior derecho **`+ NUEVA FACTURA DIRECTA`**.
