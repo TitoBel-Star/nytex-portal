@@ -42,6 +42,65 @@ const getOtherBranchesStock = (item, currentBranch) => {
     .map(([bName, qty]) => ({ branch: bName, stock: Number(qty) || 0 }));
 };
 
+const normalizeSearchText = (str) =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const highlightPartnerMatch = (text, query) => {
+  const source = String(text || '');
+  const terms = normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
+  if (!source || terms.length === 0) return source;
+
+  const chars = Array.from(source);
+  const normChars = chars.map(ch =>
+    ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  );
+  const normString = normChars.join('');
+  const posToCharIdx = [];
+  normChars.forEach((nc, charIdx) => {
+    for (let k = 0; k < nc.length; k++) posToCharIdx.push(charIdx);
+  });
+
+  const matchedFlags = new Array(chars.length).fill(false);
+  terms.forEach(term => {
+    let start = 0;
+    while (start < normString.length) {
+      const idx = normString.indexOf(term, start);
+      if (idx === -1) break;
+      for (let p = idx; p < idx + term.length; p++) {
+        if (posToCharIdx[p] !== undefined) matchedFlags[posToCharIdx[p]] = true;
+      }
+      start = idx + term.length;
+    }
+  });
+
+  const segments = [];
+  let i = 0;
+  while (i < chars.length) {
+    const isMatch = matchedFlags[i];
+    let chunk = chars[i];
+    let j = i + 1;
+    while (j < chars.length && matchedFlags[j] === isMatch) {
+      chunk += chars[j];
+      j++;
+    }
+    segments.push({ text: chunk, match: isMatch });
+    i = j;
+  }
+
+  return segments.map((seg, idx) =>
+    seg.match ? (
+      <mark key={idx} className="bg-yellow-200 text-blue-950 font-extrabold rounded px-0.5">
+        {seg.text}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{seg.text}</React.Fragment>
+    )
+  );
+};
+
 export default function Ventas() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
@@ -57,6 +116,10 @@ export default function Ventas() {
   const [selectedBranch, setSelectedBranch] = useState(DEFAULT_BRANCHES[0]);
   const [deliveryMode, setDeliveryMode] = useState('logistica'); // 'logistica' | 'mostrador' | 'mixto'
   const [selectedPartnerCode, setSelectedPartnerCode] = useState('');
+  const [partnerSearchQuery, setPartnerSearchQuery] = useState('');
+  const [partnerDropdownOpen, setPartnerDropdownOpen] = useState(false);
+  const [partnerFilterOnlyClients, setPartnerFilterOnlyClients] = useState(false);
+  const [partnerActiveIndex, setPartnerActiveIndex] = useState(0);
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('Crédito 30 días');
   const [paymentMethod, setPaymentMethod] = useState('Crédito en Cuenta');
@@ -81,6 +144,8 @@ export default function Ventas() {
   const partnerInitializedRef = useRef(false);
   const createModalOpenRef = useRef(false);
   const deliveryModeRef = useRef('logistica');
+  const partnerContainerRef = useRef(null);
+  const partnerInputRef = useRef(null);
 
   useEffect(() => {
     createModalOpenRef.current = createModalOpen;
@@ -90,18 +155,35 @@ export default function Ventas() {
     deliveryModeRef.current = deliveryMode;
   }, [deliveryMode]);
 
+  useEffect(() => {
+    const handleClickOutsidePartner = (event) => {
+      if (partnerContainerRef.current && !partnerContainerRef.current.contains(event.target)) {
+        setPartnerDropdownOpen(false);
+        setPartnerSearchQuery('');
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutsidePartner);
+    return () => document.removeEventListener('mousedown', handleClickOutsidePartner);
+  }, []);
+
   const getMostradorPoint = (br) => `Mostrador / Caja (${br || DEFAULT_BRANCHES[0]})`;
   const getMixtoPoint = (br) => `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${br || DEFAULT_BRANCHES[0]})`;
 
   const resetOrderForm = (partnerList = partners, branchList = branches) => {
     const defaultBr = (branchList && branchList.length > 0 ? branchList[0] : DEFAULT_BRANCHES[0]);
-    const defaultPartner = (partnerList && partnerList.length > 0) ? partnerList[0] : null;
+    const defaultPartner = (partnerList && partnerList.length > 0)
+      ? (partnerList.find(p => String(p.type || '').toLowerCase().includes('cliente')) || partnerList[0])
+      : null;
     setSelectedBranch(defaultBr);
     setDeliveryMode('logistica');
     setPaymentTerms('Crédito 30 días');
     setPaymentMethod('Crédito en Cuenta');
     setAmountReceived('');
     setSelectedPartnerCode(defaultPartner ? defaultPartner.code : '');
+    setPartnerSearchQuery('');
+    setPartnerDropdownOpen(false);
+    setPartnerFilterOnlyClients(false);
+    setPartnerActiveIndex(0);
     // En modalidad Logística (Domicilio), toma la dirección de Business Partners si existe; si no, queda vacía para digitarla
     setDeliveryAddress(defaultPartner?.address ? String(defaultPartner.address).trim() : '');
     setItems([]);
@@ -141,9 +223,10 @@ export default function Ventas() {
         // Solo inicializar cliente/dirección la primera vez y NUNCA sobrescribir durante el polling o con el modal abierto
         if (dataPartners.length > 0 && !partnerInitializedRef.current && !createModalOpenRef.current) {
           partnerInitializedRef.current = true;
-          setSelectedPartnerCode(dataPartners[0].code);
+          const initialPartner = dataPartners.find(p => String(p.type || '').toLowerCase().includes('cliente')) || dataPartners[0];
+          setSelectedPartnerCode(initialPartner.code);
           if (deliveryModeRef.current === 'logistica') {
-            setDeliveryAddress(dataPartners[0].address ? String(dataPartners[0].address).trim() : '');
+            setDeliveryAddress(initialPartner.address ? String(initialPartner.address).trim() : '');
           }
         }
       }
@@ -232,13 +315,104 @@ export default function Ventas() {
     };
   }, []);
 
-  const handlePartnerChange = (e) => {
-    const code = e.target.value;
-    setSelectedPartnerCode(code);
-    const p = partners.find(part => part.code === code);
+  const selectedPartner = useMemo(() => {
+    return partners.find(p => p.code === selectedPartnerCode) || null;
+  }, [partners, selectedPartnerCode]);
+
+  const clientOnlyCount = useMemo(() => {
+    return partners.filter(p => String(p.type || '').toLowerCase().includes('cliente')).length;
+  }, [partners]);
+
+  const filteredPartners = useMemo(() => {
+    const baseList = partnerFilterOnlyClients
+      ? partners.filter(p => String(p.type || '').toLowerCase().includes('cliente'))
+      : partners;
+
+    const rawQ = normalizeSearchText(partnerSearchQuery).trim();
+    if (!rawQ) {
+      return [...baseList].sort((a, b) => {
+        const aIsClient = String(a.type || '').toLowerCase().includes('cliente') ? 0 : 1;
+        const bIsClient = String(b.type || '').toLowerCase().includes('cliente') ? 0 : 1;
+        if (aIsClient !== bIsClient) return aIsClient - bIsClient;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+      });
+    }
+
+    const terms = rawQ.split(/\s+/).filter(Boolean);
+    const hasDigitOrDash = /[\d-]/.test(rawQ);
+
+    // Filtrar por nombre del cliente (y por código/NIT si digita números o guiones)
+    let matches = baseList.filter(p => {
+      const nameNorm = normalizeSearchText(p.name);
+      const codeNorm = normalizeSearchText(p.code);
+      const taxNorm = normalizeSearchText(p.taxId);
+      const target = hasDigitOrDash ? `${nameNorm} ${codeNorm} ${taxNorm}` : nameNorm;
+      return terms.every(t => target.includes(t));
+    });
+
+    // Respaldo: si no coincide ningún nombre con letras puras (ej. "bp" o "prv"), buscar en código/NIT
+    if (matches.length === 0 && !hasDigitOrDash) {
+      matches = baseList.filter(p => {
+        const codeNorm = normalizeSearchText(p.code);
+        const taxNorm = normalizeSearchText(p.taxId);
+        const target = `${codeNorm} ${taxNorm}`;
+        return terms.every(t => target.includes(t));
+      });
+    }
+
+    const scorePartner = (p) => {
+      const nameNorm = normalizeSearchText(p.name);
+      if (nameNorm.startsWith(rawQ)) return 0;
+      const words = nameNorm.split(/[\s,.-]+/);
+      if (words.some(w => w.startsWith(rawQ))) return 1;
+      if (nameNorm.includes(rawQ)) return 2;
+      return 3;
+    };
+
+    return [...matches].sort((a, b) => {
+      const sa = scorePartner(a);
+      const sb = scorePartner(b);
+      if (sa !== sb) return sa - sb;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+    });
+  }, [partners, partnerSearchQuery, partnerFilterOnlyClients]);
+
+  const handleSelectPartner = (partner) => {
+    if (!partner) return;
+    setSelectedPartnerCode(partner.code);
+    setPartnerSearchQuery('');
+    setPartnerDropdownOpen(false);
+    setPartnerActiveIndex(0);
     // Solo actualizar dirección desde Business Partners si la modalidad es Envío por Logística (Domicilio)
     if (deliveryMode === 'logistica') {
-      setDeliveryAddress(p?.address ? String(p.address).trim() : '');
+      setDeliveryAddress(partner.address ? String(partner.address).trim() : '');
+    }
+  };
+
+  const handlePartnerKeyDown = (e) => {
+    if (!partnerDropdownOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+      e.preventDefault();
+      setPartnerDropdownOpen(true);
+      setPartnerActiveIndex(0);
+      return;
+    }
+    if (!partnerDropdownOpen) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setPartnerActiveIndex(prev => (filteredPartners.length > 0 ? (prev + 1) % filteredPartners.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setPartnerActiveIndex(prev => (filteredPartners.length > 0 ? (prev - 1 + filteredPartners.length) % filteredPartners.length : 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredPartners.length > 0) {
+        const chosen = filteredPartners[Math.min(partnerActiveIndex, filteredPartners.length - 1)];
+        handleSelectPartner(chosen);
+      }
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      setPartnerDropdownOpen(false);
+      setPartnerSearchQuery('');
     }
   };
 
@@ -1189,22 +1363,242 @@ export default function Ventas() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Cliente (Business Partner)</label>
-                    <select
-                      value={selectedPartnerCode}
-                      onChange={handlePartnerChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 focus:outline-none focus:border-blue-600"
-                    >
-                      {partners.map(p => (
-                        <option key={p.code} value={p.code}>
-                          {p.name} ({p.code}) - {p.type}
-                        </option>
-                      ))}
-                    </select>
+                  {/* BUSCADOR PREDICTIVO DE CLIENTE (BUSINESS PARTNER) */}
+                  <div ref={partnerContainerRef} className="relative">
+                    <div className="flex items-center justify-between gap-2 mb-1 min-h-[20px]">
+                      <label className="block text-xs font-bold text-gray-700 uppercase">
+                        Cliente (Business Partner)
+                      </label>
+                      {selectedPartner && (
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border truncate max-w-[160px] ${
+                          String(selectedPartner.type || '').toLowerCase().includes('cliente')
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}>
+                          {selectedPartner.code} • {selectedPartner.type}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none">
+                        🔎
+                      </span>
+                      <input
+                        ref={partnerInputRef}
+                        type="text"
+                        autoComplete="off"
+                        value={
+                          partnerDropdownOpen
+                            ? partnerSearchQuery
+                            : (selectedPartner ? `${selectedPartner.name} (${selectedPartner.code})` : '')
+                        }
+                        onFocus={() => {
+                          setPartnerDropdownOpen(true);
+                          setPartnerActiveIndex(0);
+                        }}
+                        onClick={() => {
+                          if (!partnerDropdownOpen) {
+                            setPartnerDropdownOpen(true);
+                            setPartnerActiveIndex(0);
+                          }
+                        }}
+                        onChange={(e) => {
+                          setPartnerSearchQuery(e.target.value);
+                          setPartnerActiveIndex(0);
+                          if (!partnerDropdownOpen) setPartnerDropdownOpen(true);
+                        }}
+                        onKeyDown={handlePartnerKeyDown}
+                        placeholder={
+                          selectedPartner
+                            ? `Escriba letra(s) para buscar... (Actual: ${selectedPartner.name})`
+                            : 'Escriba una o varias letras para buscar cliente...'
+                        }
+                        className={`w-full pl-8 pr-14 py-2 border rounded-lg text-sm transition focus:outline-none ${
+                          partnerDropdownOpen
+                            ? 'border-blue-600 ring-2 ring-blue-500/20 bg-white text-gray-900 font-semibold'
+                            : 'border-gray-300 bg-white text-gray-800 hover:border-blue-400'
+                        }`}
+                      />
+
+                      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                        {(partnerSearchQuery || partnerDropdownOpen) && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (partnerSearchQuery) {
+                                setPartnerSearchQuery('');
+                                setPartnerActiveIndex(0);
+                                partnerInputRef.current?.focus();
+                              } else {
+                                setPartnerDropdownOpen(false);
+                              }
+                            }}
+                            title={partnerSearchQuery ? 'Limpiar búsqueda' : 'Cerrar lista'}
+                            className="w-5 h-5 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-xs font-bold cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            if (partnerDropdownOpen) {
+                              setPartnerDropdownOpen(false);
+                              setPartnerSearchQuery('');
+                            } else {
+                              setPartnerDropdownOpen(true);
+                              setPartnerActiveIndex(0);
+                              partnerInputRef.current?.focus();
+                            }
+                          }}
+                          title="Mostrar u ocultar lista de clientes"
+                          className="w-5 h-5 flex items-center justify-center rounded text-gray-500 hover:text-blue-700 hover:bg-blue-50 text-xs cursor-pointer"
+                        >
+                          {partnerDropdownOpen ? '▴' : '▾'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Desplegable de coincidencias en tiempo real */}
+                    {partnerDropdownOpen && (
+                      <div className="absolute left-0 top-full mt-1 w-full sm:w-[460px] max-w-[calc(100vw-3rem)] bg-white border-2 border-blue-500 rounded-xl shadow-2xl z-50 overflow-hidden">
+                        {/* Cabecera con contador y filtro rápido */}
+                        <div className="px-3 py-2 bg-slate-50 border-b border-gray-200 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-slate-600 truncate">
+                            {partnerSearchQuery.trim()
+                              ? `Coincidencias para "${partnerSearchQuery.trim()}" (${filteredPartners.length})`
+                              : `Seleccione o escriba para filtrar (${filteredPartners.length})`}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                setPartnerFilterOnlyClients(false);
+                                setPartnerActiveIndex(0);
+                              }}
+                              className={`px-2 py-0.5 rounded font-bold transition cursor-pointer ${
+                                !partnerFilterOnlyClients
+                                  ? 'bg-blue-600 text-white'
+                                  : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              Todos ({partners.length})
+                            </button>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                setPartnerFilterOnlyClients(true);
+                                setPartnerActiveIndex(0);
+                              }}
+                              className={`px-2 py-0.5 rounded font-bold transition cursor-pointer ${
+                                partnerFilterOnlyClients
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              Solo Clientes ({clientOnlyCount})
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Lista de coincidencias */}
+                        <div className="max-h-64 overflow-y-auto divide-y divide-gray-100">
+                          {filteredPartners.length === 0 ? (
+                            <div className="p-4 text-center text-xs text-gray-500 space-y-2">
+                              <div>
+                                No se encontraron clientes con <strong>"{partnerSearchQuery}"</strong>
+                                {partnerFilterOnlyClients ? ' en "Solo Clientes"' : ''}.
+                              </div>
+                              <div className="flex items-center justify-center gap-2">
+                                {partnerSearchQuery && (
+                                  <button
+                                    type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => {
+                                      setPartnerSearchQuery('');
+                                      partnerInputRef.current?.focus();
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold border border-blue-200 cursor-pointer"
+                                  >
+                                    Limpiar texto
+                                  </button>
+                                )}
+                                {partnerFilterOnlyClients && (
+                                  <button
+                                    type="button"
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => setPartnerFilterOnlyClients(false)}
+                                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-300 cursor-pointer"
+                                  >
+                                    Buscar en Todos
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            filteredPartners.map((p, idx) => {
+                              const isSelected = p.code === selectedPartnerCode;
+                              const isActive = idx === partnerActiveIndex;
+                              const isClientType = String(p.type || '').toLowerCase().includes('cliente');
+                              return (
+                                <button
+                                  key={p.code}
+                                  type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onMouseEnter={() => setPartnerActiveIndex(idx)}
+                                  onClick={() => handleSelectPartner(p)}
+                                  className={`w-full text-left px-3 py-2.5 transition flex items-start justify-between gap-2 cursor-pointer ${
+                                    isActive
+                                      ? 'bg-blue-50'
+                                      : isSelected
+                                      ? 'bg-emerald-50/60'
+                                      : 'hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-bold text-gray-900 leading-snug">
+                                      {highlightPartnerMatch(p.name, partnerSearchQuery)}
+                                    </div>
+                                    <div className="flex items-center flex-wrap gap-1.5 mt-0.5 text-[10px] text-gray-500">
+                                      <span className="font-mono font-bold text-blue-900 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                                        {highlightPartnerMatch(p.code, partnerSearchQuery)}
+                                      </span>
+                                      <span className={`font-bold px-1.5 py-0.2 rounded border ${
+                                        isClientType
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                          : 'bg-gray-100 text-gray-600 border-gray-200'
+                                      }`}>
+                                        {p.type}
+                                      </span>
+                                      {p.taxId && (
+                                        <span className="font-mono text-gray-400">
+                                          NIT: {highlightPartnerMatch(p.taxId, partnerSearchQuery)}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {isSelected && (
+                                    <span className="shrink-0 text-[10px] font-extrabold text-emerald-700 bg-emerald-100 border border-emerald-300 px-1.5 py-0.5 rounded-full">
+                                      ✓ Actual
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Condiciones de Pago</label>
+                    <div className="flex items-center mb-1 min-h-[20px]">
+                      <label className="block text-xs font-bold text-gray-700 uppercase">Condiciones de Pago</label>
+                    </div>
                     <select
                       value={paymentTerms}
                       onChange={(e) => {
