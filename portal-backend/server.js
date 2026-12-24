@@ -3009,6 +3009,37 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
   }
 });
 
+function parseCreditDaysFromTerms(terms, fallbackDays = 30) {
+  if (typeof terms === 'number' && Number.isFinite(terms) && terms >= 0) {
+    return Math.floor(terms);
+  }
+  const str = String(terms || '').trim().toLowerCase();
+  if (!str) return fallbackDays;
+  if (str.includes('contado') || str.includes('inmediato') || str.includes('anticipado')) {
+    return 0;
+  }
+  const numMatch = str.match(/(\d+)/);
+  if (numMatch) {
+    const parsed = parseInt(numMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return fallbackDays;
+}
+
+function addDaysToIsoDate(isoDateStr, days) {
+  const safeDays = Number.isFinite(Number(days)) ? Math.max(0, Math.floor(Number(days))) : 0;
+  const parts = String(isoDateStr || '').split('-').map(n => parseInt(n, 10));
+  let base;
+  if (parts.length === 3 && parts.every(n => Number.isFinite(n))) {
+    base = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  } else {
+    const now = new Date();
+    base = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  }
+  base.setUTCDate(base.getUTCDate() + safeDays);
+  return base.toISOString().split('T')[0];
+}
+
 // Facturación de Venta: Genera CxC Y Póliza Contable de Diario/Ingreso Estimado
 app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
   try {
@@ -3071,26 +3102,26 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
       console.error('[CRM Invoice Sync Warning]:', syncErr.message);
     }
 
-    const today = new Date();
-    const dueDate = new Date();
-    dueDate.setDate(today.getDate() + 30);
+    const bp = await BusinessPartner.findOne({ where: { code: order.clientCode } });
+    const creditDays = parseCreditDaysFromTerms(order.paymentTerms || bp?.paymentTerms, 30);
+    const issueDate = new Date().toISOString().split('T')[0];
+    const dueDate = addDaysToIsoDate(issueDate, creditDays);
 
     const newReceivable = await AccountReceivable.create({
       invoiceCode,
       orderCode,
       clientCode: order.clientCode,
       clientName: order.clientName,
-      issueDate: today.toISOString().split('T')[0],
-      dueDate: dueDate.toISOString().split('T')[0],
+      issueDate,
+      dueDate,
       totalAmount: order.total,
       paidAmount: 0,
       balance: order.total,
-      creditDays: 30,
+      creditDays,
       status: 'Al Corriente',
       paymentsLog: []
     });
 
-    const bp = await BusinessPartner.findOne({ where: { code: order.clientCode } });
     if (bp) {
       bp.balance = (bp.balance || 0) + order.total;
       await bp.save();
@@ -3111,7 +3142,7 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Factura ${invoiceCode} emitida exitosamente. Se integró a CxC ($${order.total.toLocaleString()} USD) y se generó la Póliza Contable ${autoEntry.entryCode}.`,
+      message: `Factura ${invoiceCode} emitida exitosamente. Se integró a CxC ($${order.total.toLocaleString()} USD, plazo: ${creditDays === 0 ? 'Contado' : `${creditDays} días`}, vence ${dueDate}) y se generó la Póliza Contable ${autoEntry.entryCode}.`,
       order,
       invoice: newReceivable,
       journalEntry: autoEntry
@@ -3311,7 +3342,26 @@ app.post('/api/logistica/shipments/:trackingCode/advance', async (req, res) => {
 
 app.get('/api/cxc/invoices', async (req, res) => {
   try {
-    const invoices = await AccountReceivable.findAll({ order: [['id', 'DESC']] });
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const [invoices, orders] = await Promise.all([
+      AccountReceivable.findAll({ order: [['id', 'DESC']] }),
+      SaleOrder.findAll({ attributes: ['orderCode', 'paymentTerms'] })
+    ]);
+    const orderTermsMap = new Map(orders.map(o => [o.orderCode, o.paymentTerms]));
+
+    for (const inv of invoices) {
+      const orderTerms = orderTermsMap.get(inv.orderCode);
+      if (orderTerms) {
+        const expectedDays = parseCreditDaysFromTerms(orderTerms, 30);
+        const expectedDueDate = addDaysToIsoDate(inv.issueDate, expectedDays);
+        if (inv.creditDays !== expectedDays || inv.dueDate !== expectedDueDate) {
+          inv.creditDays = expectedDays;
+          inv.dueDate = expectedDueDate;
+          await inv.save();
+        }
+      }
+    }
+
     res.json(invoices);
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -3333,21 +3383,21 @@ app.post('/api/cxc/invoices', async (req, res) => {
     const invoiceCode = `FAC-2026-${String(cxcCount + 1).padStart(4, '0')}`;
     const orderCode = `DIR-${String(cxcCount + 1).padStart(4, '0')}`;
 
-    const today = new Date();
-    const dueDate = new Date();
-    dueDate.setDate(today.getDate() + 30);
+    const creditDays = parseCreditDaysFromTerms(paymentTerms, 30);
+    const issueDate = new Date().toISOString().split('T')[0];
+    const dueDate = addDaysToIsoDate(issueDate, creditDays);
 
     const newReceivable = await AccountReceivable.create({
       invoiceCode,
       orderCode,
       clientCode: clientCode || 'CLI-001',
       clientName: clientName || 'Cliente General',
-      issueDate: today.toISOString().split('T')[0],
-      dueDate: dueDate.toISOString().split('T')[0],
+      issueDate,
+      dueDate,
       totalAmount: total,
       paidAmount: 0,
       balance: total,
-      creditDays: 30,
+      creditDays,
       status: 'Al Corriente',
       paymentsLog: []
     });

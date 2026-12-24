@@ -47,9 +47,9 @@ export default function CxcView() {
   const fetchInvoices = async () => {
     try {
       const [resInv, resBp, resCat] = await Promise.all([
-        fetch('/api/cxc/invoices'),
-        fetch('/api/business-partners'),
-        fetch('/api/inventario/items')
+        fetch(`/api/cxc/invoices?_t=${Date.now()}`, { cache: 'no-store' }),
+        fetch('/api/business-partners', { cache: 'no-store' }),
+        fetch('/api/inventario/items', { cache: 'no-store' })
       ]);
       if (resInv.ok) {
         const data = await resInv.json();
@@ -357,7 +357,9 @@ export default function CxcView() {
                       </td>
                       <td className="px-6 py-4 text-xs text-gray-600">
                         📅 {inv.dueDate}
-                        <div className="text-gray-400 text-[11px]">Plazo: {inv.creditDays} días</div>
+                        <div className="text-gray-400 text-[11px]">
+                          {Number(inv.creditDays) === 0 ? 'Plazo: Contado (0 días)' : `Plazo: ${inv.creditDays} días`}
+                        </div>
                       </td>
                       <td className="px-6 py-4 text-right font-semibold text-gray-800">
                         ${inv.totalAmount.toLocaleString('es-MX', { minimumFractionDigits: 2 })}
