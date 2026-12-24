@@ -739,6 +739,65 @@ const normalizeDealsList = (list) => {
   });
 };
 
+const normalizeSearchText = (str) =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+const highlightPartnerMatch = (text, query) => {
+  const source = String(text || '');
+  const terms = normalizeSearchText(query).trim().split(/\s+/).filter(Boolean);
+  if (!source || terms.length === 0) return source;
+
+  const chars = Array.from(source);
+  const normChars = chars.map(ch =>
+    ch.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  );
+  const normString = normChars.join('');
+  const posToCharIdx = [];
+  normChars.forEach((nc, charIdx) => {
+    for (let k = 0; k < nc.length; k++) posToCharIdx.push(charIdx);
+  });
+
+  const matchedFlags = new Array(chars.length).fill(false);
+  terms.forEach(term => {
+    let start = 0;
+    while (start < normString.length) {
+      const idx = normString.indexOf(term, start);
+      if (idx === -1) break;
+      for (let p = idx; p < idx + term.length; p++) {
+        if (posToCharIdx[p] !== undefined) matchedFlags[posToCharIdx[p]] = true;
+      }
+      start = idx + term.length;
+    }
+  });
+
+  const segments = [];
+  let i = 0;
+  while (i < chars.length) {
+    const isMatch = matchedFlags[i];
+    let chunk = chars[i];
+    let j = i + 1;
+    while (j < chars.length && matchedFlags[j] === isMatch) {
+      chunk += chars[j];
+      j++;
+    }
+    segments.push({ text: chunk, match: isMatch });
+    i = j;
+  }
+
+  return segments.map((seg, idx) =>
+    seg.match ? (
+      <mark key={idx} className="bg-yellow-200 text-blue-950 font-extrabold rounded px-0.5">
+        {seg.text}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{seg.text}</React.Fragment>
+    )
+  );
+};
+
 const CrmDashboardView = () => {
   const navigate = useNavigate();
   const [deals, setDeals] = useState(() => {
@@ -861,6 +920,71 @@ const CrmDashboardView = () => {
   const [salesOrdersByCode, setSalesOrdersByCode] = useState({});
   const [partnerMode, setPartnerMode] = useState('catalog'); // 'catalog' | 'manual'
   const [selectedPartnerCode, setSelectedPartnerCode] = useState('');
+  const [partnerSearchQuery, setPartnerSearchQuery] = useState('');
+  const [partnerDropdownOpen, setPartnerDropdownOpen] = useState(false);
+  const [partnerFilterOnlyClients, setPartnerFilterOnlyClients] = useState(false);
+  const [partnerActiveIndex, setPartnerActiveIndex] = useState(0);
+  const partnerContainerRef = useRef(null);
+  const partnerInputRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutsidePartner = (event) => {
+      if (partnerContainerRef.current && !partnerContainerRef.current.contains(event.target)) {
+        setPartnerDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutsidePartner);
+    return () => document.removeEventListener('mousedown', handleClickOutsidePartner);
+  }, []);
+
+  const clientOnlyPartnersCount = useMemo(() => {
+    return businessPartners.filter(bp => String(bp.type || '').toLowerCase().includes('cliente')).length;
+  }, [businessPartners]);
+
+  const filteredBusinessPartners = useMemo(() => {
+    const baseList = partnerFilterOnlyClients
+      ? businessPartners.filter(bp => String(bp.type || '').toLowerCase().includes('cliente'))
+      : businessPartners;
+
+    const rawQ = normalizeSearchText(partnerSearchQuery).trim();
+    if (!rawQ) {
+      return [...baseList].sort((a, b) => {
+        const aIsClient = String(a.type || '').toLowerCase().includes('cliente') ? 0 : 1;
+        const bIsClient = String(b.type || '').toLowerCase().includes('cliente') ? 0 : 1;
+        if (aIsClient !== bIsClient) return aIsClient - bIsClient;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+      });
+    }
+
+    const terms = rawQ.split(/\s+/).filter(Boolean);
+    const matches = baseList.filter(bp => {
+      const searchable = normalizeSearchText(
+        `${bp.name || ''} ${bp.code || ''} ${bp.taxId || ''} ${bp.contactName || ''} ${bp.phone || ''} ${bp.email || ''} ${bp.type || ''}`
+      );
+      return terms.every(t => searchable.includes(t));
+    });
+
+    const scorePartner = (bp) => {
+      const nameNorm = normalizeSearchText(bp.name);
+      const codeNorm = normalizeSearchText(bp.code);
+      if (nameNorm.startsWith(rawQ)) return 0;
+      const words = nameNorm.split(/[\s,.-]+/);
+      if (words.some(w => w.startsWith(rawQ))) return 1;
+      if (codeNorm.startsWith(rawQ)) return 2;
+      if (nameNorm.includes(rawQ) || codeNorm.includes(rawQ)) return 3;
+      return 4;
+    };
+
+    return [...matches].sort((a, b) => {
+      const sa = scorePartner(a);
+      const sb = scorePartner(b);
+      if (sa !== sb) return sa - sb;
+      const aIsClient = String(a.type || '').toLowerCase().includes('cliente') ? 0 : 1;
+      const bIsClient = String(b.type || '').toLowerCase().includes('cliente') ? 0 : 1;
+      if (aIsClient !== bIsClient) return aIsClient - bIsClient;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+    });
+  }, [businessPartners, partnerSearchQuery, partnerFilterOnlyClients]);
 
   // Modal Crear Oportunidad
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -2908,6 +3032,10 @@ const CrmDashboardView = () => {
   const handleOpenModal = () => {
     setPartnerMode('catalog');
     setSelectedPartnerCode('');
+    setPartnerSearchQuery('');
+    setPartnerDropdownOpen(false);
+    setPartnerFilterOnlyClients(false);
+    setPartnerActiveIndex(0);
     setCreateModalTab('datos');
     setNewDealQuote({
       paymentTerms: 'Contado',
@@ -2982,24 +3110,65 @@ const CrmDashboardView = () => {
     setFormData(prev => ({ ...prev, value: totalQuote > 0 ? String(totalQuote) : '' }));
   };
 
-  // Selección de un Business Partner del Catálogo
-  const handleSelectPartner = (e) => {
-    const code = e.target.value;
-    setSelectedPartnerCode(code);
-    if (!code) {
+  // Selección de un Business Partner del Catálogo (desde buscador predictivo o select)
+  const handleSelectPartnerObject = (partner) => {
+    if (!partner) {
+      setSelectedPartnerCode('');
+      setPartnerSearchQuery('');
+      setPartnerDropdownOpen(false);
+      setPartnerActiveIndex(0);
       setFormData(prev => ({ ...prev, company: '', partnerCode: '' }));
       return;
     }
+    partnerInputRef.current?.blur();
+    setSelectedPartnerCode(partner.code);
+    setPartnerSearchQuery('');
+    setPartnerDropdownOpen(false);
+    setPartnerActiveIndex(0);
+    setFormData(prev => ({
+      ...prev,
+      company: partner.name,
+      partnerCode: partner.code,
+      contact: partner.contactName || prev.contact,
+      email: partner.email || prev.email,
+      phone: partner.phone || prev.phone
+    }));
+  };
+
+  const handleSelectPartner = (e) => {
+    const code = e.target.value;
+    if (!code) {
+      handleSelectPartnerObject(null);
+      return;
+    }
     const partner = businessPartners.find(p => p.code === code);
-    if (partner) {
-      setFormData(prev => ({
-        ...prev,
-        company: partner.name,
-        partnerCode: partner.code,
-        contact: partner.contactName || prev.contact,
-        email: partner.email || prev.email,
-        phone: partner.phone || prev.phone
-      }));
+    if (partner) handleSelectPartnerObject(partner);
+  };
+
+  const handlePartnerSearchKeyDown = (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!partnerDropdownOpen) {
+        setPartnerDropdownOpen(true);
+        setPartnerActiveIndex(0);
+      } else if (filteredBusinessPartners.length > 0) {
+        setPartnerActiveIndex(prev => (prev + 1) % filteredBusinessPartners.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (filteredBusinessPartners.length > 0) {
+        setPartnerActiveIndex(prev => (prev - 1 + filteredBusinessPartners.length) % filteredBusinessPartners.length);
+      }
+    } else if (e.key === 'Enter' && partnerDropdownOpen) {
+      e.preventDefault();
+      if (filteredBusinessPartners.length > 0) {
+        const chosen = filteredBusinessPartners[Math.min(partnerActiveIndex, filteredBusinessPartners.length - 1)];
+        handleSelectPartnerObject(chosen);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      partnerInputRef.current?.blur();
+      setPartnerDropdownOpen(false);
     }
   };
 
@@ -7845,6 +8014,8 @@ const CrmDashboardView = () => {
                       onClick={() => {
                         setPartnerMode('manual');
                         setSelectedPartnerCode('');
+                        setPartnerSearchQuery('');
+                        setPartnerDropdownOpen(false);
                       }}
                       className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 ${
                         partnerMode === 'manual'
@@ -7858,21 +8029,233 @@ const CrmDashboardView = () => {
                   </div>
                 </div>
 
-                {/* Vista Pestaña 1: Catálogo de Business Partners */}
+                {/* Vista Pestaña 1: Catálogo de Business Partners con Buscador Predictivo en Tiempo Real */}
                 {partnerMode === 'catalog' ? (
                   <div className="space-y-2">
-                    <select
-                      value={selectedPartnerCode}
-                      onChange={handleSelectPartner}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#006EAD] text-sm font-medium"
-                    >
-                      <option value="">-- Seleccionar Socio de Negocio registrado en NyTEX --</option>
-                      {businessPartners.map(bp => (
-                        <option key={bp.code} value={bp.code}>
-                          [{bp.code}] {bp.name} — ({bp.type || 'Socio'})
-                        </option>
-                      ))}
-                    </select>
+                    <div ref={partnerContainerRef} className="relative">
+                      <div className="relative flex items-center">
+                        <span className="absolute left-3 text-[#006EAD] text-xs pointer-events-none">
+                          <i className="fas fa-search"></i>
+                        </span>
+                        <input
+                          ref={partnerInputRef}
+                          type="text"
+                          autoComplete="off"
+                          value={partnerSearchQuery}
+                          onFocus={() => {
+                            setPartnerDropdownOpen(true);
+                            setPartnerActiveIndex(0);
+                          }}
+                          onChange={(e) => {
+                            setPartnerSearchQuery(e.target.value);
+                            setPartnerActiveIndex(0);
+                            setPartnerDropdownOpen(true);
+                          }}
+                          onKeyDown={handlePartnerSearchKeyDown}
+                          placeholder={
+                            selectedPartnerCode
+                              ? `Buscar otro cliente/socio (actual: [${selectedPartnerCode}] ${formData.company})...`
+                              : 'Escriba una letra, varias o un número (nombre, código BP/PRV, NIT, teléfono)...'
+                          }
+                          className={`w-full pl-9 pr-16 py-2.5 border-2 rounded-lg bg-white text-sm font-medium text-gray-900 placeholder-gray-400 focus:outline-none transition ${
+                            partnerDropdownOpen
+                              ? 'border-[#006EAD] ring-2 ring-[#006EAD]/20'
+                              : 'border-gray-300 hover:border-[#006EAD]/60'
+                          }`}
+                        />
+                        <div className="absolute right-2 flex items-center gap-1">
+                          {partnerSearchQuery && (
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={() => {
+                                setPartnerSearchQuery('');
+                                setPartnerActiveIndex(0);
+                                setPartnerDropdownOpen(true);
+                                partnerInputRef.current?.focus();
+                              }}
+                              title="Limpiar búsqueda"
+                              className="w-6 h-6 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-xs font-bold cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (partnerDropdownOpen) {
+                                setPartnerDropdownOpen(false);
+                                partnerInputRef.current?.blur();
+                              } else {
+                                setPartnerDropdownOpen(true);
+                                setPartnerActiveIndex(0);
+                                partnerInputRef.current?.focus();
+                              }
+                            }}
+                            title={partnerDropdownOpen ? 'Cerrar lista' : 'Desplegar catálogo de socios'}
+                            className="w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:text-[#006EAD] hover:bg-blue-50 text-xs transition cursor-pointer"
+                          >
+                            <i className={`fas ${partnerDropdownOpen ? 'fa-chevron-up' : 'fa-chevron-down'}`}></i>
+                          </button>
+                        </div>
+                      </div>
+
+                      {partnerDropdownOpen && (
+                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border-2 border-[#006EAD] rounded-xl shadow-2xl z-50 overflow-hidden">
+                          {/* Cabecera con contador y filtro rápido */}
+                          <div className="px-3 py-2 bg-slate-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-bold text-slate-600">
+                              {partnerSearchQuery.trim()
+                                ? `Coincidencias para "${partnerSearchQuery.trim()}" (${filteredBusinessPartners.length})`
+                                : `Socios registrados en NyTEX (${filteredBusinessPartners.length})`}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  setPartnerFilterOnlyClients(false);
+                                  setPartnerActiveIndex(0);
+                                  partnerInputRef.current?.focus();
+                                }}
+                                className={`px-2 py-0.5 rounded font-bold transition cursor-pointer ${
+                                  !partnerFilterOnlyClients
+                                    ? 'bg-[#006EAD] text-white'
+                                    : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-100'
+                                }`}
+                              >
+                                Todos ({businessPartners.length})
+                              </button>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  setPartnerFilterOnlyClients(true);
+                                  setPartnerActiveIndex(0);
+                                  partnerInputRef.current?.focus();
+                                }}
+                                className={`px-2 py-0.5 rounded font-bold transition cursor-pointer ${
+                                  partnerFilterOnlyClients
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-100'
+                                }`}
+                              >
+                                Solo Clientes ({clientOnlyPartnersCount})
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Lista filtrada en vivo */}
+                          <div className="max-h-60 overflow-y-auto divide-y divide-gray-100">
+                            {filteredBusinessPartners.length === 0 ? (
+                              <div className="p-4 text-center text-xs text-gray-500 space-y-2.5">
+                                <div>
+                                  No se encontraron socios con <strong>"{partnerSearchQuery}"</strong>
+                                  {partnerFilterOnlyClients ? ' en "Solo Clientes"' : ''}.
+                                </div>
+                                <div className="flex flex-wrap items-center justify-center gap-2">
+                                  {partnerFilterOnlyClients && (
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() => {
+                                        setPartnerFilterOnlyClients(false);
+                                        setPartnerActiveIndex(0);
+                                        partnerInputRef.current?.focus();
+                                      }}
+                                      className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-300 cursor-pointer"
+                                    >
+                                      Buscar en Todos
+                                    </button>
+                                  )}
+                                  {partnerSearchQuery.trim() && (
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() => {
+                                        const manualName = partnerSearchQuery.trim();
+                                        setPartnerMode('manual');
+                                        setSelectedPartnerCode('');
+                                        setPartnerSearchQuery('');
+                                        setPartnerDropdownOpen(false);
+                                        setFormData(prev => ({ ...prev, company: manualName, partnerCode: '' }));
+                                      }}
+                                      className="px-2.5 py-1 rounded bg-blue-50 hover:bg-blue-100 text-[#006EAD] font-bold border border-blue-200 cursor-pointer"
+                                    >
+                                      + Usar "{partnerSearchQuery.trim()}" como Prospecto Manual
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              filteredBusinessPartners.map((bp, idx) => {
+                                const isSelected = bp.code === selectedPartnerCode;
+                                const isActive = idx === partnerActiveIndex;
+                                const isClientType = String(bp.type || '').toLowerCase().includes('cliente');
+                                return (
+                                  <button
+                                    key={bp.code}
+                                    type="button"
+                                    onMouseEnter={() => setPartnerActiveIndex(idx)}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSelectPartnerObject(bp);
+                                    }}
+                                    className={`w-full text-left px-3 py-2.5 transition flex items-start justify-between gap-2 cursor-pointer ${
+                                      isActive
+                                        ? 'bg-blue-50'
+                                        : isSelected
+                                        ? 'bg-emerald-50/70'
+                                        : 'hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-bold text-gray-900 leading-snug">
+                                        {highlightPartnerMatch(bp.name, partnerSearchQuery)}
+                                      </div>
+                                      <div className="flex items-center flex-wrap gap-1.5 mt-1 text-[10px] text-gray-500">
+                                        <span className="font-mono font-bold text-blue-900 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                                          {highlightPartnerMatch(bp.code, partnerSearchQuery)}
+                                        </span>
+                                        <span className={`font-bold px-1.5 py-0.2 rounded border ${
+                                          isClientType
+                                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                            : 'bg-gray-100 text-gray-600 border-gray-200'
+                                        }`}>
+                                          {bp.type || 'Socio'}
+                                        </span>
+                                        {bp.taxId && (
+                                          <span className="font-mono text-gray-500">
+                                            NIT: {highlightPartnerMatch(bp.taxId, partnerSearchQuery)}
+                                          </span>
+                                        )}
+                                        {bp.contactName && (
+                                          <span className="text-gray-500 truncate max-w-[180px]">
+                                            • {highlightPartnerMatch(bp.contactName, partnerSearchQuery)}
+                                          </span>
+                                        )}
+                                        {bp.phone && (
+                                          <span className="font-mono text-gray-400">
+                                            • {highlightPartnerMatch(bp.phone, partnerSearchQuery)}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    {isSelected && (
+                                      <span className="shrink-0 text-[10px] font-extrabold text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
+                                        ✓ Seleccionado
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
                     {selectedPartnerCode ? (
                       <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg text-xs text-emerald-800">
@@ -7884,8 +8267,8 @@ const CrmDashboardView = () => {
                         </div>
                         <button 
                           type="button" 
-                          onClick={() => { setSelectedPartnerCode(''); setFormData({ ...formData, company: '', partnerCode: '' }); }}
-                          className="text-emerald-700 hover:text-emerald-950 font-bold underline ml-2 text-[11px]"
+                          onClick={() => handleSelectPartnerObject(null)}
+                          className="text-emerald-700 hover:text-emerald-950 font-bold underline ml-2 text-[11px] cursor-pointer"
                         >
                           Limpiar
                         </button>
@@ -7893,7 +8276,7 @@ const CrmDashboardView = () => {
                     ) : (
                       <p className="text-[11px] text-gray-500 italic flex items-center gap-1.5">
                         <i className="fas fa-info-circle text-[#006EAD]"></i>
-                        <span>Al seleccionar un socio, se completarán automáticamente el nombre de la empresa, contacto, correo y teléfono.</span>
+                        <span>Escriba letras o números para filtrar en tiempo real; al seleccionar un socio, se completarán automáticamente empresa, contacto, correo y teléfono.</span>
                       </p>
                     )}
                   </div>
