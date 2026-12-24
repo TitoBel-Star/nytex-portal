@@ -50,8 +50,10 @@ export default function InventoryView() {
   const [newCategory, setNewCategory] = useState('Materia Prima');
   const [newStock, setNewStock] = useState(100);
   const [newMinStock, setNewMinStock] = useState(50);
+  const [newMaxStock, setNewMaxStock] = useState('');
   const [newUnit, setNewUnit] = useState('kg');
   const [newUnitCost, setNewUnitCost] = useState(120);
+  const [newSalePrice, setNewSalePrice] = useState('');
   const [newBranch, setNewBranch] = useState(DEFAULT_BRANCHES[0]);
   const [newWarehouse, setNewWarehouse] = useState('Almacén de Materias Primas');
   const [newLocation, setNewLocation] = useState('Rack A-05');
@@ -304,15 +306,17 @@ export default function InventoryView() {
       alert('No hay items para exportar.');
       return;
     }
-    const headers = ["SKU", "Nombre", "Categoría", "Existencia Actual", "Stock Mínimo", "Unidad", "Costo Unitario ($)", "Valor Total ($)", "Almacén", "Ubicación / Rack", "Estado"];
+    const headers = ["SKU", "Nombre", "Categoría", "Existencia Actual", "Stock Mínimo", "Stock Máximo", "Unidad", "Costo Unitario ($)", "Precio de Venta ($)", "Valor Total ($)", "Almacén", "Ubicación / Rack", "Estado"];
     const rows = filteredItems.map(it => [
       `"${it.sku}"`,
       `"${(it.name || '').replace(/"/g, '""')}"`,
       `"${it.category}"`,
       it.stock,
       it.minStock,
+      it.maxStock != null ? it.maxStock : '',
       `"${it.unit}"`,
       it.unitCost,
+      it.salePrice != null ? it.salePrice : '',
       ((it.stock || 0) * (it.unitCost || 0)).toFixed(2),
       `"${it.warehouse}"`,
       `"${it.location}"`,
@@ -385,6 +389,8 @@ export default function InventoryView() {
   const handleCreateItem = async (e) => {
     e.preventDefault();
     try {
+      const parsedMax = String(newMaxStock).trim() !== '' ? parseFloat(newMaxStock) : null;
+      const parsedSalePrice = String(newSalePrice).trim() !== '' ? parseFloat(newSalePrice) : null;
       const res = await fetch('/api/inventario/items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -394,8 +400,10 @@ export default function InventoryView() {
           category: newCategory,
           stock: parseFloat(newStock),
           minStock: parseFloat(newMinStock),
+          maxStock: Number.isFinite(parsedMax) ? parsedMax : null,
           unit: newUnit,
           unitCost: parseFloat(newUnitCost),
+          salePrice: Number.isFinite(parsedSalePrice) ? parsedSalePrice : null,
           branch: newBranch,
           warehouse: newWarehouse,
           location: newLocation,
@@ -407,6 +415,10 @@ export default function InventoryView() {
         setActionMessage(`Producto ${data.sku} registrado exitosamente en el catálogo.`);
         setTimeout(() => setActionMessage(''), 5000);
         setCreateModalOpen(false);
+        setNewSku('');
+        setNewName('');
+        setNewMaxStock('');
+        setNewSalePrice('');
         fetchItems();
       } else {
         alert(data.error || 'Error al crear item');
@@ -785,7 +797,7 @@ export default function InventoryView() {
                   <th className="px-6 py-3.5">Descripción del Material / Producto</th>
                   <th className="px-6 py-3.5">Categoría</th>
                   <th className="px-6 py-3.5 text-right">Existencia Actual</th>
-                  <th className="px-6 py-3.5 text-right">Stock Mínimo</th>
+                  <th className="px-6 py-3.5 text-right">Stock Mín / Máx</th>
                   <th className="px-6 py-3.5">Almacén & Rack</th>
                   <th className="px-6 py-3.5 text-center">Estado Stock</th>
                   <th className="px-6 py-3.5 text-right">Acción Integrada</th>
@@ -808,7 +820,12 @@ export default function InventoryView() {
                       </td>
                       <td className="px-6 py-4">
                         <div className="font-semibold text-gray-900">{it.name}</div>
-                        <div className="text-xs text-gray-400 font-mono">Costo Unit: ${it.unitCost} / {it.unit}</div>
+                        <div className="text-xs text-gray-400 font-mono flex flex-wrap items-center gap-x-2">
+                          <span>Costo Unit: ${it.unitCost} / {it.unit}</span>
+                          {it.salePrice !== null && it.salePrice !== undefined && Number(it.salePrice) > 0 && (
+                            <span className="text-emerald-700 font-bold">• P. Venta: ${Number(it.salePrice).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-4">
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">
@@ -854,7 +871,10 @@ export default function InventoryView() {
                         )}
                       </td>
                       <td className="px-6 py-4 text-right font-mono text-xs text-gray-500">
-                        {it.minStock} {it.unit}
+                        <div>Mín: {it.minStock} {it.unit}</div>
+                        {it.maxStock !== null && it.maxStock !== undefined && (
+                          <div className="text-[11px] text-indigo-600 font-semibold">Máx: {it.maxStock} {it.unit}</div>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-xs">
                         <div className="font-semibold text-gray-800">{it.warehouse}</div>
@@ -979,23 +999,23 @@ export default function InventoryView() {
         {/* Modal Crear SKU */}
         {createModalOpen && (
           <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
               <div className="flex justify-between items-center border-b pb-3">
                 <div>
                   <h3 className="text-lg font-bold text-[#0A2540]">Alta de Nuevo SKU en Inventario</h3>
                   <p className="text-xs text-gray-500">Integración de catálogo con Compras, Producción y Ventas</p>
                 </div>
-                <button onClick={() => setCreateModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
+                <button type="button" onClick={() => setCreateModalOpen(false)} className="text-gray-400 hover:text-gray-600 text-xl font-bold">✕</button>
               </div>
 
               <form onSubmit={handleCreateItem} className="space-y-4 text-sm">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Código SKU</label>
                     <input
                       type="text"
                       required
-                      placeholder="ej. MP-HIL-05"
+                      placeholder="ej. MP-HIL-501"
                       value={newSku}
                       onChange={(e) => setNewSku(e.target.value)}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-sm focus:outline-none focus:border-blue-600"
@@ -1029,27 +1049,41 @@ export default function InventoryView() {
                   />
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Stock Inicial</label>
                     <input
                       type="number"
                       step="0.1"
+                      min="0"
                       required
                       value={newStock}
                       onChange={(e) => setNewStock(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm focus:outline-none focus:border-blue-600"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Mínimo Reorden</label>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1" title="Alerta de Reorden">Stock Mínimo</label>
                     <input
                       type="number"
                       step="0.1"
+                      min="0"
                       required
                       value={newMinStock}
                       onChange={(e) => setNewMinStock(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Stock Máximo</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      placeholder="ej. 3000"
+                      value={newMaxStock}
+                      onChange={(e) => setNewMaxStock(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm focus:outline-none focus:border-blue-600"
                     />
                   </div>
                   <div>
@@ -1060,7 +1094,7 @@ export default function InventoryView() {
                       placeholder="kg, rollos, m"
                       value={newUnit}
                       onChange={(e) => setNewUnit(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-600"
                     />
                   </div>
                 </div>
@@ -1084,21 +1118,47 @@ export default function InventoryView() {
                       type="text"
                       value={newLocation}
                       onChange={(e) => setNewLocation(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-blue-600"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Costo Unitario ($ USD)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={newUnitCost}
-                    onChange={(e) => setNewUnitCost(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Costo Unitario ($ USD)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      required
+                      value={newUnitCost}
+                      onChange={(e) => setNewUnitCost(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg font-mono text-right text-sm focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-bold text-gray-700 uppercase">Precio de Venta ($ USD)</label>
+                      {Number(newSalePrice) > 0 && Number(newUnitCost) > 0 && (
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          Number(newSalePrice) >= Number(newUnitCost)
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border border-rose-200'
+                        }`}>
+                          Margen: {(((Number(newSalePrice) - Number(newUnitCost)) / Number(newUnitCost)) * 100).toFixed(1)}%
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Opcional (ej. 120.00)"
+                      value={newSalePrice}
+                      onChange={(e) => setNewSalePrice(e.target.value)}
+                      className="w-full px-3 py-2 border border-emerald-300 bg-emerald-50/20 rounded-lg font-mono text-right text-sm focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
                 </div>
 
                 <div className="flex justify-end gap-2 pt-3 border-t">

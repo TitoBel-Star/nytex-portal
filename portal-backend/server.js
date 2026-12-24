@@ -258,8 +258,10 @@ const InventoryItem = sequelize.define('InventoryItem', {
   branchStock: { type: DataTypes.JSON, defaultValue: {} },
   reserved: { type: DataTypes.FLOAT, defaultValue: 0 },
   minStock: { type: DataTypes.FLOAT, defaultValue: 10 },
+  maxStock: { type: DataTypes.FLOAT, allowNull: true, defaultValue: null },
   unit: { type: DataTypes.STRING, defaultValue: 'unidades' },
   unitCost: { type: DataTypes.FLOAT, defaultValue: 0 },
+  salePrice: { type: DataTypes.FLOAT, allowNull: true, defaultValue: null },
   warehouse: { type: DataTypes.STRING, defaultValue: 'Almacén General Central' },
   location: { type: DataTypes.STRING, defaultValue: 'Rack A-01' },
   status: { 
@@ -3751,8 +3753,16 @@ app.post('/api/inventario/items', async (req, res) => {
     }
     const finalStock = sumBranchStock(bs);
     const minStock = parseFloat(body.minStock) || 10;
+    const parsedMax = body.maxStock !== undefined && body.maxStock !== null && String(body.maxStock).trim() !== ''
+      ? parseFloat(body.maxStock)
+      : null;
+    const parsedSalePrice = body.salePrice !== undefined && body.salePrice !== null && String(body.salePrice).trim() !== ''
+      ? parseFloat(body.salePrice)
+      : null;
     body.branchStock = bs;
     body.stock = finalStock;
+    body.maxStock = Number.isFinite(parsedMax) ? parsedMax : null;
+    body.salePrice = Number.isFinite(parsedSalePrice) ? parsedSalePrice : null;
     body.status = finalStock <= 0 ? 'Agotado' : (finalStock <= minStock ? 'Bajo Stock' : 'Óptimo');
 
     const newItem = await InventoryItem.create(body);
@@ -3926,7 +3936,11 @@ app.post('/api/inventario/items/batch', async (req, res) => {
       const cleanSku = String(raw.sku).trim().toUpperCase();
       const stock = parseFloat(raw.stock) || 0;
       const minStock = parseFloat(raw.minStock) || 10;
+      const parsedMax = raw.maxStock !== undefined && raw.maxStock !== null && String(raw.maxStock).trim() !== '' ? parseFloat(raw.maxStock) : null;
+      const maxStock = Number.isFinite(parsedMax) ? parsedMax : null;
       const unitCost = parseFloat(raw.unitCost) || 0;
+      const parsedSale = raw.salePrice !== undefined && raw.salePrice !== null && String(raw.salePrice).trim() !== '' ? parseFloat(raw.salePrice) : null;
+      const salePrice = Number.isFinite(parsedSale) ? parsedSale : null;
       const warehouseName = raw.warehouse || 'Almacén de Materias Primas';
       const targetBranch = String(raw.branch || inferBranchFromWarehouse(warehouseName) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
       const initBs = {};
@@ -3944,8 +3958,10 @@ app.post('/api/inventario/items/batch', async (req, res) => {
           branchStock: initBs,
           reserved: 0,
           minStock,
+          maxStock,
           unit: raw.unit || 'kg',
           unitCost,
+          salePrice,
           warehouse: warehouseName,
           location: raw.location || 'Rack General',
           status
@@ -3965,7 +3981,9 @@ app.post('/api/inventario/items/batch', async (req, res) => {
           item.stock = sumBranchStock(bs);
         }
         if (raw.minStock !== undefined && !isNaN(parseFloat(raw.minStock))) item.minStock = minStock;
+        if (maxStock !== null) item.maxStock = maxStock;
         if (raw.unitCost !== undefined && !isNaN(parseFloat(raw.unitCost))) item.unitCost = unitCost;
+        if (salePrice !== null) item.salePrice = salePrice;
         if (raw.unit) item.unit = raw.unit;
         if (raw.warehouse) item.warehouse = raw.warehouse;
         if (raw.location) item.location = raw.location;
@@ -15811,6 +15829,8 @@ async function startServer() {
         await ensurePgCol('WmsTasks', 'deliveryMode', { type: DataTypes.STRING, defaultValue: 'logistica' });
         await ensurePgCol('WmsTasks', 'deliveryPoint', { type: DataTypes.STRING, defaultValue: '' });
         await ensurePgCol('InventoryItems', 'branchStock', { type: DataTypes.JSON, defaultValue: {} });
+        await ensurePgCol('InventoryItems', 'maxStock', { type: DataTypes.FLOAT, allowNull: true });
+        await ensurePgCol('InventoryItems', 'salePrice', { type: DataTypes.FLOAT, allowNull: true });
         await ensurePgCol('InventoryMovements', 'branch', { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH });
         console.log('✅ PostgreSQL conectado, sincronizado y migrado con éxito (Persistencia 100% activa).');
       } catch (pgMigErr) {
@@ -15847,8 +15867,10 @@ async function startServer() {
       }
 
       const invCols = (await sequelize.query("PRAGMA table_info(InventoryItems)"))[0].map(c => c.name);
-      if (invCols.length > 0 && !invCols.includes('branchStock')) {
-        await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
+      if (invCols.length > 0) {
+        if (!invCols.includes('branchStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
+        if (!invCols.includes('maxStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN maxStock FLOAT");
+        if (!invCols.includes('salePrice')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN salePrice FLOAT");
       }
       const invMovCols = (await sequelize.query("PRAGMA table_info(InventoryMovements)"))[0].map(c => c.name);
       if (invMovCols.length > 0 && !invMovCols.includes('branch')) {
@@ -16222,8 +16244,10 @@ async function startServer() {
       }
 
       const invCols = (await sequelize.query("PRAGMA table_info(InventoryItems)"))[0].map(c => c.name);
-      if (invCols.length > 0 && !invCols.includes('branchStock')) {
-        await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
+      if (invCols.length > 0) {
+        if (!invCols.includes('branchStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
+        if (!invCols.includes('maxStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN maxStock FLOAT");
+        if (!invCols.includes('salePrice')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN salePrice FLOAT");
       }
       const invMovCols = (await sequelize.query("PRAGMA table_info(InventoryMovements)"))[0].map(c => c.name);
       if (invMovCols.length > 0 && !invMovCols.includes('branch')) {

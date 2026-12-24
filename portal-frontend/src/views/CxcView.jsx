@@ -69,8 +69,9 @@ export default function CxcView() {
           const formatted = catData.map(it => ({
             sku: it.sku,
             name: it.name,
-            price: it.unitCost ? Math.round(it.unitCost * 1.35) : 1500,
+            price: (it.salePrice !== null && it.salePrice !== undefined && Number(it.salePrice) > 0) ? Number(it.salePrice) : (it.unitCost ? Math.round(it.unitCost * 1.35) : 1500),
             unitCost: it.unitCost,
+            salePrice: it.salePrice,
             stock: it.stock,
             unit: it.unit,
             category: it.category

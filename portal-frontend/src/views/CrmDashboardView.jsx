@@ -1551,7 +1551,7 @@ const CrmDashboardView = () => {
             sku: it.sku,
             name: it.name || it.description,
             category: it.category || 'Inventario',
-            unitPrice: Number(it.price || it.unitPrice || it.cost || 100),
+            unitPrice: Number((it.salePrice !== null && it.salePrice !== undefined && Number(it.salePrice) > 0 ? it.salePrice : null) || it.price || it.unitPrice || it.unitCost || it.cost || 100),
             stock: Number(it.stock || it.quantity || 10),
             unit: it.unit || 'unidades'
           }));
