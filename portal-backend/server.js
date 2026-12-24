@@ -188,7 +188,7 @@ const SaleOrder = sequelize.define('SaleOrder', {
   amountReceived: { type: DataTypes.FLOAT, defaultValue: 0 },
   changeGiven: { type: DataTypes.FLOAT, defaultValue: 0 },
   stockDeducted: { type: DataTypes.BOOLEAN, defaultValue: false },
-  originDealId: { type: DataTypes.INTEGER, allowNull: true },
+  originDealId: { type: DataTypes.STRING, allowNull: true },
   originCrmTitle: { type: DataTypes.STRING, allowNull: true }
 });
 
@@ -2820,7 +2820,7 @@ app.post('/api/ventas/orders', async (req, res) => {
       amountReceived: Number(amountReceived) || 0,
       changeGiven: Number(changeGiven) || 0,
       stockDeducted: false,
-      originDealId: originDealId || null,
+      originDealId: originDealId !== undefined && originDealId !== null && String(originDealId).trim() !== '' ? String(originDealId).trim() : null,
       originCrmTitle: originCrmTitle || null
     });
 
@@ -15653,6 +15653,12 @@ async function startServer() {
         await ensurePgCol('SaleOrders', 'branch', { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH });
         await ensurePgCol('SaleOrders', 'deliveryMode', { type: DataTypes.STRING, defaultValue: 'logistica' });
         await ensurePgCol('SaleOrders', 'stockDeducted', { type: DataTypes.BOOLEAN, defaultValue: false });
+        await ensurePgCol('SaleOrders', 'originDealId', { type: DataTypes.STRING, allowNull: true });
+        try {
+          await sequelize.query('ALTER TABLE "SaleOrders" ALTER COLUMN "originDealId" TYPE VARCHAR(255) USING "originDealId"::VARCHAR(255);');
+        } catch (alterErr) {
+          console.log('⚠️ Aviso alterando SaleOrders.originDealId en PostgreSQL:', alterErr.message);
+        }
         await ensurePgCol('WmsTasks', 'deliveryMode', { type: DataTypes.STRING, defaultValue: 'logistica' });
         await ensurePgCol('WmsTasks', 'deliveryPoint', { type: DataTypes.STRING, defaultValue: '' });
         await ensurePgCol('InventoryItems', 'branchStock', { type: DataTypes.JSON, defaultValue: {} });
