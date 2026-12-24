@@ -166,6 +166,15 @@ export default function Ventas() {
     return () => document.removeEventListener('mousedown', handleClickOutsidePartner);
   }, []);
 
+  useEffect(() => {
+    if (partnerDropdownOpen) {
+      const id = requestAnimationFrame(() => {
+        partnerInputRef.current?.focus();
+      });
+      return () => cancelAnimationFrame(id);
+    }
+  }, [partnerDropdownOpen]);
+
   const getMostradorPoint = (br) => `Mostrador / Caja (${br || DEFAULT_BRANCHES[0]})`;
   const getMixtoPoint = (br) => `Entrega de Menudeo en Caja y Bultos en Rampa Bodega (${br || DEFAULT_BRANCHES[0]})`;
 
@@ -379,6 +388,7 @@ export default function Ventas() {
 
   const handleSelectPartner = (partner) => {
     if (!partner) return;
+    partnerInputRef.current?.blur();
     setSelectedPartnerCode(partner.code);
     setPartnerSearchQuery('');
     setPartnerDropdownOpen(false);
@@ -389,15 +399,21 @@ export default function Ventas() {
     }
   };
 
-  const handlePartnerKeyDown = (e) => {
-    if (!partnerDropdownOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+  const handlePartnerTriggerKeyDown = (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      setPartnerDropdownOpen(true);
+      setPartnerSearchQuery('');
       setPartnerActiveIndex(0);
-      return;
+      setPartnerDropdownOpen(true);
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      setPartnerSearchQuery(e.key);
+      setPartnerActiveIndex(0);
+      setPartnerDropdownOpen(true);
     }
-    if (!partnerDropdownOpen) return;
+  };
 
+  const handlePartnerKeyDown = (e) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setPartnerActiveIndex(prev => (filteredPartners.length > 0 ? (prev + 1) % filteredPartners.length : 0));
@@ -411,6 +427,7 @@ export default function Ventas() {
         handleSelectPartner(chosen);
       }
     } else if (e.key === 'Escape' || e.key === 'Tab') {
+      partnerInputRef.current?.blur();
       setPartnerDropdownOpen(false);
       setPartnerSearchQuery('');
     }
@@ -1380,105 +1397,95 @@ export default function Ventas() {
                       )}
                     </div>
 
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none">
-                        🔎
-                      </span>
-                      <input
-                        ref={partnerInputRef}
-                        type="text"
-                        autoComplete="off"
-                        value={
-                          partnerDropdownOpen
-                            ? partnerSearchQuery
-                            : (selectedPartner ? `${selectedPartner.name} (${selectedPartner.code})` : '')
-                        }
-                        onFocus={() => {
+                    {/* Botón selector del cliente actual (al hacer clic abre el buscador) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (partnerDropdownOpen) {
+                          setPartnerDropdownOpen(false);
+                          setPartnerSearchQuery('');
+                        } else {
+                          setPartnerSearchQuery('');
+                          setPartnerActiveIndex(0);
                           setPartnerDropdownOpen(true);
-                          setPartnerActiveIndex(0);
-                        }}
-                        onClick={() => {
-                          if (!partnerDropdownOpen) {
-                            setPartnerDropdownOpen(true);
-                            setPartnerActiveIndex(0);
-                          }
-                        }}
-                        onChange={(e) => {
-                          setPartnerSearchQuery(e.target.value);
-                          setPartnerActiveIndex(0);
-                          if (!partnerDropdownOpen) setPartnerDropdownOpen(true);
-                        }}
-                        onKeyDown={handlePartnerKeyDown}
-                        placeholder={
-                          selectedPartner
-                            ? `Escriba letra(s) para buscar... (Actual: ${selectedPartner.name})`
-                            : 'Escriba una o varias letras para buscar cliente...'
                         }
-                        className={`w-full pl-8 pr-14 py-2 border rounded-lg text-sm transition focus:outline-none ${
-                          partnerDropdownOpen
-                            ? 'border-blue-600 ring-2 ring-blue-500/20 bg-white text-gray-900 font-semibold'
-                            : 'border-gray-300 bg-white text-gray-800 hover:border-blue-400'
-                        }`}
-                      />
+                      }}
+                      onKeyDown={handlePartnerTriggerKeyDown}
+                      title={selectedPartner ? `${selectedPartner.name} (${selectedPartner.code}) - ${selectedPartner.type}` : 'Haga clic para buscar y seleccionar cliente'}
+                      className={`w-full px-3 py-2 border rounded-lg text-left transition flex items-center justify-between gap-2 cursor-pointer ${
+                        partnerDropdownOpen
+                          ? 'border-blue-600 ring-2 ring-blue-500/20 bg-blue-50/30 text-gray-900'
+                          : 'border-gray-300 bg-white text-gray-800 hover:border-blue-400'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="text-gray-400 text-xs shrink-0">🔎</span>
+                        <span className="text-xs sm:text-sm font-semibold truncate">
+                          {selectedPartner
+                            ? selectedPartner.name
+                            : 'Haga clic para buscar cliente...'}
+                        </span>
+                      </span>
+                      <span className="text-gray-500 text-xs shrink-0">
+                        {partnerDropdownOpen ? '▴' : '▾'}
+                      </span>
+                    </button>
 
-                      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                        {(partnerSearchQuery || partnerDropdownOpen) && (
-                          <button
-                            type="button"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              if (partnerSearchQuery) {
-                                setPartnerSearchQuery('');
-                                setPartnerActiveIndex(0);
-                                partnerInputRef.current?.focus();
-                              } else {
-                                setPartnerDropdownOpen(false);
-                              }
-                            }}
-                            title={partnerSearchQuery ? 'Limpiar búsqueda' : 'Cerrar lista'}
-                            className="w-5 h-5 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-xs font-bold cursor-pointer"
-                          >
-                            ✕
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            if (partnerDropdownOpen) {
-                              setPartnerDropdownOpen(false);
-                              setPartnerSearchQuery('');
-                            } else {
-                              setPartnerDropdownOpen(true);
-                              setPartnerActiveIndex(0);
-                              partnerInputRef.current?.focus();
-                            }
-                          }}
-                          title="Mostrar u ocultar lista de clientes"
-                          className="w-5 h-5 flex items-center justify-center rounded text-gray-500 hover:text-blue-700 hover:bg-blue-50 text-xs cursor-pointer"
-                        >
-                          {partnerDropdownOpen ? '▴' : '▾'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Desplegable de coincidencias en tiempo real */}
+                    {/* Desplegable con buscador dedicado y coincidencias en tiempo real */}
                     {partnerDropdownOpen && (
-                      <div className="absolute left-0 top-full mt-1 w-full sm:w-[460px] max-w-[calc(100vw-3rem)] bg-white border-2 border-blue-500 rounded-xl shadow-2xl z-50 overflow-hidden">
+                      <div className="absolute left-0 top-full mt-1.5 w-full sm:w-[460px] max-w-[calc(100vw-3rem)] bg-white border-2 border-blue-500 rounded-xl shadow-2xl z-50 overflow-hidden">
+                        {/* Caja de búsqueda dedicada (se desmonta al cerrar, nunca se reabre sola) */}
+                        <div className="p-2.5 bg-blue-50/70 border-b border-blue-200">
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-blue-500 text-xs pointer-events-none">
+                              🔎
+                            </span>
+                            <input
+                              ref={partnerInputRef}
+                              type="text"
+                              autoComplete="off"
+                              value={partnerSearchQuery}
+                              onChange={(e) => {
+                                setPartnerSearchQuery(e.target.value);
+                                setPartnerActiveIndex(0);
+                              }}
+                              onKeyDown={handlePartnerKeyDown}
+                              placeholder="Escriba una o varias letras para buscar cliente..."
+                              className="w-full pl-8 pr-8 py-2 bg-white border-2 border-blue-400 focus:border-blue-600 rounded-lg text-xs font-semibold text-gray-900 placeholder-gray-400 focus:outline-none shadow-2xs"
+                            />
+                            {partnerSearchQuery && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPartnerSearchQuery('');
+                                  setPartnerActiveIndex(0);
+                                  partnerInputRef.current?.focus();
+                                }}
+                                title="Limpiar texto"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-xs font-bold cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
                         {/* Cabecera con contador y filtro rápido */}
-                        <div className="px-3 py-2 bg-slate-50 border-b border-gray-200 flex items-center justify-between gap-2 text-[11px]">
+                        <div className="px-3 py-1.5 bg-slate-50 border-b border-gray-200 flex items-center justify-between gap-2 text-[11px]">
                           <span className="font-bold text-slate-600 truncate">
                             {partnerSearchQuery.trim()
                               ? `Coincidencias para "${partnerSearchQuery.trim()}" (${filteredPartners.length})`
-                              : `Seleccione o escriba para filtrar (${filteredPartners.length})`}
+                              : `Seleccione un cliente (${filteredPartners.length})`}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setPartnerFilterOnlyClients(false);
                                 setPartnerActiveIndex(0);
+                                partnerInputRef.current?.focus();
                               }}
                               className={`px-2 py-0.5 rounded font-bold transition cursor-pointer ${
                                 !partnerFilterOnlyClients
@@ -1490,10 +1497,11 @@ export default function Ventas() {
                             </button>
                             <button
                               type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setPartnerFilterOnlyClients(true);
                                 setPartnerActiveIndex(0);
+                                partnerInputRef.current?.focus();
                               }}
                               className={`px-2 py-0.5 rounded font-bold transition cursor-pointer ${
                                 partnerFilterOnlyClients
@@ -1507,7 +1515,7 @@ export default function Ventas() {
                         </div>
 
                         {/* Lista de coincidencias */}
-                        <div className="max-h-64 overflow-y-auto divide-y divide-gray-100">
+                        <div className="max-h-60 overflow-y-auto divide-y divide-gray-100">
                           {filteredPartners.length === 0 ? (
                             <div className="p-4 text-center text-xs text-gray-500 space-y-2">
                               <div>
@@ -1518,8 +1526,8 @@ export default function Ventas() {
                                 {partnerSearchQuery && (
                                   <button
                                     type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => {
+                                    onClick={(e) => {
+                                      e.stopPropagation();
                                       setPartnerSearchQuery('');
                                       partnerInputRef.current?.focus();
                                     }}
@@ -1531,8 +1539,11 @@ export default function Ventas() {
                                 {partnerFilterOnlyClients && (
                                   <button
                                     type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => setPartnerFilterOnlyClients(false)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPartnerFilterOnlyClients(false);
+                                      partnerInputRef.current?.focus();
+                                    }}
                                     className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold border border-slate-300 cursor-pointer"
                                   >
                                     Buscar en Todos
@@ -1549,9 +1560,11 @@ export default function Ventas() {
                                 <button
                                   key={p.code}
                                   type="button"
-                                  onMouseDown={(e) => e.preventDefault()}
                                   onMouseEnter={() => setPartnerActiveIndex(idx)}
-                                  onClick={() => handleSelectPartner(p)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSelectPartner(p);
+                                  }}
                                   className={`w-full text-left px-3 py-2.5 transition flex items-start justify-between gap-2 cursor-pointer ${
                                     isActive
                                       ? 'bg-blue-50'
