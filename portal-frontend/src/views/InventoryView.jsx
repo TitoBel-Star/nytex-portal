@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import DteKardexReceptionPanel from '../components/DteKardexReceptionPanel';
+import { AssembleKitModal, DismantleKitModal, KitHistoryModal } from '../components/InventoryKitsModals';
 
 const DEFAULT_BRANCHES = [
   'Sucursal Central (San Salvador)',
@@ -77,6 +78,15 @@ export default function InventoryView() {
   const [kardexModalOpen, setKardexModalOpen] = useState(false);
   const [kardexData, setKardexData] = useState(null);
   const [loadingKardex, setLoadingKardex] = useState(false);
+
+  // Modales de Kits / Canastas Promocionales
+  const [kitAssembleModalOpen, setKitAssembleModalOpen] = useState(false);
+  const [kitToAddMore, setKitToAddMore] = useState(null);
+  const [kitReuseFromLog, setKitReuseFromLog] = useState(null);
+  const [kitDismantleTarget, setKitDismantleTarget] = useState(null);
+  const [kitHistoryModalOpen, setKitHistoryModalOpen] = useState(false);
+  const [kitHistoryLogs, setKitHistoryLogs] = useState([]);
+  const [loadingKitHistory, setLoadingKitHistory] = useState(false);
 
   // Paginación Dinámica
   const [currentPage, setCurrentPage] = useState(1);
@@ -358,9 +368,25 @@ export default function InventoryView() {
     }
   }, [location.search]);
 
+  const fetchKitHistory = async () => {
+    setLoadingKitHistory(true);
+    try {
+      const res = await fetch(`/api/inventario/kits/history?_t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setKitHistoryLogs(Array.isArray(data) ? data : []);
+      }
+    } catch (err) {
+      console.error('Error cargando historial de kits:', err);
+    } finally {
+      setLoadingKitHistory(false);
+    }
+  };
+
   useEffect(() => {
     fetchItems();
     fetchDtePendingCount();
+    fetchKitHistory();
     const onSync = () => {
       fetchItems();
       fetchDtePendingCount();
@@ -431,8 +457,10 @@ export default function InventoryView() {
   const filteredItems = items.filter(it => {
     // Categoría
     if (activeCategory !== 'Todas') {
-      if (activeCategory === 'Inventario para Vender') {
-        const isSellable = it.category === 'Inventario para Vender' || it.category === 'Producto Terminado';
+      if (activeCategory === 'Kit / Canasta') {
+        if (!it.isKit && it.category !== 'Kit / Canasta') return false;
+      } else if (activeCategory === 'Inventario para Vender') {
+        const isSellable = it.category === 'Inventario para Vender' || it.category === 'Producto Terminado' || it.category === 'Kit / Canasta' || it.isKit;
         if (!isSellable) return false;
       } else if (it.category !== activeCategory) {
         return false;
@@ -441,7 +469,7 @@ export default function InventoryView() {
     // Estado
     if (statusFilter !== 'Todos') {
       if (statusFilter === 'Inventario para Vender') {
-        const isSellable = it.category === 'Inventario para Vender' || it.category === 'Producto Terminado' || it.status === 'Inventario para Vender';
+        const isSellable = it.category === 'Inventario para Vender' || it.category === 'Producto Terminado' || it.category === 'Kit / Canasta' || it.isKit || it.status === 'Inventario para Vender';
         if (!isSellable || (it.stock || 0) <= 0) return false;
       } else if (it.status !== statusFilter) {
         return false;
@@ -453,7 +481,8 @@ export default function InventoryView() {
       const matchName = (it.name || '').toLowerCase().includes(q);
       const matchWh = (it.warehouse || '').toLowerCase().includes(q);
       const matchLoc = (it.location || '').toLowerCase().includes(q);
-      if (!matchSku && !matchName && !matchWh && !matchLoc) return false;
+      const matchPromo = (it.promotionName || '').toLowerCase().includes(q);
+      if (!matchSku && !matchName && !matchWh && !matchLoc && !matchPromo) return false;
     }
     return true;
   });
@@ -465,7 +494,7 @@ export default function InventoryView() {
   const totalValue = items.reduce((sum, it) => sum + ((it.stock || 0) * (it.unitCost || 0)), 0);
   const lowStockCount = items.filter(it => it.stock <= it.minStock).length;
   const rawCount = items.filter(it => it.category === 'Materia Prima' || it.category === 'Insumo Químico').length;
-  const finishedCount = items.filter(it => it.category === 'Producto Terminado' || it.category === 'Inventario para Vender').reduce((sum, it) => sum + (it.stock || 0), 0);
+  const finishedCount = items.filter(it => it.category === 'Producto Terminado' || it.category === 'Inventario para Vender' || it.category === 'Kit / Canasta' || it.isKit).reduce((sum, it) => sum + (it.stock || 0), 0);
 
   const getStatusBadge = (status) => {
     switch (status) {
@@ -564,6 +593,32 @@ export default function InventoryView() {
               className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-md text-sm font-bold shadow-sm transition flex items-center gap-1.5"
             >
               <span>📥</span> ENTRADA / INGRESO DE STOCK
+            </button>
+            <button 
+              onClick={() => {
+                fetchKitHistory();
+                setKitHistoryModalOpen(true);
+              }}
+              className="bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-300 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+              title="Ver historial, recetas y trazabilidad de canastas / kits de promociones pasadas y activas"
+            >
+              <span>📜</span> HISTORIAL KITS
+              {kitHistoryLogs.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-purple-700 text-white text-[10px] font-black">
+                  {kitHistoryLogs.length}
+                </span>
+              )}
+            </button>
+            <button 
+              onClick={() => {
+                setKitToAddMore(null);
+                setKitReuseFromLog(null);
+                setKitAssembleModalOpen(true);
+              }}
+              className="bg-amber-600 hover:bg-amber-700 text-white px-3.5 py-2 rounded-md text-sm font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer"
+              title="Unificar varios SKUs existentes en una Canasta / Kit retirando existencias individuales"
+            >
+              <span>🧺</span> ARMAR KIT / CANASTA
             </button>
             <button 
               onClick={() => setCreateModalOpen(true)}
@@ -730,7 +785,7 @@ export default function InventoryView() {
 
               {/* Filtro Categoría */}
               <div className="flex items-center gap-1.5 flex-wrap">
-                {['Todas', 'Materia Prima', 'Insumo Químico', 'Producto Terminado', 'Inventario para Vender'].map(cat => (
+                {['Todas', 'Materia Prima', 'Insumo Químico', 'Producto Terminado', 'Inventario para Vender', 'Kit / Canasta'].map(cat => (
                   <button
                     key={cat}
                     onClick={() => setActiveCategory(cat)}
@@ -740,7 +795,7 @@ export default function InventoryView() {
                         : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
                     }`}
                   >
-                    {cat}
+                    {cat === 'Kit / Canasta' ? '🧺 Kits / Canastas' : cat}
                   </button>
                 ))}
               </div>
@@ -816,10 +871,22 @@ export default function InventoryView() {
                   paginatedItems.map(it => (
                     <tr key={it.id} className="hover:bg-emerald-50/20 transition">
                       <td className="px-6 py-4 font-mono font-bold text-[#006EAD]">
-                        {it.sku}
+                        <div>{it.sku}</div>
+                        {it.isKit && (
+                          <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-sans text-[10px] font-black">
+                            🧺 KIT ({(it.kitComponents || []).length} SKUs)
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4">
-                        <div className="font-semibold text-gray-900">{it.name}</div>
+                        <div className="font-semibold text-gray-900 flex items-center flex-wrap gap-1.5">
+                          <span>{it.name}</span>
+                          {it.promotionName && (
+                            <span className="text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200 px-1.5 py-0.2 rounded">
+                              🎯 {it.promotionName}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-gray-400 font-mono flex flex-wrap items-center gap-x-2">
                           <span>Costo Unit: ${it.unitCost} / {it.unit}</span>
                           {it.salePrice !== null && it.salePrice !== undefined && Number(it.salePrice) > 0 && (
@@ -887,29 +954,54 @@ export default function InventoryView() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <button
-                            onClick={() => {
-                              setInboundItemId(it.id);
-                              setInboundQuantity('');
-                              setInboundModalOpen(true);
-                            }}
-                            className="px-2 py-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold rounded shadow-sm transition"
-                            title={`Registrar entrada de stock para SKU ${it.sku}`}
-                          >
-                            + Entrada
-                          </button>
-                          <button
-                            onClick={() => {
-                              setOutboundItemId(it.id);
-                              setOutboundQuantity('');
-                              setOutboundReference('');
-                              setOutboundModalOpen(true);
-                            }}
-                            className="px-2 py-1 text-xs bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 font-bold rounded shadow-sm transition"
-                            title={`Registrar salida por merma o desecho para SKU ${it.sku}`}
-                          >
-                            - Merma
-                          </button>
+                          {it.isKit ? (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setKitToAddMore(it);
+                                  setKitReuseFromLog(null);
+                                  setKitAssembleModalOpen(true);
+                                }}
+                                className="px-2 py-1 text-xs bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold rounded shadow-sm transition cursor-pointer"
+                                title={`Armar más unidades de ${it.sku} descontando SKUs individuales`}
+                              >
+                                + Armar
+                              </button>
+                              <button
+                                onClick={() => setKitDismantleTarget(it)}
+                                className="px-2 py-1 text-xs bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 font-bold rounded shadow-sm transition cursor-pointer"
+                                title={`Desarmar sobrantes de ${it.sku} y devolver existencias a SKUs individuales (opcionalmente eliminar SKU)`}
+                              >
+                                🔓 Desarmar / Eliminar
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setInboundItemId(it.id);
+                                  setInboundQuantity('');
+                                  setInboundModalOpen(true);
+                                }}
+                                className="px-2 py-1 text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold rounded shadow-sm transition"
+                                title={`Registrar entrada de stock para SKU ${it.sku}`}
+                              >
+                                + Entrada
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setOutboundItemId(it.id);
+                                  setOutboundQuantity('');
+                                  setOutboundReference('');
+                                  setOutboundModalOpen(true);
+                                }}
+                                className="px-2 py-1 text-xs bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-300 font-bold rounded shadow-sm transition"
+                                title={`Registrar salida por merma o desecho para SKU ${it.sku}`}
+                              >
+                                - Merma
+                              </button>
+                            </>
+                          )}
                           <button
                             onClick={() => openKardex(it.id)}
                             className="px-2.5 py-1 text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 font-bold rounded shadow-sm transition flex items-center gap-1"
@@ -917,7 +1009,7 @@ export default function InventoryView() {
                           >
                             <span>📜</span> Kardex
                           </button>
-                          {it.stock <= it.minStock && it.category !== 'Producto Terminado' && it.category !== 'Inventario para Vender' ? (
+                          {it.stock <= it.minStock && !it.isKit && it.category !== 'Producto Terminado' && it.category !== 'Inventario para Vender' && it.category !== 'Kit / Canasta' ? (
                             <button
                               onClick={() => navigate('/app/compras')}
                               className="px-2.5 py-1 text-xs bg-amber-600 hover:bg-amber-700 text-white font-bold rounded shadow-sm transition"
@@ -925,7 +1017,7 @@ export default function InventoryView() {
                             >
                               ⚡ Compras ➔
                             </button>
-                          ) : (it.category === 'Producto Terminado' || it.category === 'Inventario para Vender') ? (
+                          ) : (it.isKit || it.category === 'Producto Terminado' || it.category === 'Inventario para Vender' || it.category === 'Kit / Canasta') ? (
                             <button
                               onClick={() => navigate('/app/ventas')}
                               className="px-2.5 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded shadow-sm transition"
@@ -1521,7 +1613,7 @@ export default function InventoryView() {
                       <tbody className="divide-y divide-gray-100 font-mono">
                         {kardexData.movements.map((mov, idx) => {
                           const isCostOnly = mov.type.includes('AJUSTE_COSTO');
-                          const isPositive = mov.type.includes('ENTRADA') || mov.type.includes('ALTA') || mov.type.includes('INICIAL');
+                          const isPositive = mov.type.includes('ENTRADA') || mov.type.includes('ALTA') || mov.type.includes('INICIAL') || mov.type.includes('REINGRESO');
                           const movUnitCost = Number(mov.unitCost ?? kardexData.item.unitCost ?? 0);
                           return (
                             <tr key={idx} className="hover:bg-indigo-50/20">
@@ -1729,6 +1821,69 @@ export default function InventoryView() {
             </div>
           </div>
         )}
+
+        {/* Modales de Kits / Canastas Promocionales (Armado, Desarmado e Historial) */}
+        <AssembleKitModal
+          isOpen={kitAssembleModalOpen}
+          onClose={() => {
+            setKitAssembleModalOpen(false);
+            setKitToAddMore(null);
+            setKitReuseFromLog(null);
+          }}
+          items={items}
+          branches={branches}
+          existingKit={kitToAddMore}
+          reuseFromLog={kitReuseFromLog}
+          onSuccess={(msg) => {
+            setActionMessage(msg);
+            setTimeout(() => setActionMessage(''), 8000);
+            fetchItems();
+            fetchKitHistory();
+            try {
+              const ch = new BroadcastChannel('nytex_sales_sync');
+              ch.postMessage({ type: 'INVENTORY_UPDATED', time: Date.now() });
+              ch.close();
+            } catch (_) {}
+          }}
+        />
+
+        <DismantleKitModal
+          isOpen={Boolean(kitDismantleTarget)}
+          onClose={() => setKitDismantleTarget(null)}
+          kitItem={kitDismantleTarget}
+          branches={branches}
+          onSuccess={(msg) => {
+            setActionMessage(msg);
+            setTimeout(() => setActionMessage(''), 8000);
+            fetchItems();
+            fetchKitHistory();
+            try {
+              const ch = new BroadcastChannel('nytex_sales_sync');
+              ch.postMessage({ type: 'INVENTORY_UPDATED', time: Date.now() });
+              ch.close();
+            } catch (_) {}
+          }}
+        />
+
+        <KitHistoryModal
+          isOpen={kitHistoryModalOpen}
+          onClose={() => setKitHistoryModalOpen(false)}
+          historyLogs={kitHistoryLogs}
+          loading={loadingKitHistory}
+          onReuseRecipe={(log) => {
+            setKitHistoryModalOpen(false);
+            setKitToAddMore(null);
+            setKitReuseFromLog(log);
+            setKitAssembleModalOpen(true);
+          }}
+          onDismantleActive={(activeItemId) => {
+            const target = items.find(x => x.id === activeItemId);
+            if (target) {
+              setKitHistoryModalOpen(false);
+              setKitDismantleTarget(target);
+            }
+          }}
+        />
 
       </div>
     </div>

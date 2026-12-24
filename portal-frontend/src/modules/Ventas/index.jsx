@@ -261,6 +261,7 @@ export default function Ventas() {
             branchStock: it.branchStock && typeof it.branchStock === 'object' ? it.branchStock : { [DEFAULT_BRANCHES[0]]: Number(it.stock) || 0 },
             unit: it.unit || 'unidades',
             category: it.category || 'Producto Terminado',
+            isKit: Boolean(it.isKit),
             warehouse: it.warehouse || 'Almacén General Central',
             location: it.location || ''
           }));
@@ -746,7 +747,7 @@ export default function Ventas() {
   const filteredCatalog = inventoryCatalog.filter(item => {
     if (searchCategory !== 'Todas') {
       const cat = String(item.category || '').toLowerCase();
-      if (searchCategory === 'Producto Terminado' && !cat.includes('terminado') && !cat.includes('vender')) return false;
+      if (searchCategory === 'Producto Terminado' && !item.isKit && !cat.includes('terminado') && !cat.includes('vender') && !cat.includes('kit') && !cat.includes('canasta')) return false;
       if (searchCategory === 'Materia Prima' && !cat.includes('materia') && !cat.includes('insumo') && !cat.includes('químico') && !cat.includes('quimico')) return false;
     }
     if (!searchQuery.trim()) {

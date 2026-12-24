@@ -598,7 +598,7 @@ export default function CxcView() {
                         .filter(c => {
                           if (skuCategory !== 'Todas') {
                             if (skuCategory === 'Inventario para Vender') {
-                              if (c.category !== 'Inventario para Vender' && c.category !== 'Producto Terminado') return false;
+                              if (c.category !== 'Inventario para Vender' && c.category !== 'Producto Terminado' && c.category !== 'Kit / Canasta') return false;
                             } else if (c.category !== skuCategory) {
                               return false;
                             }

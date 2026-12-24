@@ -267,7 +267,29 @@ const InventoryItem = sequelize.define('InventoryItem', {
   status: { 
     type: DataTypes.STRING, 
     defaultValue: 'Óptimo' 
-  }
+  },
+  isKit: { type: DataTypes.BOOLEAN, defaultValue: false },
+  kitComponents: { type: DataTypes.JSON, defaultValue: [] },
+  promotionName: { type: DataTypes.STRING, allowNull: true, defaultValue: null }
+});
+
+const KitPromotionLog = sequelize.define('KitPromotionLog', {
+  kitCode: { type: DataTypes.STRING, allowNull: false },
+  kitName: { type: DataTypes.STRING, allowNull: false },
+  promotionName: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+  category: { type: DataTypes.STRING, defaultValue: 'Inventario para Vender' },
+  unit: { type: DataTypes.STRING, defaultValue: 'canastas' },
+  branch: { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH },
+  warehouse: { type: DataTypes.STRING, defaultValue: 'Almacén de Producto Terminado' },
+  location: { type: DataTypes.STRING, defaultValue: 'Zona Kits / Promociones' },
+  unitCost: { type: DataTypes.FLOAT, defaultValue: 0 },
+  salePrice: { type: DataTypes.FLOAT, allowNull: true, defaultValue: null },
+  components: { type: DataTypes.JSON, defaultValue: [] },
+  totalAssembled: { type: DataTypes.FLOAT, defaultValue: 0 },
+  totalDismantled: { type: DataTypes.FLOAT, defaultValue: 0 },
+  status: { type: DataTypes.STRING, defaultValue: 'Activa' }, // 'Activa' | 'Desarmada / Eliminada' | 'Finalizada (Vendida)'
+  dismantledAt: { type: DataTypes.STRING, allowNull: true, defaultValue: null },
+  events: { type: DataTypes.JSON, defaultValue: [] }
 });
 
 const InventoryMovement = sequelize.define('InventoryMovement', {
@@ -364,9 +386,24 @@ function applyBranchStockDelta(item, branch, delta) {
   return { branch: cleanBranch, prevBranchQty, nextBranchQty, newTotal, branchStock: bs };
 }
 
+function parseJsonArraySafe(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  return [];
+}
+
 function serializeInventoryItem(item) {
   const plain = typeof item.toJSON === 'function' ? item.toJSON() : { ...item };
   plain.branchStock = normalizeBranchStock(plain.branchStock, plain.stock, plain.warehouse);
+  plain.isKit = Boolean(plain.isKit);
+  plain.kitComponents = parseJsonArraySafe(plain.kitComponents);
   return plain;
 }
 
@@ -4001,6 +4038,632 @@ app.post('/api/inventario/items/batch', async (req, res) => {
       totalProcessed: createdCount + updatedCount
     });
   } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// =========================================================================
+// --- KITTING & DEKITTING: ARMADO / DESARMADO DE CANASTAS Y KITS PROMOCIONALES ---
+// =========================================================================
+
+// Historial y trazabilidad permanente de Kits / Canastas (activas y pasadas para futuras promociones)
+app.get('/api/inventario/kits/history', async (req, res) => {
+  try {
+    const [logs, activeKitItems] = await Promise.all([
+      KitPromotionLog.findAll({ order: [['id', 'DESC']] }),
+      InventoryItem.findAll({ where: { isKit: true } })
+    ]);
+
+    const activeBySku = new Map(
+      activeKitItems.map(it => [String(it.sku || '').trim().toUpperCase(), serializeInventoryItem(it)])
+    );
+
+    const enriched = logs.map(log => {
+      const plain = log.toJSON();
+      const cleanSku = String(plain.kitCode || '').trim().toUpperCase();
+      const activeItem = activeBySku.get(cleanSku) || null;
+      const activeStock = activeItem ? (Number(activeItem.stock) || 0) : 0;
+      const totalAssembled = Number(plain.totalAssembled) || 0;
+      const totalDismantled = Number(plain.totalDismantled) || 0;
+      const estimatedSold = Math.max(0, Math.round((totalAssembled - totalDismantled - activeStock) * 10000) / 10000);
+
+      return {
+        ...plain,
+        components: parseJsonArraySafe(plain.components),
+        events: parseJsonArraySafe(plain.events),
+        isActiveInCatalog: Boolean(activeItem),
+        activeItemId: activeItem ? activeItem.id : null,
+        activeStock,
+        activeBranchStock: activeItem ? activeItem.branchStock : {},
+        estimatedSold
+      };
+    });
+
+    res.json(enriched);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Crear SKU de Kit / Canasta (o armar unidades adicionales) retirando existencias de los SKUs individuales
+app.post('/api/inventario/kits/assemble', async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const {
+      sku,
+      name,
+      promotionName = '',
+      category = 'Inventario para Vender',
+      unit = 'canastas',
+      branch,
+      warehouse = 'Almacén de Producto Terminado',
+      location = 'Zona Kits / Promociones',
+      quantityToAssemble,
+      minStock = 2,
+      maxStock = null,
+      unitCost: providedUnitCost,
+      salePrice: providedSalePrice,
+      components = [],
+      addToExisting = false
+    } = req.body || {};
+
+    const cleanSku = String(sku || '').trim().toUpperCase();
+    const cleanName = String(name || '').trim();
+    const qtyKits = parseFloat(quantityToAssemble);
+    const targetBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+
+    if (!cleanSku) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Debe especificar un Código SKU para la canasta / kit.' });
+    }
+    if (!cleanName && !addToExisting) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Debe ingresar el Nombre del Producto / Canasta.' });
+    }
+    if (!Number.isFinite(qtyKits) || qtyKits <= 0) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'La cantidad de canastas / kits a armar debe ser mayor a cero.' });
+    }
+
+    const existingKitItem = await InventoryItem.findOne({ where: { sku: cleanSku }, transaction });
+    if (existingKitItem && !addToExisting) {
+      await transaction.rollback();
+      return res.status(400).json({
+        error: existingKitItem.isKit
+          ? `El SKU de canasta "${cleanSku}" ya existe en el catálogo activo. Utilice "+ Armar" en su fila para armar unidades adicionales o elija otro código SKU.`
+          : `El código SKU "${cleanSku}" ya existe en el inventario individual. Utilice un código nuevo para la canasta.`
+      });
+    }
+    if (addToExisting && (!existingKitItem || !existingKitItem.isKit)) {
+      await transaction.rollback();
+      return res.status(404).json({ error: `No se encontró el SKU de kit "${cleanSku}" para armar unidades adicionales.` });
+    }
+
+    const rawComponents = addToExisting && (!Array.isArray(components) || components.length === 0)
+      ? parseJsonArraySafe(existingKitItem.kitComponents)
+      : components;
+
+    if (!Array.isArray(rawComponents) || rawComponents.length === 0) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'Debe seleccionar al menos un SKU componente para armar la canasta / kit.' });
+    }
+
+    // Agrupar componentes repetidos y validar cantidades
+    const aggregatedComps = new Map();
+    for (const c of rawComponents) {
+      const compSku = String(c.sku || '').trim().toUpperCase();
+      const qtyPerKit = parseFloat(c.qtyPerKit ?? c.quantity ?? 0);
+      if (!compSku) continue;
+      if (compSku === cleanSku) {
+        await transaction.rollback();
+        return res.status(400).json({ error: `Un kit no puede incluirse a sí mismo (${cleanSku}) como componente.` });
+      }
+      if (!Number.isFinite(qtyPerKit) || qtyPerKit <= 0) {
+        await transaction.rollback();
+        return res.status(400).json({ error: `La cantidad por canasta para el SKU ${compSku} debe ser mayor a cero.` });
+      }
+      aggregatedComps.set(compSku, Math.round(((aggregatedComps.get(compSku) || 0) + qtyPerKit) * 10000) / 10000);
+    }
+
+    if (aggregatedComps.size === 0) {
+      await transaction.rollback();
+      return res.status(400).json({ error: 'No hay componentes válidos para armar la canasta.' });
+    }
+
+    // Cargar todos los SKUs del inventario para validar existencias exactas en la sucursal seleccionada
+    const allItems = await InventoryItem.findAll({ transaction });
+    const bySku = new Map(allItems.map(it => [String(it.sku || '').trim().toUpperCase(), it]));
+
+    const shortages = [];
+    const resolvedComponents = [];
+    let computedUnitCost = 0;
+
+    for (const [compSku, qtyPerKit] of aggregatedComps.entries()) {
+      const compItem = bySku.get(compSku);
+      if (!compItem) {
+        shortages.push(`${compSku}: no encontrado en catálogo de inventario`);
+        continue;
+      }
+      const bs = normalizeBranchStock(compItem.branchStock, compItem.stock, compItem.warehouse);
+      const avail = Number(bs[targetBranch]) || 0;
+      const neededTotal = Math.round(qtyPerKit * qtyKits * 10000) / 10000;
+      if (avail + 1e-6 < neededTotal) {
+        shortages.push(`${compSku} (${compItem.name}): necesita ${neededTotal} ${compItem.unit} (${qtyPerKit} × ${qtyKits}), disponible en ${targetBranch}: ${avail} ${compItem.unit}`);
+      } else {
+        const compCost = Number(compItem.unitCost) || 0;
+        computedUnitCost += qtyPerKit * compCost;
+        resolvedComponents.push({
+          item: compItem,
+          itemId: compItem.id,
+          sku: compItem.sku,
+          name: compItem.name,
+          unit: compItem.unit || 'unidades',
+          qtyPerKit,
+          neededTotal,
+          unitCost: compCost
+        });
+      }
+    }
+
+    if (shortages.length > 0) {
+      await transaction.rollback();
+      return res.status(400).json({
+        error: `Existencias insuficientes en ${targetBranch} para armar ${qtyKits} ${unit}: ${shortages.join(' | ')}`,
+        shortages
+      });
+    }
+
+    computedUnitCost = Math.round(computedUnitCost * 100) / 100;
+    const parsedUnitCost = providedUnitCost !== undefined && providedUnitCost !== null && String(providedUnitCost).trim() !== ''
+      ? parseFloat(providedUnitCost)
+      : NaN;
+    const finalUnitCost = Number.isFinite(parsedUnitCost) && parsedUnitCost >= 0 ? parsedUnitCost : computedUnitCost;
+
+    const parsedSalePrice = providedSalePrice !== undefined && providedSalePrice !== null && String(providedSalePrice).trim() !== ''
+      ? parseFloat(providedSalePrice)
+      : null;
+    const finalSalePrice = parsedSalePrice !== null && Number.isFinite(parsedSalePrice) ? parsedSalePrice : null;
+
+    const parsedMax = maxStock !== undefined && maxStock !== null && String(maxStock).trim() !== ''
+      ? parseFloat(maxStock)
+      : null;
+    const finalMaxStock = parsedMax !== null && Number.isFinite(parsedMax) ? parsedMax : null;
+    const finalMinStock = Number.isFinite(parseFloat(minStock)) ? parseFloat(minStock) : 2;
+
+    const refCode = `KIT-ARM-${Date.now().toString().slice(-5)}`;
+    const kitTitleFinal = addToExisting ? (cleanName || existingKitItem.name) : cleanName;
+
+    // 1. Retirar existencias de cada SKU individual y registrar salida en su Kardex
+    const recipeSnapshot = [];
+    for (const comp of resolvedComponents) {
+      const compItem = comp.item;
+      const bs = normalizeBranchStock(compItem.branchStock, compItem.stock, compItem.warehouse);
+      const prevTotal = Number(compItem.stock) || 0;
+      const prevBranchQty = Number(bs[targetBranch]) || 0;
+      bs[targetBranch] = Math.max(0, Math.round((prevBranchQty - comp.neededTotal) * 10000) / 10000);
+      compItem.branchStock = bs;
+      compItem.changed('branchStock', true);
+      compItem.stock = sumBranchStock(bs);
+      compItem.status = compItem.stock <= 0 ? 'Agotado' : (compItem.stock <= compItem.minStock ? 'Bajo Stock' : 'Óptimo');
+      await compItem.save({ transaction });
+
+      await InventoryMovement.create({
+        itemId: compItem.id,
+        sku: compItem.sku,
+        branch: targetBranch,
+        type: 'ARMADO_KIT_SALIDA',
+        quantity: comp.neededTotal,
+        previousStock: prevTotal,
+        newStock: compItem.stock,
+        unitCost: comp.unitCost,
+        reason: `Retiro por armado de ${qtyKits} ${unit} de Kit [${cleanSku}] ${kitTitleFinal} (${comp.qtyPerKit} ${comp.unit}/kit)${promotionName ? ` • Promoción: ${promotionName}` : ''}`,
+        reference: refCode,
+        user: 'Control de Kits y Promociones'
+      }, { transaction });
+
+      recipeSnapshot.push({
+        itemId: comp.itemId,
+        sku: comp.sku,
+        name: comp.name,
+        unit: comp.unit,
+        qtyPerKit: comp.qtyPerKit,
+        unitCost: comp.unitCost
+      });
+    }
+
+    // 2. Crear o incrementar el SKU unificado de Kit / Canasta
+    let kitItem;
+    let prevKitStock = 0;
+    if (addToExisting && existingKitItem) {
+      kitItem = existingKitItem;
+      prevKitStock = Number(kitItem.stock) || 0;
+      const kitBs = normalizeBranchStock(kitItem.branchStock, kitItem.stock, kitItem.warehouse);
+      kitBs[targetBranch] = Math.round(((Number(kitBs[targetBranch]) || 0) + qtyKits) * 10000) / 10000;
+      kitItem.branchStock = kitBs;
+      kitItem.changed('branchStock', true);
+      kitItem.stock = sumBranchStock(kitBs);
+      if (finalSalePrice !== null) kitItem.salePrice = finalSalePrice;
+      if (finalMaxStock !== null) kitItem.maxStock = finalMaxStock;
+      kitItem.status = kitItem.stock <= 0 ? 'Agotado' : (kitItem.stock <= kitItem.minStock ? 'Bajo Stock' : 'Óptimo');
+      await kitItem.save({ transaction });
+    } else {
+      const kitBs = {};
+      DEFAULT_BRANCHES.forEach(b => { kitBs[b] = 0; });
+      kitBs[targetBranch] = Math.round(qtyKits * 10000) / 10000;
+      const kitStock = sumBranchStock(kitBs);
+
+      kitItem = await InventoryItem.create({
+        sku: cleanSku,
+        name: kitTitleFinal,
+        category: category || 'Inventario para Vender',
+        stock: kitStock,
+        branchStock: kitBs,
+        reserved: 0,
+        minStock: finalMinStock,
+        maxStock: finalMaxStock,
+        unit: unit || 'canastas',
+        unitCost: finalUnitCost,
+        salePrice: finalSalePrice,
+        warehouse: warehouse || `${targetBranch} - Kits y Promociones`,
+        location: location || 'Zona Kits / Promociones',
+        status: kitStock <= 0 ? 'Agotado' : (kitStock <= finalMinStock ? 'Bajo Stock' : 'Óptimo'),
+        isKit: true,
+        kitComponents: recipeSnapshot,
+        promotionName: String(promotionName || '').trim() || null
+      }, { transaction });
+    }
+
+    // 3. Registrar entrada en Kardex del SKU Kit / Canasta
+    await InventoryMovement.create({
+      itemId: kitItem.id,
+      sku: kitItem.sku,
+      branch: targetBranch,
+      type: 'ARMADO_KIT_ENTRADA',
+      quantity: qtyKits,
+      previousStock: prevKitStock,
+      newStock: kitItem.stock,
+      unitCost: kitItem.unitCost || finalUnitCost,
+      reason: `Armado de ${qtyKits} ${kitItem.unit} integrando ${recipeSnapshot.length} SKUs individuales (${recipeSnapshot.slice(0, 5).map(r => `${r.sku} x${r.qtyPerKit}`).join(', ')}${recipeSnapshot.length > 5 ? ` y ${recipeSnapshot.length - 5} más` : ''})`,
+      reference: refCode,
+      user: 'Control de Kits y Promociones'
+    }, { transaction });
+
+    // 4. Registrar/actualizar trazabilidad permanente en KitPromotionLog
+    const eventEntry = {
+      type: addToExisting ? 'REARMADO' : 'ARMADO',
+      refCode,
+      timestamp: new Date().toISOString(),
+      branch: targetBranch,
+      quantity: qtyKits,
+      componentsUsed: resolvedComponents.map(c => ({
+        sku: c.sku,
+        name: c.name,
+        qtyPerKit: c.qtyPerKit,
+        totalMoved: c.neededTotal,
+        unit: c.unit
+      })),
+      note: addToExisting
+        ? `Se armaron +${qtyKits} ${kitItem.unit} adicionales en ${targetBranch}.`
+        : `Creación y armado inicial de ${qtyKits} ${kitItem.unit} con ${recipeSnapshot.length} SKUs en ${targetBranch}.`
+    };
+
+    let historyLog = null;
+    if (addToExisting) {
+      historyLog = await KitPromotionLog.findOne({
+        where: { kitCode: cleanSku, status: 'Activa' },
+        order: [['id', 'DESC']],
+        transaction
+      });
+    }
+
+    if (historyLog) {
+      const prevEvents = parseJsonArraySafe(historyLog.events);
+      historyLog.totalAssembled = Math.round(((Number(historyLog.totalAssembled) || 0) + qtyKits) * 10000) / 10000;
+      historyLog.events = [eventEntry, ...prevEvents];
+      historyLog.changed('events', true);
+      if (finalSalePrice !== null) historyLog.salePrice = finalSalePrice;
+      await historyLog.save({ transaction });
+    } else {
+      historyLog = await KitPromotionLog.create({
+        kitCode: cleanSku,
+        kitName: kitTitleFinal,
+        promotionName: String(promotionName || '').trim() || null,
+        category: kitItem.category,
+        unit: kitItem.unit,
+        branch: targetBranch,
+        warehouse: kitItem.warehouse,
+        location: kitItem.location,
+        unitCost: kitItem.unitCost,
+        salePrice: kitItem.salePrice,
+        components: recipeSnapshot,
+        totalAssembled: qtyKits,
+        totalDismantled: 0,
+        status: 'Activa',
+        events: [eventEntry]
+      }, { transaction });
+    }
+
+    try {
+      await AuditLog.create({
+        timestamp: new Date().toISOString(),
+        action: addToExisting ? 'KIT_ASSEMBLE_MORE' : 'KIT_CREATE_ASSEMBLE',
+        module: 'Inventario',
+        user: 'Control de Kits y Promociones',
+        details: `[${refCode}] Armado de ${qtyKits} ${kitItem.unit} del SKU ${cleanSku} (${kitTitleFinal}) con ${recipeSnapshot.length} SKUs individuales en ${targetBranch}.`,
+        severity: 'INFO'
+      }, { transaction });
+    } catch (_) {}
+
+    await transaction.commit();
+
+    res.status(201).json({
+      success: true,
+      refCode,
+      message: addToExisting
+        ? `Se armaron +${qtyKits} ${kitItem.unit} adicionales de [${cleanSku}] ${kitTitleFinal} (${targetBranch}). Existencias descontadas de ${recipeSnapshot.length} SKUs individuales.`
+        : `Kit / Canasta [${cleanSku}] "${kitTitleFinal}" creado con ${qtyKits} ${kitItem.unit} en ${targetBranch}. Se retiraron existencias de ${recipeSnapshot.length} SKUs individuales y quedó trazabilidad en Historial de Promociones.`,
+      kitItem: serializeInventoryItem(kitItem),
+      historyLog
+    });
+  } catch (error) {
+    await transaction.rollback();
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Desarmar canastas sobrantes (y opcionalmente eliminar el SKU de canasta), devolviendo todos los SKUs individuales a existencias
+app.post('/api/inventario/kits/:id/dismantle', async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const { id } = req.params;
+    const {
+      quantityToDismantle,
+      branch,
+      deleteKitSku = true,
+      reason = 'Fin de promoción - devolución de canastas sobrantes a inventario individual'
+    } = req.body || {};
+
+    const kitItem = await InventoryItem.findByPk(id, { transaction });
+    if (!kitItem) {
+      await transaction.rollback();
+      return res.status(404).json({ error: 'SKU de kit / canasta no encontrado.' });
+    }
+    if (!kitItem.isKit) {
+      await transaction.rollback();
+      return res.status(400).json({ error: `El SKU ${kitItem.sku} no es un Kit / Canasta armado a partir de otros SKUs.` });
+    }
+
+    const recipe = parseJsonArraySafe(kitItem.kitComponents);
+    if (recipe.length === 0) {
+      await transaction.rollback();
+      return res.status(400).json({ error: `El SKU ${kitItem.sku} no tiene receta de componentes registrada para desarmar.` });
+    }
+
+    const kitBs = normalizeBranchStock(kitItem.branchStock, kitItem.stock, kitItem.warehouse);
+    const branchPlans = []; // [{ branchName, qty }]
+
+    if (deleteKitSku) {
+      // Al eliminar la canasta, desarmar TODAS las existencias sobrantes en cada sucursal donde haya stock > 0
+      Object.entries(kitBs).forEach(([bName, bQty]) => {
+        const q = Number(bQty) || 0;
+        if (q > 0) branchPlans.push({ branchName: bName, qty: q });
+      });
+    } else {
+      const targetBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
+      const qtyReq = parseFloat(quantityToDismantle);
+      if (!Number.isFinite(qtyReq) || qtyReq <= 0) {
+        await transaction.rollback();
+        return res.status(400).json({ error: 'La cantidad de canastas a desarmar debe ser mayor a cero.' });
+      }
+      const availBranch = Number(kitBs[targetBranch]) || 0;
+      if (availBranch + 1e-6 < qtyReq) {
+        await transaction.rollback();
+        return res.status(400).json({
+          error: `Stock insuficiente de ${kitItem.sku} en ${targetBranch}. Disponible: ${availBranch} ${kitItem.unit}, solicitado para desarmar: ${qtyReq}.`
+        });
+      }
+      branchPlans.push({ branchName: targetBranch, qty: Math.round(qtyReq * 10000) / 10000 });
+    }
+
+    const refCode = `KIT-DES-${Date.now().toString().slice(-5)}`;
+    const totalDismantledNow = Math.round(branchPlans.reduce((sum, p) => sum + p.qty, 0) * 10000) / 10000;
+
+    // Cargar catálogo de SKUs para reintegrar existencias
+    const allItems = await InventoryItem.findAll({ transaction });
+    const bySku = new Map(allItems.map(it => [String(it.sku || '').trim().toUpperCase(), it]));
+    const restoredSummaryMap = new Map();
+
+    // 1. Devolver existencias individuales a cada sucursal correspondiente y registrar Kardex
+    for (const plan of branchPlans) {
+      for (const comp of recipe) {
+        const compSku = String(comp.sku || '').trim().toUpperCase();
+        const qtyPerKit = Number(comp.qtyPerKit) || 0;
+        if (!compSku || qtyPerKit <= 0) continue;
+
+        const returnedQty = Math.round(qtyPerKit * plan.qty * 10000) / 10000;
+        let compItem = bySku.get(compSku);
+
+        if (!compItem) {
+          // Respaldo de integridad: si el SKU individual ya no existiera, se recrea para no perder las existencias devueltas
+          const initBs = {};
+          DEFAULT_BRANCHES.forEach(b => { initBs[b] = 0; });
+          initBs[plan.branchName] = returnedQty;
+          compItem = await InventoryItem.create({
+            sku: compSku,
+            name: comp.name || compSku,
+            category: 'Inventario para Vender',
+            stock: returnedQty,
+            branchStock: initBs,
+            reserved: 0,
+            minStock: 10,
+            unit: comp.unit || 'unidades',
+            unitCost: Number(comp.unitCost) || 0,
+            warehouse: 'Almacén General Central',
+            location: 'Reingreso Kits',
+            status: returnedQty > 10 ? 'Óptimo' : 'Bajo Stock'
+          }, { transaction });
+          bySku.set(compSku, compItem);
+
+          await InventoryMovement.create({
+            itemId: compItem.id,
+            sku: compItem.sku,
+            branch: plan.branchName,
+            type: 'DESARMADO_KIT_REINGRESO',
+            quantity: returnedQty,
+            previousStock: 0,
+            newStock: compItem.stock,
+            unitCost: compItem.unitCost || 0,
+            reason: `Reingreso por desarmado de ${plan.qty} ${kitItem.unit} sobrantes de [${kitItem.sku}] ${kitItem.name} • ${reason}`,
+            reference: refCode,
+            user: 'Control de Kits y Promociones'
+          }, { transaction });
+        } else {
+          const compBs = normalizeBranchStock(compItem.branchStock, compItem.stock, compItem.warehouse);
+          const prevTotal = Number(compItem.stock) || 0;
+          compBs[plan.branchName] = Math.round(((Number(compBs[plan.branchName]) || 0) + returnedQty) * 10000) / 10000;
+          compItem.branchStock = compBs;
+          compItem.changed('branchStock', true);
+          compItem.stock = sumBranchStock(compBs);
+          compItem.status = compItem.stock <= 0 ? 'Agotado' : (compItem.stock <= compItem.minStock ? 'Bajo Stock' : 'Óptimo');
+          await compItem.save({ transaction });
+
+          await InventoryMovement.create({
+            itemId: compItem.id,
+            sku: compItem.sku,
+            branch: plan.branchName,
+            type: 'DESARMADO_KIT_REINGRESO',
+            quantity: returnedQty,
+            previousStock: prevTotal,
+            newStock: compItem.stock,
+            unitCost: compItem.unitCost || Number(comp.unitCost) || 0,
+            reason: `Reingreso por desarmado de ${plan.qty} ${kitItem.unit} sobrantes de [${kitItem.sku}] ${kitItem.name} • ${reason}`,
+            reference: refCode,
+            user: 'Control de Kits y Promociones'
+          }, { transaction });
+        }
+
+        const prevSum = restoredSummaryMap.get(compSku) || {
+          sku: compSku,
+          name: comp.name || compItem.name,
+          unit: comp.unit || compItem.unit,
+          qtyPerKit,
+          totalReturned: 0
+        };
+        prevSum.totalReturned = Math.round((prevSum.totalReturned + returnedQty) * 10000) / 10000;
+        restoredSummaryMap.set(compSku, prevSum);
+      }
+
+      // Descontar del Kit en esta sucursal y registrar salida en su Kardex
+      const prevKitTotal = Number(kitItem.stock) || 0;
+      kitBs[plan.branchName] = Math.max(0, Math.round(((Number(kitBs[plan.branchName]) || 0) - plan.qty) * 10000) / 10000);
+      kitItem.branchStock = kitBs;
+      kitItem.changed('branchStock', true);
+      kitItem.stock = sumBranchStock(kitBs);
+
+      await InventoryMovement.create({
+        itemId: kitItem.id,
+        sku: kitItem.sku,
+        branch: plan.branchName,
+        type: 'DESARMADO_KIT_SALIDA',
+        quantity: plan.qty,
+        previousStock: prevKitTotal,
+        newStock: kitItem.stock,
+        unitCost: kitItem.unitCost || 0,
+        reason: `${deleteKitSku ? 'Desarmado final y eliminación de SKU canasta' : 'Desarmado parcial de canasta'} • ${reason}`,
+        reference: refCode,
+        user: 'Control de Kits y Promociones'
+      }, { transaction });
+    }
+
+    const restoredComponents = Array.from(restoredSummaryMap.values());
+    const kitSkuCopy = kitItem.sku;
+    const kitNameCopy = kitItem.name;
+    const kitUnitCopy = kitItem.unit;
+
+    // 2. Actualizar registro permanente en KitPromotionLog para trazabilidad de futuras promociones
+    let historyLog = await KitPromotionLog.findOne({
+      where: { kitCode: kitSkuCopy, status: 'Activa' },
+      order: [['id', 'DESC']],
+      transaction
+    });
+
+    const dismantleEvent = {
+      type: deleteKitSku ? 'DESARMADO_Y_ELIMINACION' : 'DESARMADO_PARCIAL',
+      refCode,
+      timestamp: new Date().toISOString(),
+      branch: branchPlans.length === 1 ? branchPlans[0].branchName : (branchPlans.map(p => `${p.branchName} (${p.qty})`).join(', ') || DEFAULT_BRANCH),
+      quantity: totalDismantledNow,
+      restoredComponents,
+      note: reason
+    };
+
+    if (historyLog) {
+      const prevEvents = parseJsonArraySafe(historyLog.events);
+      historyLog.totalDismantled = Math.round(((Number(historyLog.totalDismantled) || 0) + totalDismantledNow) * 10000) / 10000;
+      historyLog.events = [dismantleEvent, ...prevEvents];
+      historyLog.changed('events', true);
+      if (deleteKitSku) {
+        historyLog.status = totalDismantledNow > 0 ? 'Desarmada / Eliminada' : 'Finalizada (Vendida)';
+        historyLog.dismantledAt = new Date().toISOString();
+      }
+      await historyLog.save({ transaction });
+    } else {
+      historyLog = await KitPromotionLog.create({
+        kitCode: kitSkuCopy,
+        kitName: kitNameCopy,
+        promotionName: kitItem.promotionName || null,
+        category: kitItem.category,
+        unit: kitUnitCopy,
+        branch: branchPlans[0]?.branchName || DEFAULT_BRANCH,
+        warehouse: kitItem.warehouse,
+        location: kitItem.location,
+        unitCost: kitItem.unitCost,
+        salePrice: kitItem.salePrice,
+        components: recipe,
+        totalAssembled: totalDismantledNow,
+        totalDismantled: totalDismantledNow,
+        status: deleteKitSku ? (totalDismantledNow > 0 ? 'Desarmada / Eliminada' : 'Finalizada (Vendida)') : 'Activa',
+        dismantledAt: deleteKitSku ? new Date().toISOString() : null,
+        events: [dismantleEvent]
+      }, { transaction });
+    }
+
+    // 3. Eliminar el SKU de canasta del catálogo activo si se solicitó, o guardar su nuevo stock restante
+    if (deleteKitSku) {
+      await kitItem.destroy({ transaction });
+    } else {
+      kitItem.status = kitItem.stock <= 0 ? 'Agotado' : (kitItem.stock <= kitItem.minStock ? 'Bajo Stock' : 'Óptimo');
+      await kitItem.save({ transaction });
+    }
+
+    try {
+      await AuditLog.create({
+        timestamp: new Date().toISOString(),
+        action: deleteKitSku ? 'KIT_DISMANTLE_DELETE' : 'KIT_DISMANTLE_PARTIAL',
+        module: 'Inventario',
+        user: 'Control de Kits y Promociones',
+        details: `[${refCode}] ${deleteKitSku ? 'Eliminación de canasta' : 'Desarmado parcial'} ${kitSkuCopy} (${kitNameCopy}): ${totalDismantledNow} ${kitUnitCopy} desarmadas y reintegradas a ${restoredComponents.length} SKUs individuales.`,
+        severity: 'INFO'
+      }, { transaction });
+    } catch (_) {}
+
+    await transaction.commit();
+
+    res.json({
+      success: true,
+      refCode,
+      dismantledQty: totalDismantledNow,
+      deleted: Boolean(deleteKitSku),
+      restoredComponents,
+      historyLog,
+      message: deleteKitSku
+        ? (totalDismantledNow > 0
+            ? `Canasta [${kitSkuCopy}] "${kitNameCopy}" eliminada del catálogo activo. Se desarmaron ${totalDismantledNow} ${kitUnitCopy} sobrantes y sus existencias regresaron a ${restoredComponents.length} SKUs individuales. Trazabilidad guardada en Historial de Kits.`
+            : `Canasta [${kitSkuCopy}] "${kitNameCopy}" cerrada y eliminada del catálogo activo (0 sobrantes). Su receta e historial quedaron guardados para futuras promociones.`)
+        : `Se desarmaron ${totalDismantledNow} ${kitUnitCopy} de [${kitSkuCopy}] y se reintegraron las existencias a ${restoredComponents.length} SKUs individuales.`
+    });
+  } catch (error) {
+    await transaction.rollback();
     res.status(500).json({ error: error.message });
   }
 });
@@ -15831,6 +16494,9 @@ async function startServer() {
         await ensurePgCol('InventoryItems', 'branchStock', { type: DataTypes.JSON, defaultValue: {} });
         await ensurePgCol('InventoryItems', 'maxStock', { type: DataTypes.FLOAT, allowNull: true });
         await ensurePgCol('InventoryItems', 'salePrice', { type: DataTypes.FLOAT, allowNull: true });
+        await ensurePgCol('InventoryItems', 'isKit', { type: DataTypes.BOOLEAN, defaultValue: false });
+        await ensurePgCol('InventoryItems', 'kitComponents', { type: DataTypes.JSON, defaultValue: [] });
+        await ensurePgCol('InventoryItems', 'promotionName', { type: DataTypes.STRING, allowNull: true });
         await ensurePgCol('InventoryMovements', 'branch', { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH });
         console.log('✅ PostgreSQL conectado, sincronizado y migrado con éxito (Persistencia 100% activa).');
       } catch (pgMigErr) {
@@ -15871,6 +16537,9 @@ async function startServer() {
         if (!invCols.includes('branchStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
         if (!invCols.includes('maxStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN maxStock FLOAT");
         if (!invCols.includes('salePrice')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN salePrice FLOAT");
+        if (!invCols.includes('isKit')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN isKit TINYINT(1) DEFAULT 0");
+        if (!invCols.includes('kitComponents')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN kitComponents TEXT DEFAULT '[]'");
+        if (!invCols.includes('promotionName')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN promotionName VARCHAR(255)");
       }
       const invMovCols = (await sequelize.query("PRAGMA table_info(InventoryMovements)"))[0].map(c => c.name);
       if (invMovCols.length > 0 && !invMovCols.includes('branch')) {
@@ -16248,6 +16917,9 @@ async function startServer() {
         if (!invCols.includes('branchStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN branchStock TEXT DEFAULT '{}'");
         if (!invCols.includes('maxStock')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN maxStock FLOAT");
         if (!invCols.includes('salePrice')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN salePrice FLOAT");
+        if (!invCols.includes('isKit')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN isKit TINYINT(1) DEFAULT 0");
+        if (!invCols.includes('kitComponents')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN kitComponents TEXT DEFAULT '[]'");
+        if (!invCols.includes('promotionName')) await sequelize.query("ALTER TABLE InventoryItems ADD COLUMN promotionName VARCHAR(255)");
       }
       const invMovCols = (await sequelize.query("PRAGMA table_info(InventoryMovements)"))[0].map(c => c.name);
       if (invMovCols.length > 0 && !invMovCols.includes('branch')) {
