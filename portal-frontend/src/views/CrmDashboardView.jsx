@@ -51,6 +51,7 @@ const LOST_SALE_REASONS = [
 // Tipos de Contacto según Manual de Usuario NyTEX CRM (Paso 2)
 const CONTACT_TYPES = [
   { id: 'Llamada', label: 'Llamada', icon: 'fas fa-phone-alt', bg: 'bg-blue-50 text-blue-700 border-blue-300' },
+  { id: 'WhatsApp', label: 'WhatsApp', icon: 'fab fa-whatsapp', bg: 'bg-green-50 text-green-700 border-green-300' },
   { id: 'Reunión Presencial', label: 'Reunión Presencial', icon: 'fas fa-handshake', bg: 'bg-emerald-50 text-emerald-700 border-emerald-300' },
   { id: 'Videoconferencia', label: 'Videoconferencia', icon: 'fas fa-video', bg: 'bg-purple-50 text-purple-700 border-purple-300' },
   { id: 'Correo', label: 'Correo', icon: 'fas fa-envelope', bg: 'bg-amber-50 text-amber-700 border-amber-300' },
@@ -9063,7 +9064,7 @@ const CrmDashboardView = () => {
                           Paso 2: Seleccionar Tipo de Contacto <span className="text-red-500">*</span>
                         </label>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                         {CONTACT_TYPES.map(ct => {
                           const isSelected = activityForm.contactType === ct.id;
                           return (
@@ -9071,18 +9072,38 @@ const CrmDashboardView = () => {
                               key={ct.id}
                               type="button"
                               onClick={() => setActivityForm(prev => ({ ...prev, contactType: ct.id }))}
-                              className={`p-2.5 rounded-xl border text-xs font-bold transition flex flex-col items-center justify-center space-y-1.5 text-center ${
+                              className={`p-2.5 rounded-xl border text-xs font-bold transition flex flex-col items-center justify-center space-y-1.5 text-center cursor-pointer ${
                                 isSelected 
-                                  ? 'bg-[#006EAD] text-white border-[#006EAD] shadow-md ring-2 ring-blue-300' 
+                                  ? ct.id === 'WhatsApp'
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-md ring-2 ring-emerald-300'
+                                    : 'bg-[#006EAD] text-white border-[#006EAD] shadow-md ring-2 ring-blue-300'
                                   : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
                               }`}
                             >
-                              <i className={`${ct.icon} text-base ${isSelected ? 'text-white' : 'text-[#006EAD]'}`}></i>
+                              <i className={`${ct.icon} text-base ${isSelected ? 'text-white' : (ct.id === 'WhatsApp' ? 'text-emerald-600' : 'text-[#006EAD]')}`}></i>
                               <span className="text-[11px] leading-tight">{ct.label}</span>
                             </button>
                           );
                         })}
                       </div>
+                      {activityForm.contactType === 'WhatsApp' && (
+                        <div className="mt-2.5 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+                          <span className="flex items-center space-x-1.5">
+                            <i className="fab fa-whatsapp text-emerald-600 text-sm"></i>
+                            <span>
+                              ¿Deseas <strong>enviar un mensaje de WhatsApp</strong> a <strong>{selectedDeal.phone || selectedDeal.company || 'este cliente'}</strong> y registrarlo automáticamente?
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenWhatsAppModal(selectedDeal)}
+                            className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md font-bold text-[11px] transition flex items-center space-x-1 shadow-2xs cursor-pointer"
+                          >
+                            <i className="fab fa-whatsapp text-xs"></i>
+                            <span>Enviar WhatsApp ➔</span>
+                          </button>
+                        </div>
+                      )}
                       {activityForm.contactType === 'Correo' && (
                         <div className="mt-2.5 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-blue-900">
                           <span className="flex items-center space-x-1.5">
