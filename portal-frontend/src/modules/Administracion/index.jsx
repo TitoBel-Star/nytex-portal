@@ -3483,7 +3483,7 @@ export default function Administracion() {
             </div>
 
             <form onSubmit={handleSaveAccessConfig} className="flex flex-col flex-1 overflow-hidden">
-              <div className="overflow-y-auto flex-1">
+              <div className="overflow-auto flex-1">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 font-bold z-10">
                     <tr>

@@ -172,7 +172,31 @@ export default function PhaseWorkspaceView() {
   const [activePhase, setActivePhase] = useState(1);
   const [activeTab, setActiveTab] = useState('circuito'); // 'circuito' o moduleId
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // En móvil el drawer siempre muestra el menú completo expandido
+  const showCollapsedSidebar = isSidebarCollapsed && !isMobileMenuOpen;
+
+  // Cerrar el menú móvil al presionar Escape o al agrandar la ventana a escritorio
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && isMobileMenuOpen) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    const handleResize = () => {
+      if (window.innerWidth >= 1024 && isMobileMenuOpen) {
+        setIsMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [isMobileMenuOpen]);
 
   const safeUser = user || { 
     role: localStorage.getItem('nytex_role') || 'Client',
@@ -325,20 +349,31 @@ export default function PhaseWorkspaceView() {
   }, [activeTab, currentConfig.name, activeModuleObj]);
 
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-slate-100 font-sans text-slate-800 print:block print:h-auto print:w-full print:overflow-visible print:bg-white">
+    <div className="h-[100dvh] w-full flex overflow-hidden bg-slate-100 font-sans text-slate-800 relative print:block print:h-auto print:w-full print:overflow-visible print:bg-white">
+
+      {/* Fondo oscuro difuminado al abrir el menú lateral en celular / tablet */}
+      {isMobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-950/65 backdrop-blur-xs lg:hidden print:hidden"
+          onClick={() => setIsMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       
       {/* ========================================================= */}
-      {/* 🧭 BARRA LATERAL IZQUIERDA (SIDEBAR DE FASES Y MÓDULOS)   */}
+      {/* 🧭 BARRA LATERAL IZQUIERDA (DRAWER EN MÓVIL / SIDEBAR PC) */}
       {/* ========================================================= */}
       <aside 
-        className={`${
-          isSidebarCollapsed ? 'w-20' : 'w-72'
-        } flex-shrink-0 bg-[#07192d] text-white flex flex-col h-full border-r border-slate-800 shadow-2xl transition-all duration-300 z-30 select-none relative print:hidden`}
+        className={`fixed inset-y-0 left-0 z-50 w-[85vw] max-w-[300px] transform transition-transform duration-300 ease-out lg:static lg:translate-x-0 lg:z-30 lg:max-w-none ${
+          isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        } ${
+          isSidebarCollapsed ? 'lg:w-20' : 'lg:w-72'
+        } flex-shrink-0 bg-[#07192d] text-white flex flex-col h-full border-r border-slate-800 shadow-2xl lg:transition-all select-none print:hidden`}
       >
         
         {/* Encabezado: Logo Corporativo NyTEX */}
         <div className="p-3.5 border-b border-slate-800/80 flex items-center justify-between bg-[#051322]">
-          {!isSidebarCollapsed ? (
+          {!showCollapsedSidebar ? (
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-600 via-cyan-500 to-blue-400 flex items-center justify-center font-black text-slate-950 text-base shadow-md shadow-cyan-500/20">
                 N
@@ -359,18 +394,30 @@ export default function PhaseWorkspaceView() {
             </div>
           )}
           
-          {/* Botón de Colapsar / Expandir Sidebar */}
+          {/* Botón de Colapsar / Expandir Sidebar (solo Escritorio) */}
           <button
+            type="button"
             onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-            className="text-slate-400 hover:text-white p-1 rounded-md hover:bg-slate-800/80 transition-colors"
+            className="hidden lg:inline-flex text-slate-400 hover:text-white p-1 rounded-md hover:bg-slate-800/80 transition-colors"
             title={isSidebarCollapsed ? "Expandir panel lateral" : "Colapsar panel lateral"}
           >
             <span className="text-xs">{isSidebarCollapsed ? '▶' : '◀'}</span>
           </button>
+
+          {/* Botón Cerrar Drawer (solo Móvil / Tablet) */}
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className="lg:hidden text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold transition-colors border border-slate-700"
+            title="Cerrar menú lateral"
+            aria-label="Cerrar menú lateral"
+          >
+            ✕
+          </button>
         </div>
 
         {/* Sección 1: Selector de Fase Activa */}
-        {!isSidebarCollapsed ? (
+        {!showCollapsedSidebar ? (
           <div className="p-3 border-b border-slate-800/90 bg-slate-950/40">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
@@ -442,7 +489,7 @@ export default function PhaseWorkspaceView() {
         )}
 
         {/* Buscador Rápido de Módulos */}
-        {!isSidebarCollapsed && (
+        {!showCollapsedSidebar && (
           <div className="px-3 pt-2.5 pb-1">
             <div className="relative">
               <input
@@ -472,9 +519,10 @@ export default function PhaseWorkspaceView() {
           <button
             onClick={() => {
               setActiveTab('circuito');
+              setIsMobileMenuOpen(false);
               navigate(`/app/workspace?phase=${activePhase}`, { replace: true });
             }}
-            className={`w-full text-left py-2 px-2.5 rounded-xl text-xs flex items-center gap-2.5 transition-all ${
+            className={`w-full text-left py-2.5 lg:py-2 px-2.5 rounded-xl text-xs flex items-center gap-2.5 transition-all ${
               activeTab === 'circuito'
                 ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black shadow-md ring-1 ring-amber-300'
                 : 'text-slate-300 hover:text-white hover:bg-slate-800/70 font-semibold'
@@ -482,7 +530,7 @@ export default function PhaseWorkspaceView() {
             title="Flujo Operativo Integrado del Plan"
           >
             <span className="text-base flex-shrink-0">⚡</span>
-            {!isSidebarCollapsed && (
+            {!showCollapsedSidebar && (
               <div className="flex-1 flex items-center justify-between overflow-hidden">
                 <span className="truncate">Flujo Integrado</span>
                 <span className={`text-[10px] px-1.5 py-0.2 rounded font-bold ml-1 ${
@@ -494,7 +542,7 @@ export default function PhaseWorkspaceView() {
             )}
           </button>
 
-          {!isSidebarCollapsed && (
+          {!showCollapsedSidebar && (
             <div className="pt-2 pb-0.5 px-2 flex items-center justify-between text-slate-500">
               <span className="text-[10px] font-extrabold uppercase tracking-wider">
                 Módulos ({filteredModules.length})
@@ -515,16 +563,17 @@ export default function PhaseWorkspaceView() {
                 key={mod.id}
                 onClick={() => {
                   setActiveTab(mod.id);
+                  setIsMobileMenuOpen(false);
                   navigate(`/app/workspace?phase=${activePhase}&mod=${mod.id}`, { replace: true });
                 }}
-                className={`w-full text-left py-2 px-2.5 rounded-xl text-xs flex items-center gap-2 transition-all ${
+                className={`w-full text-left py-2.5 lg:py-2 px-2.5 rounded-xl text-xs flex items-center gap-2 transition-all ${
                   isActive
                     ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-500/20 ring-1 ring-cyan-400/30'
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/60 font-medium'
                 }`}
                 title={mod.name}
               >
-                {!isSidebarCollapsed && modNum && (
+                {!showCollapsedSidebar && modNum && (
                   <span
                     className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md min-w-[28px] text-center flex-shrink-0 ${
                       isActive
@@ -536,14 +585,14 @@ export default function PhaseWorkspaceView() {
                   </span>
                 )}
                 <span className="text-base flex-shrink-0">{mod.icon}</span>
-                {!isSidebarCollapsed && (
+                {!showCollapsedSidebar && (
                   <span className="truncate flex-1">{mod.label}</span>
                 )}
               </button>
             );
           })}
 
-          {filteredModules.length === 0 && !isSidebarCollapsed && (
+          {filteredModules.length === 0 && !showCollapsedSidebar && (
             <div className="p-4 text-center text-xs text-slate-500">
               No se encontró "{searchQuery}"
             </div>
@@ -551,8 +600,8 @@ export default function PhaseWorkspaceView() {
         </div>
 
         {/* Sección 3: Footer del Sidebar (Roles, Licencia y Enlaces) */}
-        <div className="p-3 border-t border-slate-800/90 bg-[#051322] space-y-2">
-          {!isSidebarCollapsed ? (
+        <div className="p-3 border-t border-slate-800/90 bg-[#051322] space-y-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {!showCollapsedSidebar ? (
             <>
               {/* Simulador de Rol (visible para Admin/Partner incluso al simular Cliente) o Ficha fija para Cliente real */}
               {canSimulateRoles ? (
@@ -639,7 +688,7 @@ export default function PhaseWorkspaceView() {
                   type="button"
                   data-no-auto-fs="true"
                   onClick={toggleFullscreen}
-                  className={`py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all border flex items-center justify-center gap-1 ${
+                  className={`col-span-2 lg:col-span-1 py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all border flex items-center justify-center gap-1 ${
                     isApiFullscreen || isF11Fullscreen
                       ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border-emerald-500/40'
                       : isStandaloneApp
@@ -656,14 +705,14 @@ export default function PhaseWorkspaceView() {
                 >
                   <span>{isApiFullscreen ? '⤢' : '⛶'}</span>
                   <span className="truncate">
-                    {isApiFullscreen ? 'Salir Full' : isF11Fullscreen ? 'Full F11' : isStandaloneApp ? 'Full App' : 'Completa'}
+                    {isApiFullscreen ? 'Salir Full' : isF11Fullscreen ? 'Full F11' : isStandaloneApp ? 'Full App' : 'Pantalla Completa'}
                   </span>
                 </button>
                 <button
                   type="button"
                   data-no-auto-fs="true"
                   onClick={toggleWorkspaceHeader}
-                  className={`py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all border flex items-center justify-center gap-1 ${
+                  className={`hidden lg:flex py-1.5 px-2 rounded-lg text-[10px] font-bold transition-all border items-center justify-center gap-1 ${
                     showWorkspaceHeader
                       ? 'bg-blue-600/25 hover:bg-blue-600/40 text-blue-200 border-blue-500/40'
                       : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border-slate-700'
@@ -679,9 +728,12 @@ export default function PhaseWorkspaceView() {
                 <button
                   type="button"
                   data-no-auto-fs="true"
-                  onClick={installPwa}
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    installPwa();
+                  }}
                   className="w-full py-1.5 px-2 rounded-lg text-[10px] font-bold bg-gradient-to-r from-cyan-500/20 to-blue-500/20 hover:from-cyan-500 hover:to-blue-500 text-cyan-200 hover:text-slate-950 border border-cyan-400/40 transition-all flex items-center justify-center gap-1.5 shadow-sm"
-                  title="Instalar NyTEX ERP como App de escritorio (ventana limpia sin pestañas ni barra de URL)"
+                  title="Instalar NyTEX ERP como App (ventana limpia sin pestañas ni barra de URL)"
                 >
                   <span>📲</span>
                   <span className="truncate">Instalar App (Sin barra URL)</span>
@@ -692,6 +744,7 @@ export default function PhaseWorkspaceView() {
               <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                 <Link
                   to="/portal"
+                  onClick={() => setIsMobileMenuOpen(false)}
                   className="bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 px-2 rounded-lg text-[11px] font-bold text-center transition-all border border-slate-700 flex items-center justify-center gap-1"
                 >
                   <span>Portal</span> ➔
@@ -700,6 +753,7 @@ export default function PhaseWorkspaceView() {
                   type="button"
                   data-no-auto-fs="true"
                   onClick={() => {
+                    setIsMobileMenuOpen(false);
                     logout();
                     navigate('/login');
                   }}
@@ -781,11 +835,60 @@ export default function PhaseWorkspaceView() {
       {/* ========================================================= */}
       {/* 🖥️ PANTALLA DE TRABAJO PRINCIPAL (ÁREA DERECHA AMPLIA)     */}
       {/* ========================================================= */}
-      <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-slate-50 relative print:block print:h-auto print:w-full print:overflow-visible print:bg-white print:p-0 print:m-0">
+      <main className="flex-1 flex flex-col h-full min-w-0 w-full overflow-hidden bg-slate-50 relative print:block print:h-auto print:w-full print:overflow-visible print:bg-white print:p-0 print:m-0">
+
+        {/* Barra Móvil Compacta (siempre visible en celular / tablet para abrir el menú y ver el módulo activo) */}
+        <header className="lg:hidden min-h-12 pt-[env(safe-area-inset-top)] bg-[#07192d] text-white border-b border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-2 shadow-md flex-shrink-0 z-30 print:hidden">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              type="button"
+              data-no-auto-fs="true"
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="inline-flex items-center gap-1.5 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-extrabold shadow-sm shrink-0 transition-colors"
+              aria-label="Abrir menú de módulos"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M4 6h16M4 12h16M4 18h16"></path>
+              </svg>
+              <span>Menú</span>
+            </button>
+
+            <div className="min-w-0 flex-1 flex items-center gap-1.5">
+              <span className="text-[10px] font-black uppercase bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 px-1.5 py-0.5 rounded shrink-0">
+                F{activePhase}
+              </span>
+              <span className="text-xs font-bold text-white truncate flex items-center gap-1 min-w-0">
+                <span className="shrink-0">{activeTab === 'circuito' ? '⚡' : activeModuleObj?.icon}</span>
+                <span className="truncate">{activeTab === 'circuito' ? 'Flujo Integrado' : activeModuleObj?.label}</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canInstallPwa && (
+              <button
+                type="button"
+                data-no-auto-fs="true"
+                onClick={installPwa}
+                className="bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 px-2 py-1.5 rounded-lg text-xs font-bold border border-cyan-400/30"
+                title="Instalar NyTEX ERP en tu celular"
+                aria-label="Instalar App"
+              >
+                📲
+              </button>
+            )}
+            <Link
+              to="/portal"
+              className="bg-slate-800 hover:bg-slate-700 text-slate-100 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-slate-700 whitespace-nowrap"
+            >
+              Portal
+            </Link>
+          </div>
+        </header>
         
-        {/* Barra Superior de la Pantalla de Trabajo (Oculta por defecto y desplegable para máxima presentación) */}
+        {/* Barra Superior de Escritorio (Oculta por defecto y desplegable para máxima presentación) */}
         {showWorkspaceHeader ? (
-          <header className="h-12 bg-white border-b border-slate-200/90 px-3 md:px-4 flex items-center justify-between gap-2 shadow-xs flex-shrink-0 z-20 overflow-hidden print:hidden">
+          <header className="hidden lg:flex h-12 bg-white border-b border-slate-200/90 px-3 md:px-4 items-center justify-between gap-2 shadow-xs flex-shrink-0 z-20 overflow-hidden print:hidden">
             <div className="flex items-center gap-2 flex-1 min-w-0 overflow-hidden">
               <button
                 onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
@@ -886,7 +989,7 @@ export default function PhaseWorkspaceView() {
         ) : (
           <div
             data-no-auto-fs="true"
-            className="absolute top-0 left-1/2 -translate-x-1/2 z-30 print:hidden"
+            className="hidden lg:block absolute top-0 left-1/2 -translate-x-1/2 z-30 print:hidden"
           >
             <div className="flex items-center gap-1 bg-white/80 hover:bg-white backdrop-blur-md text-slate-600 px-2.5 py-0.5 rounded-b-lg border-b border-x border-slate-200/90 shadow-xs text-[10px] font-bold transition-all opacity-45 hover:opacity-100">
               <button
@@ -943,9 +1046,9 @@ export default function PhaseWorkspaceView() {
           </div>
         )}
 
-        {/* Lienzo de Trabajo: Máxima visibilidad, altura y área útil */}
-        <div className={`flex-1 overflow-y-auto custom-scrollbar bg-slate-100 ${showWorkspaceHeader ? 'p-3 md:p-5' : 'p-2.5 md:px-5 md:pt-4 md:pb-5'}`}>
-          <div className="max-w-[1850px] mx-auto w-full">
+        {/* Lienzo de Trabajo: Máxima visibilidad, altura, desplazamiento táctil fluido y área útil */}
+        <div className={`flex-1 overflow-auto overscroll-contain custom-scrollbar bg-slate-100 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${showWorkspaceHeader ? 'p-2 sm:p-3 md:p-5' : 'p-2 sm:p-3 md:px-5 md:pt-4 md:pb-5'}`}>
+          <div className="max-w-[1850px] mx-auto w-full min-w-0">
             {renderModuleContent()}
           </div>
         </div>

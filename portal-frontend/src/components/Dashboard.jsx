@@ -282,7 +282,7 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--nytex-background)] p-8 relative">
+    <div className="min-h-[100dvh] w-full bg-[var(--nytex-background)] p-3 sm:p-6 lg:p-8 relative overflow-x-hidden">
       {/* Background Graphic */}
       <div 
         className="absolute inset-0 z-0 opacity-5 pointer-events-none" 
@@ -482,14 +482,14 @@ export default function Dashboard() {
         
         {/* Banner Cotización Pendiente */}
         {safeUser.customQuoteAmount && (
-          <div className="mb-8 p-4 bg-gradient-to-r from-purple-900 to-indigo-900 border border-purple-500 rounded-xl flex justify-between items-center text-white shadow-lg">
+          <div className="mb-6 sm:mb-8 p-4 bg-gradient-to-r from-purple-900 to-indigo-900 border border-purple-500 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-white shadow-lg">
             <div>
-              <h3 className="font-bold text-lg text-purple-200">¡Tiene una cotización personalizada lista!</h3>
+              <h3 className="font-bold text-base sm:text-lg text-purple-200">¡Tiene una cotización personalizada lista!</h3>
               <p className="text-sm text-gray-300">Monto aprobado para Fase 4: <strong>${safeUser.customQuoteAmount.toLocaleString()} USD</strong></p>
             </div>
             <button 
               onClick={() => handleContratar(4, phases[3].modulesArray)}
-              className="bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-6 rounded-lg shadow transition-colors"
+              className="w-full sm:w-auto bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-6 rounded-lg shadow transition-colors"
             >
               Pagar e Implementar Ahora
             </button>
@@ -497,7 +497,7 @@ export default function Dashboard() {
         )}
 
         {/* BANNER MAESTRO: MI ESPACIO DE TRABAJO (MI FASE CONTRATADA) */}
-        <div className="mb-8 bg-gradient-to-r from-[#0A2540] via-[#0E355E] to-[#0A2540] border-2 border-blue-400/50 rounded-2xl p-6 sm:p-7 shadow-2xl text-white relative overflow-hidden">
+        <div className="mb-6 sm:mb-8 bg-gradient-to-r from-[#0A2540] via-[#0E355E] to-[#0A2540] border-2 border-blue-400/50 rounded-2xl p-4 sm:p-6 lg:p-7 shadow-2xl text-white relative overflow-hidden">
           <div className="absolute right-0 top-0 w-96 h-full bg-gradient-to-l from-cyan-500/10 to-transparent pointer-events-none" />
           
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
@@ -1144,7 +1144,7 @@ export default function Dashboard() {
         />
 
         {/* Mini Admin Panel para Pruebas */}
-        <div className="fixed bottom-2 right-2 bg-white p-2 text-xs border rounded shadow-md z-50 text-gray-500 opacity-50 hover:opacity-100 transition-opacity">
+        <div className="mt-6 sm:mt-0 sm:fixed sm:bottom-2 sm:right-2 bg-white p-2 text-xs border rounded shadow-md z-50 text-gray-500 opacity-80 sm:opacity-50 hover:opacity-100 transition-opacity w-fit ml-auto">
           <p className="font-bold mb-1 border-b pb-1">Test Admin</p>
           <button 
             onClick={async () => {

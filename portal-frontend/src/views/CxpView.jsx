@@ -481,8 +481,8 @@ export default function CxpView() {
             </div>
 
             {/* Buscador Predictivo en Tiempo Real */}
-            <div className="flex items-center gap-3">
-              <div className="relative w-72">
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+              <div className="relative w-full sm:w-72">
                 <input 
                   type="text"
                   value={searchQuery}
@@ -1051,7 +1051,7 @@ export default function CxpView() {
               </div>
 
               {/* Tabla Detallada de Facturas con Antigüedad */}
-              <div className="border border-gray-200 rounded-xl overflow-hidden">
+              <div className="border border-gray-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-gray-100 text-gray-600 uppercase font-bold">
                     <tr>

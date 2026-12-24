@@ -880,7 +880,9 @@ export default function CashFlowProyectado({ accounts = [], onNotify }) {
             <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-xs bg-rose-600 inline-block" /> Déficit</span>
           </div>
         </div>
-        <div className="grid grid-cols-12 gap-1.5 items-end h-40 pt-4 border-b border-slate-200">
+        <div className="overflow-x-auto pb-1">
+          <div className="min-w-[520px]">
+            <div className="grid grid-cols-12 gap-1.5 items-end h-40 pt-4 border-b border-slate-200">
           {chartMonths.map((m, idx) => {
             const pct = Math.min(100, Math.max(8, Math.round((Math.abs(m.closingBalance) / maxChartAbs) * 100)));
             const barCls = m.status === 'DEFICIT'
@@ -901,11 +903,13 @@ export default function CashFlowProyectado({ accounts = [], onNotify }) {
               </div>
             );
           })}
-        </div>
-        <div className="grid grid-cols-12 gap-1.5 mt-1.5 text-center text-[10px] font-bold text-slate-500">
-          {MONTHS_SHORT.map((lbl) => (
-            <div key={lbl}>{lbl}</div>
-          ))}
+          </div>
+          <div className="grid grid-cols-12 gap-1.5 mt-1.5 text-center text-[10px] font-bold text-slate-500">
+            {MONTHS_SHORT.map((lbl) => (
+              <div key={lbl}>{lbl}</div>
+            ))}
+          </div>
+          </div>
         </div>
       </div>
 

@@ -89,24 +89,24 @@ const LoginView = () => {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0A192F] flex items-center justify-center p-4 relative overflow-hidden font-sans">
+    <div className="min-h-[100dvh] w-full bg-[#0A192F] flex items-center justify-center p-2.5 sm:p-4 relative overflow-x-hidden overflow-y-auto font-sans">
       {/* Fondo con destellos tecnológicos */}
       <div className="absolute inset-0 opacity-15 pointer-events-none" style={{
         backgroundImage: 'radial-gradient(circle at 20% 30%, #00d4ff 0%, transparent 40%), radial-gradient(circle at 80% 70%, #0066cc 0%, transparent 40%)'
       }} />
 
       {/* Contenedor Principal Estilo Ventana de Seguridad */}
-      <div className="bg-white shadow-2xl rounded-2xl overflow-hidden flex flex-col w-full max-w-[800px] border border-slate-700/50 relative z-10 animate-fade-in">
+      <div className="bg-white shadow-2xl rounded-2xl overflow-hidden flex flex-col w-full max-w-[800px] border border-slate-700/50 relative z-10 animate-fade-in my-2">
         
         {/* Barra de Título de la Ventana */}
-        <div className="bg-[#0A2540] text-white px-5 py-3 text-sm font-semibold flex items-center justify-between border-b border-slate-700 shadow-sm">
-          <div className="flex items-center gap-2.5">
-            <span className="text-cyan-400 text-base">🔐</span>
-            <span className="font-extrabold tracking-wide text-slate-100">
+        <div className="bg-[#0A2540] text-white px-3.5 sm:px-5 py-3 text-xs sm:text-sm font-semibold flex flex-wrap items-center justify-between gap-2 border-b border-slate-700 shadow-sm">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-cyan-400 text-base shrink-0">🔐</span>
+            <span className="font-extrabold tracking-wide text-slate-100 leading-tight">
               NyTEX ERP — Control de Acceso y Seguridad de Ingreso
             </span>
           </div>
-          <span className="text-[10px] bg-cyan-400 text-slate-950 font-black px-2.5 py-0.5 rounded uppercase tracking-wider">
+          <span className="text-[10px] bg-cyan-400 text-slate-950 font-black px-2.5 py-0.5 rounded uppercase tracking-wider shrink-0">
             Ambiente Seguro TLS 1.3
           </span>
         </div>
@@ -118,7 +118,7 @@ const LoginView = () => {
         <div className="flex flex-col md:flex-row flex-1">
           
           {/* Panel Lateral Informativo */}
-          <div className="md:w-5/12 p-6 bg-slate-900 text-white flex flex-col justify-between border-r border-slate-800">
+          <div className="md:w-5/12 p-4 sm:p-6 bg-slate-900 text-white flex flex-col justify-between border-b md:border-b-0 md:border-r border-slate-800">
             <div>
               <div className="w-12 h-12 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-2xl mb-4 shadow-inner">
                 🛡️

@@ -887,10 +887,10 @@ export default function Contabilidad() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto p-6 text-gray-800 w-full space-y-6 print:p-0 print:m-0 print:overflow-visible print:space-y-0">
+      <div className="flex-1 overflow-auto p-3 sm:p-6 text-gray-800 w-full space-y-5 sm:space-y-6 print:p-0 print:m-0 print:overflow-visible print:space-y-0">
         {/* Notificación flotante fija en pantalla */}
         {notif && (
-          <div className={`fixed bottom-6 right-6 z-50 max-w-lg p-4 rounded-2xl flex items-center justify-between text-sm font-semibold shadow-2xl transition-all border ${
+          <div className={`fixed bottom-4 right-3 left-3 sm:left-auto sm:bottom-6 sm:right-6 z-50 max-w-lg p-4 rounded-2xl flex items-center justify-between text-sm font-semibold shadow-2xl transition-all border ${
             notif.type === 'success' ? 'bg-emerald-50 text-emerald-950 border-emerald-400' : 'bg-red-50 text-red-950 border-red-400'
           }`}>
             <div className="flex items-center gap-2.5">
@@ -903,53 +903,53 @@ export default function Contabilidad() {
 
 
         {/* Barra de Totales y Métricas Financieras Clave */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 print:hidden">
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between">
-            <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 print:hidden">
+          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
               <span className="text-[11px] text-gray-500 font-bold uppercase tracking-wider block">Cuentas en Catálogo</span>
-              <div className="text-xl font-black text-gray-900 mt-0.5">{accountCatalog.length} Cuentas</div>
+              <div className="text-xl font-black text-gray-900 mt-0.5 truncate">{accountCatalog.length} Cuentas</div>
               <div className="text-[11px] text-indigo-600 font-semibold">{accountCatalog.filter(a => a.level === 'Auxiliar').length} Cuentas Auxiliares</div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-700 flex items-center justify-center text-lg font-bold">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-700 flex items-center justify-center text-lg font-bold">
               📖
             </div>
           </div>
 
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between">
-            <div>
+          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
               <span className="text-[11px] text-gray-500 font-bold uppercase tracking-wider block">Total Cargos (Balanza)</span>
-              <div className="text-xl font-black font-mono text-purple-900 mt-0.5">
+              <div className="text-lg sm:text-xl font-black font-mono text-purple-900 mt-0.5 truncate">
                 ${(trialBalance?.totalDebit || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
               </div>
               <div className="text-[11px] text-emerald-600 font-semibold">✓ Balanza 100% Cuadrada</div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-purple-50 border border-purple-100 text-purple-700 flex items-center justify-center text-lg font-bold">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-purple-50 border border-purple-100 text-purple-700 flex items-center justify-center text-lg font-bold">
               ⚖️
             </div>
           </div>
 
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between">
-            <div>
+          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
               <span className="text-[11px] text-gray-500 font-bold uppercase tracking-wider block">F-07 IVA Estimado</span>
-              <div className="text-xl font-black font-mono text-amber-700 mt-0.5">
+              <div className="text-lg sm:text-xl font-black font-mono text-amber-700 mt-0.5 truncate">
                 ${(declaraciones?.f07?.totalPagarF07 || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })}
               </div>
               <div className="text-[11px] text-amber-600 font-semibold">Por liquidar al MH</div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center text-lg font-bold">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-amber-50 border border-amber-100 text-amber-700 flex items-center justify-center text-lg font-bold">
               🏛️
             </div>
           </div>
 
-          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between">
-            <div>
+          <div className="bg-white border border-gray-200 rounded-xl p-3.5 shadow-xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
               <span className="text-[11px] text-gray-500 font-bold uppercase tracking-wider block">Candado Fiscal</span>
-              <div className="text-xl font-black text-emerald-700 mt-0.5">
+              <div className="text-lg sm:text-xl font-black text-emerald-700 mt-0.5 truncate">
                 {lockStatus ? '🔒 Sellado SHA-256' : '⚡ En Operación'}
               </div>
               <div className="text-[11px] text-gray-500 font-semibold">Período Octubre 2026</div>
             </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center text-lg font-bold">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center text-lg font-bold">
               {lockStatus ? '🔒' : '⚡'}
             </div>
           </div>
@@ -957,7 +957,7 @@ export default function Contabilidad() {
 
         {/* Pestañas de Vista */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col print:border-none print:shadow-none">
-          <div className="flex flex-wrap border-b border-gray-100 px-6 py-3 bg-gray-50/50 justify-between items-center gap-2 print:hidden">
+          <div className="flex flex-wrap border-b border-gray-100 px-3 sm:px-6 py-3 bg-gray-50/50 justify-between items-center gap-2 print:hidden">
             <div className="flex flex-wrap gap-2 items-center">
               <button
                 onClick={() => setActiveTab('Pólizas')}
@@ -2510,7 +2510,7 @@ export default function Contabilidad() {
                       </div>
 
                       {/* 5. DESGLOSE DE CUENTAS DE DISPONIBILIDAD BANCARIA */}
-                      <div className="border border-gray-200 rounded-xl overflow-hidden">
+                      <div className="border border-gray-200 rounded-xl overflow-x-auto">
                         <div className="bg-gray-100 px-4 py-2 font-bold text-gray-800 uppercase tracking-wider text-[11px]">
                           Composición del Saldo Final en Bancos y Cajas (Cierre al 31 de Octubre de 2026)
                         </div>
@@ -2662,7 +2662,7 @@ export default function Contabilidad() {
                     </div>
 
                     {/* Matriz Multicolumna del Patrimonio */}
-                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-xs">
+                    <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-xs">
                       <table className="w-full text-left text-xs font-mono">
                         <thead className="bg-gray-100 border-b text-gray-700 font-bold uppercase text-[10px]">
                           <tr>
@@ -4163,7 +4163,7 @@ export default function Contabilidad() {
               </div>
 
               {/* Tabla Resumida de Pólizas */}
-              <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <div className="border border-gray-200 rounded-lg overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-gray-100 text-gray-700 font-bold uppercase border-b">
                     <tr>
@@ -4358,7 +4358,7 @@ export default function Contabilidad() {
                 <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <span>📋</span> Asientos Contables Registrados en el Período
                 </h4>
-                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                <div className="border border-gray-200 rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-gray-100 text-gray-700 uppercase font-bold text-[10px]">
                       <tr>

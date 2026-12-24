@@ -1444,7 +1444,7 @@ export default function InventoryView() {
                   )}
 
                   {/* Tabla de Movimientos */}
-                  <div className="border border-gray-200 rounded-xl overflow-hidden">
+                  <div className="border border-gray-200 rounded-xl overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-gray-100 text-gray-600 font-bold uppercase text-[10px] border-b border-gray-200">
                         <tr>

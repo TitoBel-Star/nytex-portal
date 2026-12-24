@@ -640,14 +640,14 @@ export default function BpmnInteractiveDesigner({ onModelSaved, nextProcessCode 
       )}
 
       {/* Área Central: Canvas + Panel Lateral */}
-      <div className="flex-1 flex overflow-hidden relative">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden relative">
         {/* Lienzo BPMN Canvas */}
-        <div className="flex-1 relative h-full">
-          <div ref={containerRef} className="bpmn-canvas-wrapper w-full h-full" />
+        <div className="flex-1 relative min-h-[380px] lg:min-h-0 h-full">
+          <div ref={containerRef} className="bpmn-canvas-wrapper w-full h-full min-h-[380px]" />
         </div>
 
         {/* Panel Lateral de Propiedades y Detección de Etapas */}
-        <div className="w-80 bg-white border-l border-gray-200 flex flex-col z-10 shadow-sm overflow-y-auto">
+        <div className="w-full lg:w-80 bg-white border-t lg:border-t-0 lg:border-l border-gray-200 flex flex-col z-10 shadow-sm overflow-y-auto shrink-0">
           {/* Resumen de Etapas Detectadas en Tiempo Real */}
           <div className="p-4 border-b border-gray-100 bg-purple-50/50">
             <div className="flex justify-between items-center mb-1">

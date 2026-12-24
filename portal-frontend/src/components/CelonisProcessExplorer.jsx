@@ -1608,7 +1608,7 @@ export default function CelonisProcessExplorer({
         {/* Left: Compact Process Map + Variant Duration Column */}
         <div className="xl:col-span-7 border-b xl:border-b-0 xl:border-r border-slate-200 flex flex-col bg-white">
           {renderCanvasPane(true)}
-          <div className="border-t border-slate-200 p-3 max-h-48 overflow-y-auto">
+          <div className="border-t border-slate-200 p-3 max-h-48 overflow-auto">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
               Duración Promedio por Variante (clic para aislar en mapa)
             </div>
@@ -1707,7 +1707,7 @@ export default function CelonisProcessExplorer({
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200 rounded-lg p-3 shadow-xs">
+          <div className="bg-white border border-slate-200 rounded-lg p-3 shadow-xs overflow-x-auto">
             <div className="text-xs font-bold text-slate-700 mb-1.5">Casos y Valor por Puesto / Empleado (Heatmap)</div>
             <table className="w-full text-[11.5px] border-collapse">
               <thead>

@@ -33,10 +33,22 @@ function getStandaloneAppMode() {
 
 function getF11Fullscreen() {
   try {
-    if (getStandaloneAppMode() || getApiFullscreen()) return false;
+    if (getStandaloneAppMode() || getApiFullscreen() || isMobileOrTouchDevice()) return false;
     return (
       Math.abs(window.innerHeight - window.screen.height) <= 4 &&
       Math.abs(window.innerWidth - window.screen.width) <= 4
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isMobileOrTouchDevice() {
+  try {
+    return Boolean(
+      window.innerWidth < 1024 ||
+      window.matchMedia?.('(pointer: coarse)')?.matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
     );
   } catch {
     return false;
@@ -209,6 +221,7 @@ export function DisplayModeProvider({ children }) {
   // Invocar al hacer login o entrar al Workspace si autoFullscreen está activo y aún no está en modo App/Fullscreen
   const enterFullscreenIfAuto = useCallback(() => {
     if (!autoFullscreen) return;
+    if (isMobileOrTouchDevice()) return;
     if (getStandaloneAppMode() || getApiFullscreen() || getF11Fullscreen()) return;
     enterFullscreen();
   }, [autoFullscreen, enterFullscreen]);
@@ -219,7 +232,7 @@ export function DisplayModeProvider({ children }) {
   const isImmersive = isFullscreen || isStandaloneApp;
 
   useEffect(() => {
-    if (!autoFullscreen || isImmersive) return;
+    if (!autoFullscreen || isImmersive || isMobileOrTouchDevice()) return;
     try {
       if (sessionStorage.getItem(SESSION_FS_EXITED) === '1') return;
     } catch {}
@@ -302,31 +315,31 @@ export function DisplayModeProvider({ children }) {
     >
       {children}
 
-      {/* Modal interactivo para instalar NyTEX ERP como App de Escritorio en Edge / Chrome */}
+      {/* Modal interactivo para instalar NyTEX ERP como App en Celular o Escritorio */}
       {showInstallGuide && !isStandaloneApp && (
         <div
           data-no-auto-fs="true"
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 font-sans print:hidden"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 font-sans print:hidden"
           onClick={() => setShowInstallGuide(false)}
         >
           <div
-            className="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800"
+            className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden text-slate-800"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Cabecera del Modal */}
-            <div className="bg-gradient-to-r from-[#07192d] via-[#0c2d52] to-[#07192d] px-5 py-4 text-white flex items-center justify-between border-b border-slate-700">
-              <div className="flex items-center gap-3">
+            <div className="bg-gradient-to-r from-[#07192d] via-[#0c2d52] to-[#07192d] px-4 sm:px-5 py-3.5 text-white flex items-center justify-between gap-2 border-b border-slate-700 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <img
                   src="/nytex-icon-192.png"
                   alt="NyTEX ERP"
-                  className="w-10 h-10 rounded-xl shadow-md border border-cyan-400/40 bg-white p-0.5"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl shadow-md border border-cyan-400/40 bg-white p-0.5 shrink-0"
                 />
-                <div>
-                  <h3 className="text-sm font-black tracking-tight text-white">
-                    Instalar NyTEX ERP como App de Escritorio
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black tracking-tight text-white truncate">
+                    Instalar NyTEX ERP como App
                   </h3>
-                  <p className="text-[11px] text-cyan-200/90">
-                    Ventana limpia permanente sin pestañas ni barra de dirección URL
+                  <p className="text-[11px] text-cyan-200/90 leading-snug">
+                    En tu celular o PC sin pestañas ni barra URL
                   </p>
                 </div>
               </div>
@@ -334,14 +347,14 @@ export function DisplayModeProvider({ children }) {
                 type="button"
                 data-no-auto-fs="true"
                 onClick={() => setShowInstallGuide(false)}
-                className="text-slate-300 hover:text-white hover:bg-white/10 rounded-lg px-2 py-1 text-sm font-bold transition-colors"
+                className="text-slate-300 hover:text-white hover:bg-white/10 rounded-lg px-2 py-1 text-sm font-bold transition-colors shrink-0"
                 title="Cerrar"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-5 space-y-4 text-xs">
+            <div className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto">
               {/* Si el navegador habilitó el diálogo nativo en 1 clic */}
               {hasNativeInstallPrompt ? (
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-center space-y-3">
@@ -360,15 +373,15 @@ export function DisplayModeProvider({ children }) {
                 </div>
               ) : (
                 <>
-                  {/* Paso 1: Si está en Pantalla Completa, primero salir para ver el menú de Edge/Chrome */}
+                  {/* Paso 1: Si está en Pantalla Completa, primero salir para ver el menú del navegador */}
                   {(isApiFullscreen || isF11Fullscreen) && (
                     <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 space-y-2">
                       <div className="flex items-center gap-2 text-amber-900 font-black">
-                        <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[11px]">1</span>
-                        <span>Sal un momento de Pantalla Completa para ver la barra del navegador</span>
+                        <span className="w-5 h-5 rounded-full bg-amber-500 text-white flex items-center justify-center text-[11px] shrink-0">1</span>
+                        <span>Sal un momento de Pantalla Completa para ver el menú del navegador</span>
                       </div>
                       <p className="text-[11px] text-amber-800 leading-relaxed">
-                        Mientras estás en Pantalla Completa, Microsoft Edge y Chrome ocultan su menú de instalación.
+                        Mientras estás en Pantalla Completa, el navegador oculta su menú de instalación.
                       </p>
                       {isApiFullscreen ? (
                         <button
@@ -378,7 +391,7 @@ export function DisplayModeProvider({ children }) {
                           className="w-full py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm transition-colors flex items-center justify-center gap-1.5"
                         >
                           <span>⤢</span>
-                          <span>Mostrar barra de Edge / Chrome ahora</span>
+                          <span>Mostrar barra del navegador ahora</span>
                         </button>
                       ) : (
                         <div className="text-[11px] font-bold text-amber-900 bg-amber-100 rounded-lg px-3 py-1.5">
@@ -387,6 +400,24 @@ export function DisplayModeProvider({ children }) {
                       )}
                     </div>
                   )}
+
+                  {/* Instrucciones para Celular (Android / iPhone) */}
+                  <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3.5 space-y-2">
+                    <div className="flex items-center gap-2 font-black text-emerald-950">
+                      <span className="text-base">📱</span>
+                      <span>En Celular (Android Chrome / iPhone Safari)</span>
+                    </div>
+                    <ul className="list-disc list-inside space-y-1.5 text-[11px] text-slate-700 leading-relaxed">
+                      <li>
+                        <strong>Android (Chrome):</strong> Toca el menú{' '}
+                        <span className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono font-bold text-slate-900">⋮</span>{' '}
+                        arriba a la derecha y elige <strong>Instalar aplicación</strong> o <strong>Agregar a la pantalla principal</strong>.
+                      </li>
+                      <li>
+                        <strong>iPhone / iPad (Safari):</strong> Toca el botón <strong>Compartir</strong> (cuadro con flecha ↑) y selecciona <strong>Agregar a inicio</strong>.
+                      </li>
+                    </ul>
+                  </div>
 
                   {/* Instrucciones para Microsoft Edge */}
                   <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 space-y-2">
@@ -418,7 +449,7 @@ export function DisplayModeProvider({ children }) {
                   <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
                     <div className="flex items-center gap-2 font-black text-slate-900">
                       <span className="text-base">🧭</span>
-                      <span>En Google Chrome</span>
+                      <span>En Google Chrome (PC)</span>
                     </div>
                     <ol className="list-decimal list-inside space-y-1.5 text-[11px] text-slate-700 leading-relaxed">
                       <li>
@@ -433,7 +464,7 @@ export function DisplayModeProvider({ children }) {
                 </>
               )}
 
-              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
                 <span className="text-[10px] text-emerald-700 font-bold flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                   Manifiesto PWA y Service Worker activos

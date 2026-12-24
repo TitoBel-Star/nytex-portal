@@ -53,39 +53,39 @@ export default function CircuitoFase1View() {
   const { metrics = {} } = data || {};
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-800 p-6 font-sans">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-full bg-slate-100 text-slate-800 p-2 sm:p-4 lg:p-6 font-sans">
+      <div className="max-w-7xl mx-auto space-y-5 sm:space-y-6">
 
         {/* Cabecera Comercial Coherente */}
-        <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-8 rounded-3xl shadow-xl relative overflow-hidden">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 relative z-10">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="bg-blue-500 text-white font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider">
+        <div className="bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white p-4 sm:p-6 lg:p-8 rounded-2xl sm:rounded-3xl shadow-xl relative overflow-hidden">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 sm:gap-6 relative z-10">
+            <div className="min-w-0 w-full lg:w-auto">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
+                <span className="bg-blue-500 text-white font-black text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-full uppercase tracking-wider">
                   Circuito 1 • Paquete Comercial
                 </span>
-                <span className="bg-white/20 text-white text-xs px-3 py-1 rounded-full font-bold">
+                <span className="bg-white/20 text-white text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-full font-bold">
                   6 Módulos Esenciales
                 </span>
               </div>
-              <h1 className="text-3xl lg:text-4xl font-black tracking-tight">
+              <h1 className="text-xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
                 Fase 1: NyTEX Starter — Control Transaccional
               </h1>
-              <p className="text-blue-200 text-sm mt-2 max-w-2xl leading-relaxed">
+              <p className="text-blue-200 text-xs sm:text-sm mt-2 max-w-2xl leading-relaxed">
                 El circuito medular para empresas que inician: factura pedidos, gestiona stock en almacén, administra cartera en CxC, compras y CxP y cuadra automáticamente la contabilidad.
               </p>
-              <div className="flex items-center gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
+              <div className="flex flex-wrap items-center gap-4 sm:gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
                 <div>
                   <span className="text-blue-300 block uppercase font-bold text-[10px]">Licencia Mensual</span>
-                  <strong className="text-xl text-amber-300 font-black">$35 USD</strong> / mes
+                  <strong className="text-lg sm:text-xl text-amber-300 font-black">$35 USD</strong> / mes
                 </div>
                 <div>
                   <span className="text-blue-300 block uppercase font-bold text-[10px]">Implementación</span>
-                  <strong className="text-xl text-emerald-400 font-black">$0 USD</strong>
+                  <strong className="text-lg sm:text-xl text-emerald-400 font-black">$0 USD</strong>
                 </div>
                 <div>
                   <span className="text-blue-300 block uppercase font-bold text-[10px]">Cobertura</span>
-                  <strong className="text-xl text-white font-black">6 Módulos</strong>
+                  <strong className="text-lg sm:text-xl text-white font-black">6 Módulos</strong>
                 </div>
               </div>
             </div>

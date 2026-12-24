@@ -660,9 +660,9 @@ export default function Compras() {
                     </button>
                   </div>
 
-                  <div className="space-y-2 border border-gray-200 rounded-lg p-3 bg-gray-50 max-h-48 overflow-y-auto">
+                  <div className="space-y-2 border border-gray-200 rounded-lg p-3 bg-gray-50 max-h-60 overflow-y-auto">
                     {poItems.map((it, idx) => (
-                      <div key={idx} className="grid grid-cols-12 gap-2 items-center text-xs">
+                      <div key={idx} className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center text-xs pb-2 sm:pb-0 border-b sm:border-b-0 border-gray-200 last:border-b-0 last:pb-0">
                         <select
                           value={it.sku}
                           onChange={(e) => {
@@ -675,7 +675,7 @@ export default function Compras() {
                             }
                             setPoItems(updated);
                           }}
-                          className="col-span-4 px-2 py-1.5 border border-gray-300 rounded bg-white font-mono"
+                          className="col-span-2 sm:col-span-4 px-2 py-1.5 border border-gray-300 rounded bg-white font-mono"
                         >
                           {invItems.map(inv => (
                             <option key={inv.sku} value={inv.sku}>
@@ -688,7 +688,7 @@ export default function Compras() {
                           placeholder="Descripción"
                           value={it.name}
                           onChange={(e) => handleItemChange(idx, 'name', e.target.value)}
-                          className="col-span-3 px-2 py-1.5 border border-gray-300 rounded bg-white"
+                          className="col-span-2 sm:col-span-3 px-2 py-1.5 border border-gray-300 rounded bg-white"
                         />
                         <input
                           type="text"
@@ -703,7 +703,7 @@ export default function Compras() {
                             }
                           }}
                           onChange={(e) => handleItemChange(idx, 'quantity', e.target.value)}
-                          className="col-span-2 px-2 py-1.5 border border-gray-300 rounded bg-white font-mono text-right"
+                          className="col-span-1 sm:col-span-2 px-2 py-1.5 border border-gray-300 rounded bg-white font-mono text-right"
                         />
                         <input
                           type="text"
@@ -717,12 +717,12 @@ export default function Compras() {
                             }
                           }}
                           onChange={(e) => handleItemChange(idx, 'unitCost', e.target.value)}
-                          className="col-span-2 px-2 py-1.5 border border-gray-300 rounded bg-white font-mono text-right"
+                          className="col-span-1 sm:col-span-2 px-2 py-1.5 border border-gray-300 rounded bg-white font-mono text-right"
                         />
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
-                          className="col-span-1 text-red-500 hover:text-red-700 font-bold text-center"
+                          className="col-span-2 sm:col-span-1 text-red-500 hover:text-red-700 font-bold text-center py-1 sm:py-0"
                         >
                           ✕
                         </button>

@@ -303,15 +303,15 @@ export default function NytexEcosistemaDiagram({
           {/* Contenedor del Diagrama */}
           <div 
             id="diagramWrapper-container" 
-            className="overflow-x-auto overflow-y-hidden py-4 bg-[#050814] rounded-xl p-2 border border-gray-800/50 min-h-[580px] flex items-center justify-center"
+            className="overflow-x-auto overflow-y-hidden py-3 sm:py-4 bg-[#050814] rounded-xl p-2 border border-gray-800/50 min-h-[360px] lg:min-h-[580px] flex items-center justify-start lg:justify-center"
           >
             <div 
               style={{ 
                 transform: `scale(${zoom})`, 
-                transformOrigin: 'top center',
+                transformOrigin: 'top left',
                 transition: 'transform 0.2s ease',
                 width: '100%',
-                minWidth: '920px',
+                minWidth: '880px',
                 maxWidth: '1080px'
               }}
             >

@@ -1405,7 +1405,7 @@ export default function DteKardexReceptionPanel({
                   <div className="text-[11px] font-bold text-gray-700">
                     Confirme las cantidades del faltante que llegaron en esta entrega complementaria:
                   </div>
-                  <div className="border border-gray-200 rounded-xl overflow-hidden">
+                  <div className="border border-gray-200 rounded-xl overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-gray-100 text-gray-600 uppercase font-bold text-[10px] border-b">
                         <tr>

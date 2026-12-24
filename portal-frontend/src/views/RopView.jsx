@@ -629,7 +629,7 @@ export default function RopView() {
                     </div>
 
                     {/* Stepper Visual de 5 Pasos */}
-                    <div className="grid grid-cols-5 gap-2 mt-4 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 mt-4 pt-1">
                       {[
                         { stepNum: 1, title: '1. Colocado Autorización', desc: 'Cuadro Comparativo' },
                         { stepNum: 2, title: '2. 1er Envío', desc: 'Cotización Proveedor' },

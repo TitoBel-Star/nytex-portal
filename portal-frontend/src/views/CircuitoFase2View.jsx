@@ -52,39 +52,39 @@ export default function CircuitoFase2View() {
   const { metrics = {} } = data || {};
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-800 p-6 font-sans">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-full bg-slate-100 text-slate-800 p-2 sm:p-4 lg:p-6 font-sans">
+      <div className="max-w-7xl mx-auto space-y-5 sm:space-y-6">
 
         {/* Cabecera Comercial Coherente */}
-        <div className="bg-gradient-to-r from-amber-950 via-slate-900 to-indigo-950 text-white p-8 rounded-3xl shadow-xl relative overflow-hidden">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 relative z-10">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="bg-amber-500 text-slate-950 font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider">
+        <div className="bg-gradient-to-r from-amber-950 via-slate-900 to-indigo-950 text-white p-4 sm:p-6 lg:p-8 rounded-2xl sm:rounded-3xl shadow-xl relative overflow-hidden">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 sm:gap-6 relative z-10">
+            <div className="min-w-0 w-full lg:w-auto">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
+                <span className="bg-amber-500 text-slate-950 font-black text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-full uppercase tracking-wider">
                   Circuito 2 • Paquete Comercial
                 </span>
-                <span className="bg-white/20 text-white text-xs px-3 py-1 rounded-full font-bold">
+                <span className="bg-white/20 text-white text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-full font-bold">
                   17 Módulos Operativos
                 </span>
               </div>
-              <h1 className="text-3xl lg:text-4xl font-black tracking-tight">
+              <h1 className="text-xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
                 Fase 2: NyTEX Express — Manufactura, Operaciones, WMS & Nómina
               </h1>
-              <p className="text-amber-200 text-sm mt-2 max-w-2xl leading-relaxed">
+              <p className="text-amber-200 text-xs sm:text-sm mt-2 max-w-2xl leading-relaxed">
                 Diseñado para empresas comerciales, de servicios y productivas en pleno crecimiento: añade órdenes de producción y manufactura, control de recetas/BOM, reabastecimiento ROP inteligente, código de barras en WMS, logística de entregas, nómina quincenal con incidencias y gestión integral de personal.
               </p>
-              <div className="flex items-center gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
+              <div className="flex flex-wrap items-center gap-4 sm:gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
                 <div>
                   <span className="text-amber-300 block uppercase font-bold text-[10px]">Licencia Mensual</span>
-                  <strong className="text-xl text-amber-300 font-black">$149 USD</strong> / mes
+                  <strong className="text-lg sm:text-xl text-amber-300 font-black">$149 USD</strong> / mes
                 </div>
                 <div>
                   <span className="text-amber-300 block uppercase font-bold text-[10px]">Implementación</span>
-                  <strong className="text-xl text-white font-black">$1,500 USD</strong>
+                  <strong className="text-lg sm:text-xl text-white font-black">$1,500 USD</strong>
                 </div>
                 <div>
                   <span className="text-amber-300 block uppercase font-bold text-[10px]">Cobertura Total</span>
-                  <strong className="text-xl text-emerald-400 font-black">15 Módulos (Starter 6 + 9)</strong>
+                  <strong className="text-lg sm:text-xl text-emerald-400 font-black">17 Módulos Operativos</strong>
                 </div>
               </div>
             </div>

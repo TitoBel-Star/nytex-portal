@@ -62,7 +62,7 @@ const ProtectedPortalRoute = ({ children }) => {
 
   if (loading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-slate-900 text-white font-sans text-sm">
+      <div className="h-[100dvh] w-full flex items-center justify-center bg-slate-900 text-white font-sans text-sm px-4">
         <div className="flex items-center gap-3">
           <svg className="animate-spin h-5 w-5 text-cyan-400" fill="none" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
@@ -86,7 +86,7 @@ const ProtectedModuleRoute = ({ moduleId, children }) => {
   const { user, isAuthenticated, loading } = useAuth();
   
   if (loading) {
-    return <div className="h-screen w-screen flex items-center justify-center bg-gray-100 font-semibold">Cargando...</div>;
+    return <div className="h-[100dvh] w-full flex items-center justify-center bg-gray-100 font-semibold">Cargando...</div>;
   }
   
   if (!isAuthenticated || !user) {
@@ -114,9 +114,9 @@ const ModuleLayout = ({ children }) => {
   } = useDisplayMode();
 
   return (
-    <div className="min-h-screen bg-gray-100 flex flex-col font-sans relative">
+    <div className="min-h-[100dvh] w-full bg-gray-100 flex flex-col font-sans relative overflow-x-hidden">
       {showWorkspaceHeader ? (
-        <nav className="bg-[#0A2540] text-white py-2.5 px-5 flex justify-between items-center shadow-lg border-b border-slate-700 print:hidden">
+        <nav className="bg-[#0A2540] text-white py-2.5 px-3 sm:px-5 flex flex-wrap justify-between items-center gap-2 shadow-lg border-b border-slate-700 print:hidden">
           <div className="flex items-center gap-3.5">
             <Link to="/portal" className="font-black text-lg tracking-tight text-white flex items-center gap-2">
               <span className="bg-gradient-to-r from-blue-500 to-cyan-400 text-slate-950 px-2 py-0.5 rounded font-black text-xs">NyTEX</span>

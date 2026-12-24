@@ -52,39 +52,39 @@ export default function CircuitoFase4View() {
   const { metrics = {}, modules = [] } = data || {};
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-full bg-slate-950 text-slate-100 p-2 sm:p-4 lg:p-6 font-sans rounded-2xl">
+      <div className="max-w-7xl mx-auto space-y-5 sm:space-y-6">
 
         {/* Cabecera Comercial Coherente */}
-        <div className="bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 text-white p-8 rounded-3xl shadow-2xl relative overflow-hidden border border-purple-500/40">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 relative z-10">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="bg-purple-500 text-white font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider">
+        <div className="bg-gradient-to-r from-purple-950 via-slate-900 to-indigo-950 text-white p-4 sm:p-6 lg:p-8 rounded-2xl sm:rounded-3xl shadow-2xl relative overflow-hidden border border-purple-500/40">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 sm:gap-6 relative z-10">
+            <div className="min-w-0 w-full lg:w-auto">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
+                <span className="bg-purple-500 text-white font-black text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-full uppercase tracking-wider">
                   Circuito 4 • Paquete Comercial
                 </span>
-                <span className="bg-emerald-500/20 text-emerald-400 text-xs px-2.5 py-1 rounded-full font-bold border border-emerald-500/30">
+                <span className="bg-emerald-500/20 text-emerald-400 text-[11px] sm:text-xs px-2.5 py-1 rounded-full font-bold border border-emerald-500/30">
                   ⭐ 28 de 28 Módulos (100% Ecosistema)
                 </span>
               </div>
-              <h1 className="text-3xl lg:text-4xl font-black tracking-tight">
+              <h1 className="text-xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
                 Fase 4: NyTEX Enterprise — Anticipación, IA & Escala Global
               </h1>
-              <p className="text-purple-200 text-sm mt-2 max-w-2xl leading-relaxed">
+              <p className="text-purple-200 text-xs sm:text-sm mt-2 max-w-2xl leading-relaxed">
                 La experiencia corporativa definitiva y autónoma: integra Inteligencia Artificial Cognitiva conectada a la base de datos, proyecciones ARIMA de ventas, scoring de cobranza Logit, minería de procesos DFG, clustering K-Means y gobernanza fiscal inmutable y certificación digital (DTE / Facturación Electrónica).
               </p>
-              <div className="flex items-center gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
+              <div className="flex flex-wrap items-center gap-4 sm:gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
                 <div>
                   <span className="text-purple-300 block uppercase font-bold text-[10px]">Licencia Mensual</span>
-                  <strong className="text-xl text-amber-300 font-black">$499 USD</strong> / mes
+                  <strong className="text-lg sm:text-xl text-amber-300 font-black">$499 USD</strong> / mes
                 </div>
                 <div>
                   <span className="text-purple-300 block uppercase font-bold text-[10px]">Implementación</span>
-                  <strong className="text-xl text-white font-black">Cotización a Medida</strong>
+                  <strong className="text-lg sm:text-xl text-white font-black">Cotización a Medida</strong>
                 </div>
                 <div>
                   <span className="text-purple-300 block uppercase font-bold text-[10px]">Ecosistema</span>
-                  <strong className="text-xl text-emerald-400 font-black">25 Módulos (Totalidad)</strong>
+                  <strong className="text-lg sm:text-xl text-emerald-400 font-black">28 Módulos (Totalidad)</strong>
                 </div>
               </div>
             </div>
@@ -191,10 +191,10 @@ export default function CircuitoFase4View() {
           </div>
         </div>
 
-        {/* Los 25 Módulos Completos */}
+        {/* Los 28 Módulos Completos */}
         <div>
-          <div className="flex justify-between items-center mb-3">
-            <h3 className="font-extrabold text-white text-lg">Catálogo Total del Ecosistema (25 de 25 Módulos)</h3>
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-3">
+            <h3 className="font-extrabold text-white text-base sm:text-lg">Catálogo Total del Ecosistema (28 de 28 Módulos)</h3>
             <span className="text-xs font-bold text-purple-400 bg-purple-950/60 border border-purple-800 px-3 py-1 rounded-full">
               Todo Incluido en Enterprise
             </span>

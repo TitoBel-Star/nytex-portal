@@ -281,12 +281,12 @@ const BusinessPartnersView = () => {
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden flex flex-col">
             
             {/* Tabs */}
-            <div className="flex border-b border-gray-100 px-4 bg-gray-50/50">
+            <div className="flex overflow-x-auto border-b border-gray-100 px-3 sm:px-4 bg-gray-50/50">
               {tabs.map(tab => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
-                  className={`px-6 py-4 text-sm font-bold border-b-2 transition-colors ${
+                  className={`px-4 sm:px-6 py-3.5 sm:py-4 text-xs sm:text-sm font-bold border-b-2 transition-colors whitespace-nowrap ${
                     activeTab === tab 
                       ? 'border-[#006EAD] text-[#006EAD]' 
                       : 'border-transparent text-gray-500 hover:text-gray-800'
@@ -298,8 +298,8 @@ const BusinessPartnersView = () => {
             </div>
 
             {/* Toolbar */}
-            <div className="p-4 flex flex-wrap justify-between items-center bg-white border-b border-gray-50 gap-3">
-              <div className="relative w-80">
+            <div className="p-3 sm:p-4 flex flex-wrap justify-between items-center bg-white border-b border-gray-50 gap-3">
+              <div className="relative w-full sm:w-80">
                 <input 
                   type="text" 
                   value={searchQuery}

@@ -3889,17 +3889,17 @@ const CrmDashboardView = () => {
       )}
 
       {/* Header */}
-      <div className="flex flex-col border-b border-gray-200 px-6 py-3.5 bg-white sticky top-0 z-10 shrink-0 shadow-sm">
+      <div className="flex flex-col border-b border-gray-200 px-3 sm:px-6 py-3 sm:py-3.5 bg-white sticky top-0 z-10 shrink-0 shadow-sm">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center text-lg text-gray-700">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="flex items-center text-base sm:text-lg text-gray-700">
               <span className="cursor-pointer hover:underline text-[#006EAD]" onClick={() => navigate('/portal')}>Portal</span>
               <span className="mx-2 text-gray-400">/</span>
               <span className="font-bold text-[#0A2540]">NyTEX CRM</span>
             </div>
 
             {/* Selector de Vista Principal: Kanban vs Indicadores & Pérdidas */}
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-gray-200">
+            <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-gray-200 gap-1 max-w-full">
               <button
                 type="button"
                 onClick={() => setCurrentMainView('kanban')}
@@ -3949,7 +3949,7 @@ const CrmDashboardView = () => {
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="flex flex-wrap items-center gap-2">
             {currentMainView === 'kanban' && (
               <>
                 {sellerFilter !== 'Todos' && (
@@ -4018,7 +4018,7 @@ const CrmDashboardView = () => {
                 className="w-full px-3 py-1.5 border border-gray-300 rounded-md focus:outline-none focus:border-[#006EAD] text-sm"
               />
             </div>
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-gray-600 text-xs font-bold uppercase flex items-center">
                 <i className="fas fa-user-tie mr-1 text-[#006EAD]"></i>Ejecutivo:
               </span>
@@ -4033,7 +4033,7 @@ const CrmDashboardView = () => {
                 ))}
               </select>
             </div>
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-gray-600 text-xs font-bold uppercase">Prioridad:</span>
               <select 
                 value={priorityFilter} 
@@ -4046,7 +4046,7 @@ const CrmDashboardView = () => {
                 <option value="Baja">Baja</option>
               </select>
             </div>
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-gray-600 text-xs font-bold uppercase">Etapa:</span>
               <select 
                 value={stageFilter} 
@@ -4074,29 +4074,29 @@ const CrmDashboardView = () => {
         )}
       </div>
 
-      <div className="flex-1 overflow-x-auto overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6">
         {currentMainView === 'kanban' && (
           <>
             {/* Banner de Conversión Comercial con acceso directo a BI */}
-            <div className="bg-gradient-to-r from-[#0A2540] via-slate-900 to-[#006EAD] text-white p-4 rounded-xl shadow-sm mb-6 flex flex-wrap items-center justify-between gap-4 border border-blue-900 min-w-[800px]">
+            <div className="bg-gradient-to-r from-[#0A2540] via-slate-900 to-[#006EAD] text-white p-3.5 sm:p-4 rounded-xl shadow-sm mb-4 sm:mb-6 flex flex-wrap items-center justify-between gap-3 sm:gap-4 border border-blue-900">
               <div className="flex items-center space-x-3">
                 <div className="w-11 h-11 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-xl text-blue-300">
                   <i className="fas fa-chart-line"></i>
                 </div>
                 <div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] font-bold text-blue-300 uppercase tracking-wider">
                       Métrica de Conversión Lead-to-Order
                     </span>
                     <span className="text-gray-400 text-xs">•</span>
                     <span className="text-xs text-blue-100 font-medium">Cotizaciones Generadas vs Vendidas</span>
                   </div>
-                  <h3 className="text-base font-black text-white flex items-center space-x-2 mt-0.5">
+                  <h3 className="text-sm sm:text-base font-black text-white flex flex-wrap items-center gap-1.5 sm:gap-2 mt-1">
                     <span>Efectividad Comercial:</span>
-                    <span className="text-emerald-300 font-bold bg-emerald-950/70 border border-emerald-500/40 px-2 py-0.5 rounded text-sm">
+                    <span className="text-emerald-300 font-bold bg-emerald-950/70 border border-emerald-500/40 px-2 py-0.5 rounded text-xs sm:text-sm">
                       {analyticsData.summary.conversionRateQty}% ({analyticsData.summary.totalWonQuotations} vendidas de {analyticsData.summary.totalQuotations} generadas)
                     </span>
-                    <span className="text-xs font-mono text-gray-300 ml-2">
+                    <span className="text-xs font-mono text-gray-300">
                       | ${analyticsData.summary.totalSoldAmount.toLocaleString()} de ${analyticsData.summary.totalQuotedAmount.toLocaleString()} USD
                     </span>
                   </h3>
@@ -4113,7 +4113,7 @@ const CrmDashboardView = () => {
             </div>
 
             {/* KPIs Summaries - KPI Comercial CRM Estratégicos */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mb-6 min-w-[1000px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mb-5 sm:mb-6">
               {/* 1. Oportunidades Abiertas */}
               <div className="bg-white p-4 rounded-xl shadow-xs border border-gray-100 flex items-center justify-between border-l-4 border-l-[#09A9E8] hover:shadow-sm transition">
                 <div className="min-w-0">
@@ -4181,8 +4181,9 @@ const CrmDashboardView = () => {
               </div>
             </div>
 
-            {/* Pipeline Kanban Board */}
-            <div className="flex space-x-3.5 min-w-[1380px] h-[calc(100%-190px)]">
+            {/* Pipeline Kanban Board (desplazamiento horizontal dedicado en móvil) */}
+            <div className="overflow-x-auto pb-2 -mx-1 px-1">
+            <div className="flex space-x-3.5 min-w-[1380px] lg:h-[calc(100%-190px)]">
               {stages.map(stage => {
                 const stageDeals = filteredDeals.filter(d => normalizeDealStage(d.stage) === stage);
                 const isFacturadoCol = stage === 'Facturado';
@@ -4403,6 +4404,7 @@ const CrmDashboardView = () => {
                 );
               })}
             </div>
+            </div>
           </>
         )}
 
@@ -4468,7 +4470,7 @@ const CrmDashboardView = () => {
                       <i className="fas fa-headset"></i>
                     </div>
                     <div>
-                      <div className="flex items-center space-x-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase px-2 py-0.5 rounded-md flex items-center gap-1">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                           Omnichannel Live Hub
@@ -4681,7 +4683,7 @@ const CrmDashboardView = () => {
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     
                     {/* Selector de Estado Principal */}
-                    <div className="flex items-center space-x-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-black text-gray-700 uppercase tracking-wider flex items-center">
                         <i className="fas fa-filter text-[#006EAD] mr-1.5"></i>
                         Ver Solicitudes:
@@ -5029,7 +5031,7 @@ const CrmDashboardView = () => {
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 space-y-4">
               <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 border-b border-gray-100 pb-4">
                 <div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="bg-blue-100 text-[#006EAD] text-[11px] font-black uppercase px-2 py-0.5 rounded-md">
                       Módulo 1 CRM • Business Intelligence
                     </span>
@@ -5065,7 +5067,7 @@ const CrmDashboardView = () => {
               {/* Filtros Dinámicos */}
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <i className="fas fa-calendar-alt text-[#006EAD] text-sm"></i>
                     <span className="text-xs font-black text-gray-700 uppercase tracking-wider">
                       Filtro por Rango de Fechas:
@@ -5319,7 +5321,7 @@ const CrmDashboardView = () => {
                   <i className="fas fa-layer-group text-sm"></i>
                 </div>
                 <div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] font-black uppercase tracking-wider text-blue-300">Dimensiones de Auditoría</span>
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
                   </div>
@@ -5489,7 +5491,7 @@ const CrmDashboardView = () => {
                     </div>
 
                     {/* Tabla de Resumen por Sucursales en Total Empresa */}
-                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+                    <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-2xs">
                       <div className="bg-slate-100 px-4 py-2.5 font-bold text-xs text-gray-700 border-b border-gray-200">
                         Desglose Comparativo por Sucursal (Total Empresa)
                       </div>
@@ -5545,7 +5547,7 @@ const CrmDashboardView = () => {
                       <span className="font-bold text-[#006EAD]">{analyticsData.branchList.length} Sucursales Registradas</span>
                     </div>
 
-                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+                    <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-2xs">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-gray-700 uppercase text-[10px] font-bold border-b border-gray-200">
                           <tr>
@@ -5613,7 +5615,7 @@ const CrmDashboardView = () => {
                       <span className="font-bold text-[#006EAD]">{analyticsData.sellerList.length} Asesores</span>
                     </div>
 
-                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+                    <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-2xs">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-gray-700 uppercase text-[10px] font-bold border-b border-gray-200">
                           <tr>
@@ -5681,7 +5683,7 @@ const CrmDashboardView = () => {
                       <span className="font-bold text-[#006EAD]">{analyticsData.providerList.length} Proveedores</span>
                     </div>
 
-                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+                    <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-2xs">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-gray-700 uppercase text-[10px] font-bold border-b border-gray-200">
                           <tr>
@@ -5741,7 +5743,7 @@ const CrmDashboardView = () => {
                       <span className="font-bold text-[#006EAD]">{analyticsData.categoryList.length} Categorías</span>
                     </div>
 
-                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+                    <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-2xs">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-gray-700 uppercase text-[10px] font-bold border-b border-gray-200">
                           <tr>
@@ -5850,7 +5852,7 @@ const CrmDashboardView = () => {
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         
                         {/* Selector de Modo de Métrica (Cantidad, %, Montos o Completa) */}
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-black text-gray-700 uppercase tracking-wider flex items-center">
                             <i className="fas fa-eye mr-1.5 text-[#006EAD]"></i>
                             Visualizar Métricas en:
@@ -5928,7 +5930,7 @@ const CrmDashboardView = () => {
 
                       {/* Filtros de Estado y Nivel de Conversión */}
                       <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-200/80 text-xs">
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-gray-500 font-bold uppercase text-[10px]">Filtrar por Estado:</span>
                           <select
                             value={skuStatusFilter}
@@ -5943,7 +5945,7 @@ const CrmDashboardView = () => {
                           </select>
                         </div>
 
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-gray-500 font-bold uppercase text-[10px]">Efectividad %:</span>
                           <select
                             value={skuSuccessFilter}
@@ -5971,7 +5973,7 @@ const CrmDashboardView = () => {
                     </div>
 
                     {/* Tabla de Indicador por Código (Cotizados vs Vendidos vs No Vendidos + Motivos) */}
-                    <div className="border border-gray-200 rounded-xl overflow-hidden shadow-2xs">
+                    <div className="border border-gray-200 rounded-xl overflow-x-auto shadow-2xs">
                       <div className="bg-slate-100 px-4 py-2.5 font-bold text-xs text-gray-700 border-b border-gray-200 flex justify-between items-center">
                         <span className="flex items-center space-x-2">
                           <i className="fas fa-boxes text-[#006EAD]"></i>
@@ -6054,7 +6056,7 @@ const CrmDashboardView = () => {
                                       
                                       {/* SKU & Producto */}
                                       <td className="py-3 px-3">
-                                        <div className="flex items-center space-x-2">
+                                        <div className="flex flex-wrap items-center gap-2">
                                           <span className="font-mono font-black text-xs text-[#006EAD] bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
                                             {s.sku}
                                           </span>
@@ -6215,7 +6217,7 @@ const CrmDashboardView = () => {
                                         <td colSpan={7} className="p-4">
                                           <div className="bg-white p-4 rounded-xl border border-amber-200 space-y-3 shadow-xs">
                                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-100 pb-2">
-                                              <div className="flex items-center space-x-2">
+                                              <div className="flex flex-wrap items-center gap-2">
                                                 <i className="fas fa-exclamation-triangle text-amber-600"></i>
                                                 <span className="font-bold text-xs text-gray-800 uppercase">
                                                   Auditoría de No Compra para el SKU: <strong>{s.sku}</strong> ({s.name})
@@ -6307,7 +6309,7 @@ const CrmDashboardView = () => {
                   {!['whatsapp', 'instagram', 'email', 'web'].includes(activeChatDeal.channel) && <i className="fas fa-comments"></i>}
                 </div>
                 <div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-bold text-white">{activeChatDeal.contact || activeChatDeal.company}</h3>
                     <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded-full font-bold uppercase">
                       {activeChatDeal.channel || 'whatsapp'}
@@ -6328,7 +6330,7 @@ const CrmDashboardView = () => {
                 </div>
               </div>
 
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {(activeChatDeal.channel === 'email' || activeChatDeal.email) && (
                   <button
                     type="button"
@@ -6656,7 +6658,7 @@ const CrmDashboardView = () => {
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-fadeIn border border-gray-100">
             <div className="px-6 py-4 bg-[#0A2540] text-white flex justify-between items-center">
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <i className="fas fa-check-circle text-emerald-400 text-lg"></i>
                 <h3 className="font-bold text-base">Finalizar y Resolver Solicitud</h3>
               </div>
@@ -6739,7 +6741,7 @@ const CrmDashboardView = () => {
                 <label className="block text-xs font-black text-gray-700 uppercase mb-1">
                   1. Canal de Origen
                 </label>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { id: 'whatsapp', label: 'WhatsApp', icon: 'fab fa-whatsapp', color: 'border-emerald-500 bg-emerald-50 text-emerald-800' },
                     { id: 'instagram', label: 'Instagram', icon: 'fab fa-instagram', color: 'border-pink-500 bg-pink-50 text-pink-800' },
@@ -6900,7 +6902,7 @@ const CrmDashboardView = () => {
                   <i className="fab fa-whatsapp"></i>
                 </div>
                 <div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-black">Conectar WhatsApp Business</h3>
                     <span className="bg-emerald-400 text-slate-900 text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
                       Código QR
@@ -7045,7 +7047,7 @@ const CrmDashboardView = () => {
 
               {/* Botones de Acción de Prueba y Control */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100">
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {whatsappStatus === 'connected' ? (
                     <button
                       type="button"
@@ -7329,7 +7331,7 @@ const CrmDashboardView = () => {
                   <i className="fas fa-envelope-open-text"></i>
                 </div>
                 <div>
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-black">Enviar Correo Electrónico</h3>
                     <span className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase ${
                       emailServerStatus.configured
@@ -7365,7 +7367,7 @@ const CrmDashboardView = () => {
                   : 'bg-amber-50 border-amber-200 text-amber-950'
               }`}>
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <i className={`fas ${emailServerStatus.configured ? 'fa-check-circle text-emerald-600' : 'fa-info-circle text-amber-600'} text-sm`}></i>
                     <span>
                       {emailServerStatus.configured ? (
@@ -8168,7 +8170,7 @@ const CrmDashboardView = () => {
                               const sel = kardexCatalog.find(k => k.sku === newDealSkuForm.selectedSku) || { name: newDealSkuForm.selectedSku, unitPrice: newDealSkuForm.unitPrice, stock: 0 };
                               return (
                                 <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-lg flex items-center justify-between">
-                                  <div className="flex items-center space-x-2">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <span className="font-mono font-bold text-xs bg-emerald-700 text-white px-2 py-0.5 rounded">
                                       {newDealSkuForm.selectedSku}
                                     </span>
@@ -8235,7 +8237,7 @@ const CrmDashboardView = () => {
                                       }}
                                       className="p-2 hover:bg-blue-50/70 cursor-pointer transition flex items-center justify-between text-xs group"
                                     >
-                                      <div className="flex items-center space-x-2">
+                                      <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-mono font-bold text-[11px] bg-slate-100 text-[#006EAD] group-hover:bg-[#006EAD] group-hover:text-white border border-blue-200 px-1.5 py-0.5 rounded transition">
                                           {item.sku}
                                         </span>
@@ -8317,7 +8319,7 @@ const CrmDashboardView = () => {
                   </div>
 
                   {/* Tabla de SKUs de la nueva oportunidad */}
-                  <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+                  <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
                     <div className="px-4 py-2.5 bg-slate-50 border-b border-gray-200 flex justify-between items-center text-xs font-bold text-gray-700">
                       <span>SKUs Cotizados ({newDealQuote.items.length})</span>
                       <span className="text-[#006EAD] font-black text-sm">
@@ -8459,7 +8461,7 @@ const CrmDashboardView = () => {
                   </p>
                 </div>
               </div>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => handleOpenChat(selectedDeal)}
@@ -8524,7 +8526,7 @@ const CrmDashboardView = () => {
               </div>
 
               {/* Selector de Etapa del Embudo */}
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-bold text-gray-600 uppercase tracking-wider shrink-0">
                   Avanzar Etapa:
                 </span>
@@ -8660,7 +8662,7 @@ const CrmDashboardView = () => {
                     
                     {/* Paso 1: Abrir la Oportunidad (Confirmación de contexto activo) */}
                     <div className="bg-blue-50/70 border border-blue-200 rounded-lg p-3 flex items-center justify-between text-xs text-blue-900">
-                      <div className="flex items-center space-x-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="w-5 h-5 rounded-full bg-[#006EAD] text-white flex items-center justify-center font-bold text-[11px]">1</span>
                         <span className="font-bold">Paso 1: Oportunidad Abierta:</span>
                         <span className="text-gray-700">{selectedDeal.title} • {selectedDeal.company}</span>
@@ -8809,7 +8811,7 @@ const CrmDashboardView = () => {
                         <i className="fas fa-history mr-1.5 text-[#006EAD]"></i>
                         Historial y Bitácora de Interacciones ({selectedDeal.activities?.length || 0})
                       </h4>
-                      <div className="flex items-center space-x-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {selectedDeal.activities?.length > 0 && (
                           <button
                             type="button"
@@ -8838,7 +8840,7 @@ const CrmDashboardView = () => {
                           return (
                             <div key={act.id} className="bg-white p-4 rounded-xl border border-gray-200 shadow-xs hover:border-gray-300 transition space-y-2">
                               <div className="flex justify-between items-start">
-                                <div className="flex items-center space-x-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span className={`px-2 py-0.5 rounded text-[11px] font-bold border flex items-center ${contactObj.bg}`}>
                                     <i className={`${contactObj.icon} mr-1`}></i>
                                     {act.contactType}
@@ -8846,7 +8848,7 @@ const CrmDashboardView = () => {
                                   <span className="text-gray-400 text-xs">•</span>
                                   <span className="text-xs font-semibold text-gray-700">{act.registeredBy}</span>
                                 </div>
-                                <div className="flex items-center space-x-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                   <span className="text-[11px] text-gray-400">{act.registeredAt}</span>
                                   <button
                                     type="button"
@@ -9094,7 +9096,7 @@ const CrmDashboardView = () => {
                                       }}
                                       className="p-2 hover:bg-blue-50/70 cursor-pointer transition flex items-center justify-between text-xs group"
                                     >
-                                      <div className="flex items-center space-x-2">
+                                      <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-mono font-bold text-[11px] bg-slate-100 text-[#006EAD] group-hover:bg-[#006EAD] group-hover:text-white border border-blue-200 px-1.5 py-0.5 rounded transition">
                                           {item.sku}
                                         </span>
@@ -9312,7 +9314,7 @@ const CrmDashboardView = () => {
                                   isPurchased ? 'bg-emerald-50/30' : isLost ? 'bg-red-50/40' : ''
                                 }`}>
                                   <td className="p-3">
-                                    <div className="flex items-center space-x-2">
+                                    <div className="flex flex-wrap items-center gap-2">
                                       <span className="font-mono font-bold text-gray-900 bg-gray-100 px-1.5 py-0.5 rounded text-[11px]">
                                         {it.sku}
                                       </span>
@@ -9465,7 +9467,7 @@ const CrmDashboardView = () => {
 
                         return (
                           <div key={reason} className="p-2.5 rounded-lg border border-gray-100 bg-slate-50/70 text-xs flex justify-between items-center">
-                            <div className="flex items-center space-x-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className={`w-2.5 h-2.5 rounded-full ${itemsWithReason.length > 0 ? 'bg-red-500' : 'bg-gray-300'}`}></span>
                               <span className={`font-semibold ${itemsWithReason.length > 0 ? 'text-gray-900 font-bold' : 'text-gray-500'}`}>
                                 {reason}
@@ -9555,7 +9557,7 @@ const CrmDashboardView = () => {
                         Cliente: <strong>{selectedDeal.contact || selectedDeal.company}</strong> {selectedDeal.email ? `(${selectedDeal.email})` : ''}
                       </p>
                     </div>
-                    <div className="flex items-center space-x-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         disabled={isSyncingImap}
@@ -9738,7 +9740,7 @@ const CrmDashboardView = () => {
             
             {/* Modal Header */}
             <div className="px-5 py-3.5 bg-red-700 text-white flex justify-between items-center">
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <i className="fas fa-exclamation-triangle text-yellow-300"></i>
                 <h4 className="font-bold text-sm">Registrar Causal de Venta Perdida</h4>
               </div>
@@ -9948,7 +9950,7 @@ const CrmDashboardView = () => {
                   </div>
 
                   {/* Tabla Formal de SKUs */}
-                  <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="border border-slate-200 rounded-xl overflow-x-auto">
                     <table className="w-full text-xs text-left">
                       <thead className="bg-[#0A2540] text-white text-[10px] uppercase tracking-wider">
                         <tr>

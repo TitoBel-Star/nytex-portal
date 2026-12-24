@@ -52,39 +52,39 @@ export default function CircuitoFase3View() {
   const { metrics = {} } = data || {};
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 p-6 font-sans">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-full bg-slate-950 text-slate-100 p-2 sm:p-4 lg:p-6 font-sans rounded-2xl">
+      <div className="max-w-7xl mx-auto space-y-5 sm:space-y-6">
 
         {/* Cabecera Comercial Coherente */}
-        <div className="bg-gradient-to-r from-cyan-950 via-slate-900 to-indigo-950 text-white p-8 rounded-3xl shadow-xl relative overflow-hidden border border-cyan-800/40">
-          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 relative z-10">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="bg-cyan-500 text-slate-950 font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider">
+        <div className="bg-gradient-to-r from-cyan-950 via-slate-900 to-indigo-950 text-white p-4 sm:p-6 lg:p-8 rounded-2xl sm:rounded-3xl shadow-xl relative overflow-hidden border border-cyan-800/40">
+          <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 sm:gap-6 relative z-10">
+            <div className="min-w-0 w-full lg:w-auto">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 mb-2">
+                <span className="bg-cyan-500 text-slate-950 font-black text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-full uppercase tracking-wider">
                   Circuito 3 • Paquete Comercial
                 </span>
-                <span className="bg-white/20 text-white text-xs px-3 py-1 rounded-full font-bold">
+                <span className="bg-white/20 text-white text-[11px] sm:text-xs px-2.5 sm:px-3 py-1 rounded-full font-bold">
                   22 Módulos de Procesos, BI & S&OP
                 </span>
               </div>
-              <h1 className="text-3xl lg:text-4xl font-black tracking-tight">
+              <h1 className="text-xl sm:text-3xl lg:text-4xl font-black tracking-tight leading-tight">
                 Fase 3: NyTEX Advanced — Procesos, Dashboards & S&OP
               </h1>
-              <p className="text-cyan-200 text-sm mt-2 max-w-2xl leading-relaxed">
+              <p className="text-cyan-200 text-xs sm:text-sm mt-2 max-w-2xl leading-relaxed">
                 El salto analítico y de orquestación para empresas en consolidación: BPMN con Process Suite para flujos autorizados, auditoría de cuellos de botella con Process Mining, Dashboards operativos en tiempo real, BI Cubo OLAP y planeación de demanda S&OP / presupuestos.
               </p>
-              <div className="flex items-center gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
+              <div className="flex flex-wrap items-center gap-4 sm:gap-6 mt-4 pt-4 border-t border-white/10 text-xs">
                 <div>
                   <span className="text-cyan-300 block uppercase font-bold text-[10px]">Licencia Mensual</span>
-                  <strong className="text-xl text-amber-300 font-black">$299 USD</strong> / mes
+                  <strong className="text-lg sm:text-xl text-amber-300 font-black">$299 USD</strong> / mes
                 </div>
                 <div>
                   <span className="text-cyan-300 block uppercase font-bold text-[10px]">Implementación</span>
-                  <strong className="text-xl text-white font-black">$4,500 USD</strong>
+                  <strong className="text-lg sm:text-xl text-white font-black">$4,500 USD</strong>
                 </div>
                 <div>
                   <span className="text-cyan-300 block uppercase font-bold text-[10px]">Cobertura Total</span>
-                  <strong className="text-xl text-emerald-400 font-black">20 Módulos (Express 15 + 5)</strong>
+                  <strong className="text-lg sm:text-xl text-emerald-400 font-black">22 Módulos Integrales</strong>
                 </div>
               </div>
             </div>
