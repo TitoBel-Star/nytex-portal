@@ -57,6 +57,8 @@ export default function DteKardexReceptionPanel({
   const [notes, setNotes] = useState('');
   const [draftLines, setDraftLines] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmModalError, setConfirmModalError] = useState('');
+  const [invalidLineIndices, setInvalidLineIndices] = useState([]);
 
   // Modal de Resolución de Faltantes (Entrega Pendiente vs. Nota de Crédito DTE-05)
   const [shortageModalRec, setShortageModalRec] = useState(null);
@@ -67,6 +69,7 @@ export default function DteKardexReceptionPanel({
   const [manualCreditNoteGross, setManualCreditNoteGross] = useState('');
   const [shortageNotes, setShortageNotes] = useState('');
   const [resolvingShortage, setResolvingShortage] = useState(false);
+  const [shortageModalError, setShortageModalError] = useState('');
 
   const loadData = useCallback(async () => {
     try {
@@ -97,20 +100,34 @@ export default function DteKardexReceptionPanel({
     };
   }, [loadData]);
 
+  const buildFallbackSkuCode = (ln, idx) => {
+    const cleanVendor = String(ln?.vendorSku || '').toUpperCase().replace(/[^A-Z0-9-]+/g, '').slice(0, 14);
+    if (cleanVendor && cleanVendor.length >= 3) return `SKU-${cleanVendor}`;
+    const words = String(ln?.vendorDescription || 'ITEM').toUpperCase().replace(/[^A-Z0-9 ]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const prefix = (words[0] || 'ART').slice(0, 5);
+    return `SKU-${prefix}-${String(idx + 1).padStart(3, '0')}`;
+  };
+
   const openConfirmModal = useCallback((rec) => {
     setActiveReception(rec);
+    setConfirmModalError('');
+    setInvalidLineIndices([]);
     setDocAction(
       rec.documentAction ||
       (rec.dteType === 'DTE-05' ? 'SALIDA_DEVOLUCION' : rec.dteType === 'DTE-06' ? 'AJUSTE_COSTO' : 'ENTRADA_COMPRA')
     );
     setWarehouse(rec.warehouse || 'Almacén General Central');
     setNotes(rec.notes || '');
-    const initialLines = (Array.isArray(rec.items) ? rec.items : []).map((ln) => ({
+    const initialLines = (Array.isArray(rec.items) ? rec.items : []).map((ln, idx) => ({
       ...ln,
       receivedBilledQty: ln.receivedBilledQty ?? ln.billedQty ?? 1,
       conversionFactor: ln.conversionFactor ?? ln.suggestedFactor ?? 1,
       saveMapping: ln.saveMapping !== false,
       createNewSku: Boolean(ln.createNewSku),
+      newSkuCode: ln.newSkuCode || buildFallbackSkuCode(ln, idx),
+      newSkuName: ln.newSkuName || String(ln.vendorDescription || '').slice(0, 90),
+      newSkuCategory: ln.newSkuCategory || 'Inventario para Vender',
+      newSkuUnit: ln.newSkuUnit || 'unidades',
       skipLine: Boolean(ln.skipLine)
     }));
     setDraftLines(initialLines);
@@ -118,6 +135,7 @@ export default function DteKardexReceptionPanel({
 
   const openShortageModal = useCallback((rec, mode = 'ENTREGA_PENDIENTE') => {
     setShortageModalRec(rec);
+    setShortageModalError('');
     setShortageMode(mode);
     const map = {};
     (Array.isArray(rec.shortageLines) ? rec.shortageLines : []).forEach(sl => {
@@ -160,6 +178,15 @@ export default function DteKardexReceptionPanel({
   const handleResolveShortageSubmit = async (e) => {
     e.preventDefault();
     if (!shortageModalRec) return;
+    setShortageModalError('');
+    if (!String(confirmedBy || '').trim()) {
+      setShortageModalError('Ingrese el nombre del Responsable antes de continuar.');
+      return;
+    }
+    if (shortageMode === 'NOTA_CREDITO_DTE05' && !selectedCreditNoteId && !String(manualCreditNoteRef || '').trim()) {
+      setShortageModalError('Seleccione una Nota de Crédito (DTE-05) o digite manualmente el Folio de la Nota de Crédito.');
+      return;
+    }
     setResolvingShortage(true);
     try {
       const receivedShortageItems = Object.entries(shortageReceiveMap).map(([lineNo, qty]) => ({
@@ -181,6 +208,7 @@ export default function DteKardexReceptionPanel({
       });
       const result = await res.json();
       if (res.ok && result.success) {
+        setShortageModalError('');
         onNotify?.({ type: 'success', msg: result.message });
         setShortageModalRec(null);
         await loadData();
@@ -188,10 +216,11 @@ export default function DteKardexReceptionPanel({
         broadcastSync();
       } else {
         const errMsg = result.error || 'No se pudo resolver el faltante.';
+        setShortageModalError(errMsg);
         onNotify?.({ type: 'error', msg: errMsg });
-        if (!onNotify) alert(errMsg);
       }
     } catch (err) {
+      setShortageModalError(err.message || 'Error de conexión al resolver el faltante.');
       onNotify?.({ type: 'error', msg: err.message });
     } finally {
       setResolvingShortage(false);
@@ -200,6 +229,8 @@ export default function DteKardexReceptionPanel({
 
   const updateDraftLine = (index, patch) => {
     setDraftLines(prev => prev.map((ln, idx) => (idx === index ? { ...ln, ...patch } : ln)));
+    setConfirmModalError('');
+    setInvalidLineIndices(prev => prev.filter(i => i !== index));
   };
 
   // Cálculo en vivo de vista previa de Kardex y Costo Promedio Ponderado (CPP) por línea
@@ -271,6 +302,60 @@ export default function DteKardexReceptionPanel({
   const handleConfirmSubmit = async (e) => {
     e.preventDefault();
     if (!activeReception) return;
+    setConfirmModalError('');
+    setInvalidLineIndices([]);
+
+    if (!String(confirmedBy || '').trim()) {
+      setConfirmModalError('Ingrese el nombre del Responsable de Bodega antes de confirmar.');
+      return;
+    }
+
+    const activeEntries = draftLines
+      .map((ln, idx) => ({ ln, idx }))
+      .filter(({ ln }) => !ln.skipLine);
+
+    if (activeEntries.length === 0) {
+      setConfirmModalError('Todas las líneas están marcadas como omitidas. Si este documento no es inventariable, use "Omitir Recepción Completa" o desmarque alguna línea.');
+      return;
+    }
+
+    const badIndices = [];
+    const errorDetails = [];
+
+    activeEntries.forEach(({ ln, idx }) => {
+      const lineLabel = `Línea #${ln.lineNo || idx + 1} (${ln.vendorDescription || ln.vendorSku || 'Artículo'})`;
+      if (!ln.createNewSku && !ln.inventoryItemId) {
+        badIndices.push(idx);
+        errorDetails.push(`${lineLabel}: seleccione un SKU existente en "SKU INTERNO NYTEX *" o haga clic en "➕ Crear SKU Nuevo en Catálogo".`);
+      } else if (ln.createNewSku && (!String(ln.newSkuCode || '').trim() || !String(ln.newSkuName || '').trim())) {
+        badIndices.push(idx);
+        errorDetails.push(`${lineLabel}: complete el Código SKU Nuevo y el Nombre Interno del Producto.`);
+      } else if (docAction === 'SALIDA_DEVOLUCION') {
+        const preview = computeLinePreview(ln);
+        if (preview.kardexQty <= 0) {
+          badIndices.push(idx);
+          errorDetails.push(`${lineLabel}: la cantidad física a devolver debe ser mayor a 0.`);
+        } else if (preview.insufficientStock) {
+          badIndices.push(idx);
+          errorDetails.push(`${lineLabel}: stock insuficiente (${preview.prevStock} ${preview.unitLabel}) para devolver ${preview.kardexQty}. Si es un descuento en precio, seleccione "💲 Solo Descuento / Ajuste de Precio".`);
+        }
+      }
+    });
+
+    if (badIndices.length > 0) {
+      setInvalidLineIndices(badIndices);
+      setConfirmModalError(
+        errorDetails.length === 1
+          ? errorDetails[0]
+          : `Faltan ${errorDetails.length} línea(s) por completar antes de confirmar: ${errorDetails[0]}`
+      );
+      setTimeout(() => {
+        const el = document.getElementById(`dte-line-card-${badIndices[0]}`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 40);
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await fetch(`/api/inventario/dte-receptions/${activeReception.id}/confirm`, {
@@ -284,21 +369,29 @@ export default function DteKardexReceptionPanel({
           items: draftLines
         })
       });
-      const result = await res.json();
+      let result = {};
+      try {
+        result = await res.json();
+      } catch (_) {
+        result = {};
+      }
       if (res.ok && result.success) {
+        setConfirmModalError('');
+        setInvalidLineIndices([]);
         onNotify?.({ type: 'success', msg: result.message });
         setActiveReception(null);
         await loadData();
         onConfirmed?.(result);
         broadcastSync();
       } else {
-        const errMsg = result.error || 'No se pudo confirmar la recepción de bodega.';
+        const errMsg = result.error || `No se pudo confirmar la recepción de bodega (HTTP ${res.status}).`;
+        setConfirmModalError(errMsg);
         onNotify?.({ type: 'error', msg: errMsg });
-        if (!onNotify) alert(errMsg);
       }
     } catch (err) {
-      onNotify?.({ type: 'error', msg: err.message });
-      if (!onNotify) alert(err.message);
+      const errMsg = err.message || 'Error de conexión al confirmar la recepción.';
+      setConfirmModalError(errMsg);
+      onNotify?.({ type: 'error', msg: errMsg });
     } finally {
       setSubmitting(false);
     }
@@ -860,6 +953,7 @@ export default function DteKardexReceptionPanel({
       {activeReception && (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <form
+            noValidate
             onSubmit={handleConfirmSubmit}
             className="bg-white rounded-2xl max-w-6xl w-full shadow-2xl border border-teal-200 overflow-hidden flex flex-col max-h-[92vh]"
           >
@@ -902,7 +996,7 @@ export default function DteKardexReceptionPanel({
                     {activeReception.dteType === 'DTE-05' ? (
                       <button
                         type="button"
-                        onClick={() => setDocAction('SALIDA_DEVOLUCION')}
+                        onClick={() => { setDocAction('SALIDA_DEVOLUCION'); setConfirmModalError(''); setInvalidLineIndices([]); }}
                         className={`p-3 rounded-xl border-2 text-left transition ${
                           docAction === 'SALIDA_DEVOLUCION'
                             ? 'bg-rose-600 text-white border-rose-700 shadow-sm'
@@ -917,7 +1011,7 @@ export default function DteKardexReceptionPanel({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setDocAction('ENTRADA_COMPRA')}
+                        onClick={() => { setDocAction('ENTRADA_COMPRA'); setConfirmModalError(''); setInvalidLineIndices([]); }}
                         className={`p-3 rounded-xl border-2 text-left transition ${
                           docAction === 'ENTRADA_COMPRA'
                             ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
@@ -932,7 +1026,7 @@ export default function DteKardexReceptionPanel({
                     )}
                     <button
                       type="button"
-                      onClick={() => setDocAction('AJUSTE_COSTO')}
+                      onClick={() => { setDocAction('AJUSTE_COSTO'); setConfirmModalError(''); setInvalidLineIndices([]); }}
                       className={`p-3 rounded-xl border-2 text-left transition ${
                         docAction === 'AJUSTE_COSTO'
                           ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm'
@@ -956,7 +1050,7 @@ export default function DteKardexReceptionPanel({
                     type="text"
                     required
                     value={confirmedBy}
-                    onChange={e => setConfirmedBy(e.target.value)}
+                    onChange={e => { setConfirmedBy(e.target.value); setConfirmModalError(''); }}
                     className="w-full px-3 py-1.5 bg-white border border-gray-300 rounded-lg font-semibold"
                   />
                 </div>
@@ -985,17 +1079,21 @@ export default function DteKardexReceptionPanel({
               <div className="space-y-3">
                 {draftLines.map((ln, idx) => {
                   const preview = computeLinePreview(ln);
+                  const isInvalid = invalidLineIndices.includes(idx);
                   return (
                     <div
                       key={idx}
+                      id={`dte-line-card-${idx}`}
                       className={`border-2 rounded-2xl p-4 transition ${
                         ln.skipLine
                           ? 'bg-gray-50 border-gray-200 opacity-60'
-                          : preview.insufficientStock
-                            ? 'bg-rose-50/40 border-rose-300'
-                            : ln.mapped || ln.createNewSku || ln.inventoryItemId
-                              ? 'bg-white border-emerald-200'
-                              : 'bg-amber-50/30 border-amber-300'
+                          : isInvalid
+                            ? 'bg-rose-50/70 border-rose-500 ring-2 ring-rose-200'
+                            : preview.insufficientStock
+                              ? 'bg-rose-50/40 border-rose-300'
+                              : ln.mapped || ln.createNewSku || ln.inventoryItemId
+                                ? 'bg-white border-emerald-200'
+                                : 'bg-amber-50/30 border-amber-300'
                       }`}
                     >
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -1057,7 +1155,11 @@ export default function DteKardexReceptionPanel({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => updateDraftLine(idx, { createNewSku: true })}
+                                  onClick={() => updateDraftLine(idx, {
+                                    createNewSku: true,
+                                    newSkuCode: ln.newSkuCode || buildFallbackSkuCode(ln, idx),
+                                    newSkuName: ln.newSkuName || String(ln.vendorDescription || '').slice(0, 90)
+                                  })}
                                   className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold border transition ${
                                     ln.createNewSku
                                       ? 'bg-emerald-600 text-white border-emerald-700'
@@ -1086,7 +1188,11 @@ export default function DteKardexReceptionPanel({
                                         mapped: Boolean(selItem)
                                       });
                                     }}
-                                    className="w-full px-2.5 py-2 border-2 border-indigo-200 rounded-lg bg-white text-xs font-semibold focus:border-indigo-500 outline-none"
+                                    className={`w-full px-2.5 py-2 border-2 rounded-lg bg-white text-xs font-semibold outline-none ${
+                                      isInvalid && !ln.inventoryItemId
+                                        ? 'border-rose-500 ring-2 ring-rose-200 focus:border-rose-600'
+                                        : 'border-indigo-200 focus:border-indigo-500'
+                                    }`}
                                   >
                                     <option value="">-- Seleccione SKU del Inventario --</option>
                                     {data.inventoryItems.map(it => (
@@ -1095,6 +1201,11 @@ export default function DteKardexReceptionPanel({
                                       </option>
                                     ))}
                                   </select>
+                                  {isInvalid && !ln.inventoryItemId && (
+                                    <p className="mt-1 text-[11px] font-bold text-rose-700">
+                                      ⚠️ Requerido: elija un SKU del catálogo arriba, pulse &ldquo;➕ Crear SKU Nuevo en Catálogo&rdquo; o marque &ldquo;Omitir esta línea&rdquo;.
+                                    </p>
+                                  )}
                                 </div>
                               ) : (
                                 <div className="grid grid-cols-2 gap-2 bg-emerald-50/60 border border-emerald-200 rounded-xl p-2.5">
@@ -1289,18 +1400,66 @@ export default function DteKardexReceptionPanel({
               })()}
             </div>
 
+            {/* Alerta visible de validación o error dentro del modal */}
+            {confirmModalError && (
+              <div className="px-6 py-3 bg-rose-50 border-t-2 border-rose-400 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="flex items-start gap-2.5 text-xs text-rose-900">
+                  <span className="text-base leading-none mt-0.5">⛔</span>
+                  <div>
+                    <div className="font-black text-rose-950">No se pudo confirmar la recepción</div>
+                    <div className="font-semibold text-rose-800 mt-0.5">{confirmModalError}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {draftLines.filter(l => !l.skipLine).length === 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const recToOmit = activeReception;
+                        setActiveReception(null);
+                        setConfirmModalError('');
+                        await handleOmitReception(recToOmit);
+                      }}
+                      className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black rounded-lg shadow-xs transition"
+                    >
+                      Omitir Recepción Completa
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setConfirmModalError('')}
+                    className="px-2 py-1 text-rose-700 hover:text-rose-950 text-xs font-bold"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Footer del Modal */}
             <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-wrap justify-between items-center gap-3 shrink-0">
-              <div className="text-xs text-gray-600">
-                Líneas activas: <strong>{draftLines.filter(l => !l.skipLine).length}</strong> de {draftLines.length} •{' '}
-                {isPoRec(activeReception)
-                  ? <>Al confirmar se actualizará el <strong>Kardex [3]</strong> y se dispararán <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> por lo realmente recibido.</>
-                  : <>Al confirmar se crearán los movimientos oficiales en el <strong>Kardex [3]</strong> y se memorizarán los factores de empaque.</>}
-              </div>
+              {(() => {
+                const activeCount = draftLines.filter(l => !l.skipLine).length;
+                const unmappedActiveCount = draftLines.filter(l => !l.skipLine && !l.createNewSku && !l.inventoryItemId).length;
+                return (
+                  <div className="text-xs text-gray-600">
+                    Líneas activas: <strong>{activeCount}</strong> de {draftLines.length}
+                    {unmappedActiveCount > 0 && (
+                      <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[11px]">
+                        ⚠️ {unmappedActiveCount} línea(s) pendiente(s) de seleccionar SKU
+                      </span>
+                    )}
+                    {' '}•{' '}
+                    {isPoRec(activeReception)
+                      ? <>Al confirmar se actualizará el <strong>Kardex [3]</strong> y se dispararán <strong>CxP [9]</strong> y <strong>Contabilidad [12]</strong> por lo realmente recibido.</>
+                      : <>Al confirmar se crearán los movimientos oficiales en el <strong>Kardex [3]</strong> y se memorizarán los factores de empaque.</>}
+                  </div>
+                );
+              })()}
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setActiveReception(null)}
+                  onClick={() => { setActiveReception(null); setConfirmModalError(''); setInvalidLineIndices([]); }}
                   className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg"
                 >
                   Cancelar
@@ -1330,6 +1489,7 @@ export default function DteKardexReceptionPanel({
         return (
         <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
           <form
+            noValidate
             onSubmit={handleResolveShortageSubmit}
             className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-rose-200 overflow-hidden flex flex-col max-h-[90vh]"
           >
@@ -1547,10 +1707,29 @@ export default function DteKardexReceptionPanel({
               </div>
             </div>
 
+            {shortageModalError && (
+              <div className="px-6 py-3 bg-rose-50 border-t-2 border-rose-400 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-start gap-2.5 text-xs text-rose-900">
+                  <span className="text-base leading-none mt-0.5">⛔</span>
+                  <div>
+                    <div className="font-black text-rose-950">No se pudo resolver el faltante</div>
+                    <div className="font-semibold text-rose-800 mt-0.5">{shortageModalError}</div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShortageModalError('')}
+                  className="px-2 py-1 text-rose-700 hover:text-rose-950 text-xs font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
             <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex justify-end gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setShortageModalRec(null)}
+                onClick={() => { setShortageModalRec(null); setShortageModalError(''); }}
                 className="px-4 py-2 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-lg"
               >
                 Cancelar

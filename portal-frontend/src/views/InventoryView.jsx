@@ -37,7 +37,19 @@ export default function InventoryView() {
   const [activeCategory, setActiveCategory] = useState('Todas');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('Todos');
-  const [actionMessage, setActionMessage] = useState('');
+  const [actionMessage, setRawActionMessage] = useState('');
+  const [actionMessageType, setActionMessageType] = useState('success'); // 'success' | 'warning' | 'error'
+  const setActionMessage = (msg) => {
+    setActionMessageType('success');
+    setRawActionMessage(msg);
+  };
+  const showActionMessage = (msg, type = 'success', durationMs = 7000) => {
+    setActionMessageType(type);
+    setRawActionMessage(msg);
+    if (durationMs > 0) {
+      setTimeout(() => setRawActionMessage(prev => (prev === msg ? '' : prev)), durationMs);
+    }
+  };
   const [showDteReceptions, setShowDteReceptions] = useState(false);
   const [focusReceptionCode, setFocusReceptionCode] = useState(null);
   const [dtePendingCount, setDtePendingCount] = useState(0);
@@ -633,15 +645,50 @@ export default function InventoryView() {
       <div className="flex-1 overflow-auto p-6 text-gray-800 w-full space-y-6">
         {/* Banner de Mensaje */}
         {actionMessage && (
-          <div className="bg-emerald-50 border-l-4 border-emerald-500 p-4 rounded-r-lg shadow-sm flex items-center justify-between">
+          <div className={`border-l-4 p-4 rounded-r-lg shadow-sm flex items-center justify-between ${
+            actionMessageType === 'error'
+              ? 'bg-rose-50 border-rose-500'
+              : actionMessageType === 'warning'
+                ? 'bg-amber-50 border-amber-500'
+                : 'bg-emerald-50 border-emerald-500'
+          }`}>
             <div className="flex items-center gap-3">
-              <span className="text-xl">📦</span>
+              <span className="text-xl">
+                {actionMessageType === 'error' ? '⚠️' : actionMessageType === 'warning' ? '🔔' : '📦'}
+              </span>
               <div>
-                <p className="text-sm font-bold text-emerald-900">Catálogo Actualizado</p>
-                <p className="text-xs text-emerald-700">{actionMessage}</p>
+                <p className={`text-sm font-bold ${
+                  actionMessageType === 'error'
+                    ? 'text-rose-900'
+                    : actionMessageType === 'warning'
+                      ? 'text-amber-900'
+                      : 'text-emerald-900'
+                }`}>
+                  {actionMessageType === 'error'
+                    ? 'Atención / Validación'
+                    : actionMessageType === 'warning'
+                      ? 'Aviso de Bodega'
+                      : 'Catálogo Actualizado'}
+                </p>
+                <p className={`text-xs ${
+                  actionMessageType === 'error'
+                    ? 'text-rose-700'
+                    : actionMessageType === 'warning'
+                      ? 'text-amber-800'
+                      : 'text-emerald-700'
+                }`}>{actionMessage}</p>
               </div>
             </div>
-            <button onClick={() => setActionMessage('')} className="text-emerald-700 hover:text-emerald-900 text-xs font-bold">✕ Cerrar</button>
+            <button
+              onClick={() => setActionMessage('')}
+              className={`text-xs font-bold ${
+                actionMessageType === 'error'
+                  ? 'text-rose-700 hover:text-rose-900'
+                  : actionMessageType === 'warning'
+                    ? 'text-amber-700 hover:text-amber-900'
+                    : 'text-emerald-700 hover:text-emerald-900'
+              }`}
+            >✕ Cerrar</button>
           </div>
         )}
 
@@ -680,14 +727,12 @@ export default function InventoryView() {
               fetchItems();
               fetchDtePendingCount();
               if (res?.message) {
-                setActionMessage(res.message);
-                setTimeout(() => setActionMessage(''), 8000);
+                showActionMessage(res.message, 'success', 8000);
               }
             }}
             onNotify={(n) => {
               if (n?.msg) {
-                setActionMessage(n.msg);
-                setTimeout(() => setActionMessage(''), 8000);
+                showActionMessage(n.msg, n.type || 'success', 8000);
               }
             }}
             onOpenKardex={(itemId) => openKardex(itemId)}
