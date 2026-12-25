@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 const round4 = (n) => Math.round(((parseFloat(n) || 0) + Number.EPSILON) * 10000) / 10000;
 const round2 = (n) => Math.round(((parseFloat(n) || 0) + Number.EPSILON) * 100) / 100;
@@ -8,6 +9,346 @@ const fmtMoney = (v, decimals = 2) =>
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals
   });
+
+const normalizeSearchText = (val) =>
+  String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+function SkuSearchCombobox({
+  items = [],
+  selectedId = null,
+  onSelect,
+  onCreateNew = null,
+  isInvalid = false
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [highlightIdx, setHighlightIdx] = useState(0);
+  const [dropdownStyle, setDropdownStyle] = useState(null);
+
+  const containerRef = useRef(null);
+  const inputRef = useRef(null);
+  const dropdownRef = useRef(null);
+
+  const selectedItem = useMemo(
+    () => (selectedId ? items.find(i => Number(i.id) === Number(selectedId)) || null : null),
+    [items, selectedId]
+  );
+
+  const { visibleMatches, totalMatches } = useMemo(() => {
+    const q = normalizeSearchText(searchText);
+    if (!q) {
+      return { visibleMatches: items.slice(0, 80), totalMatches: items.length };
+    }
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const scored = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const skuNorm = normalizeSearchText(it.sku);
+      const nameNorm = normalizeSearchText(it.name);
+      const catNorm = normalizeSearchText(it.category);
+      const locNorm = normalizeSearchText(it.location);
+      const combined = `${skuNorm} ${nameNorm} ${catNorm} ${locNorm}`;
+      if (!tokens.every(tok => combined.includes(tok))) continue;
+
+      let rank = 4;
+      if (skuNorm === q) rank = 0;
+      else if (skuNorm.startsWith(q)) rank = 1;
+      else if (skuNorm.includes(q)) rank = 2;
+      else if (nameNorm.startsWith(q)) rank = 3;
+      scored.push({ it, rank });
+    }
+    scored.sort((a, b) => a.rank - b.rank || String(a.it.sku || '').localeCompare(String(b.it.sku || '')));
+    return {
+      visibleMatches: scored.slice(0, 80).map(s => s.it),
+      totalMatches: scored.length
+    };
+  }, [items, searchText]);
+
+  const updatePosition = useCallback(() => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const viewportH = window.innerHeight || 768;
+    const viewportW = window.innerWidth || 1024;
+    const spaceBelow = viewportH - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const maxHeight = Math.min(300, Math.max(150, (openUp ? spaceAbove : spaceBelow) - 8));
+    const width = Math.min(Math.max(rect.width, 320), viewportW - 24);
+    const left = Math.min(rect.left, viewportW - width - 12);
+
+    setDropdownStyle({
+      position: 'fixed',
+      left: Math.max(12, left),
+      width,
+      ...(openUp
+        ? { bottom: viewportH - rect.top + 4 }
+        : { top: rect.bottom + 4 }),
+      maxHeight,
+      zIndex: 90
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    updatePosition();
+    const onScrollOrResize = () => updatePosition();
+    const onOutsideClick = (e) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(e.target) &&
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target)
+      ) {
+        setIsOpen(false);
+        setSearchText('');
+      }
+    };
+    window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    document.addEventListener('mousedown', onOutsideClick);
+    return () => {
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      document.removeEventListener('mousedown', onOutsideClick);
+    };
+  }, [isOpen, updatePosition]);
+
+  useEffect(() => {
+    setHighlightIdx(0);
+  }, [searchText, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !dropdownRef.current) return;
+    const activeEl = dropdownRef.current.querySelector(`[data-sku-opt-idx="${highlightIdx}"]`);
+    if (activeEl) activeEl.scrollIntoView({ block: 'nearest' });
+  }, [highlightIdx, isOpen]);
+
+  const handlePick = (item) => {
+    onSelect?.(item);
+    setIsOpen(false);
+    setSearchText('');
+  };
+
+  const handleClear = (e) => {
+    e.stopPropagation();
+    onSelect?.(null);
+    setSearchText('');
+    setIsOpen(true);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const handleKeyDown = (e) => {
+    if (!isOpen && (e.key === 'ArrowDown' || e.key === 'Enter')) {
+      e.preventDefault();
+      setIsOpen(true);
+      return;
+    }
+    if (!isOpen) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightIdx(prev => (visibleMatches.length > 0 ? (prev + 1) % visibleMatches.length : 0));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightIdx(prev => (visibleMatches.length > 0 ? (prev - 1 + visibleMatches.length) % visibleMatches.length : 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (visibleMatches[highlightIdx]) {
+        handlePick(visibleMatches[highlightIdx]);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setIsOpen(false);
+      setSearchText('');
+    }
+  };
+
+  const displayValue = isOpen
+    ? searchText
+    : (selectedItem ? `${selectedItem.sku} — ${selectedItem.name}` : '');
+
+  const inputPlaceholder = isOpen
+    ? (selectedItem
+      ? `Actual: ${selectedItem.sku} — escriba código o nombre para buscar...`
+      : 'Escriba una letra, número de SKU o nombre del producto...')
+    : '🔍 Buscar por código SKU, número o nombre del producto...';
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative flex items-center">
+        <span className="pointer-events-none absolute left-2.5 text-indigo-500 text-xs">🔍</span>
+        <input
+          ref={inputRef}
+          type="text"
+          autoComplete="off"
+          value={displayValue}
+          placeholder={inputPlaceholder}
+          onFocus={() => {
+            setIsOpen(true);
+            setSearchText('');
+          }}
+          onChange={e => {
+            setSearchText(e.target.value);
+            if (!isOpen) setIsOpen(true);
+          }}
+          onKeyDown={handleKeyDown}
+          className={`w-full pl-8 pr-14 py-2 border-2 rounded-lg bg-white text-xs font-semibold outline-none transition ${
+            isInvalid && !selectedItem
+              ? 'border-rose-500 ring-2 ring-rose-200 focus:border-rose-600'
+              : isOpen
+                ? 'border-indigo-500 ring-2 ring-indigo-100'
+                : selectedItem
+                  ? 'border-emerald-300 text-slate-900'
+                  : 'border-indigo-200 focus:border-indigo-500'
+          }`}
+        />
+        <div className="absolute right-1.5 flex items-center gap-0.5">
+          {(selectedItem || searchText) && (
+            <button
+              type="button"
+              title="Limpiar selección"
+              onMouseDown={e => e.preventDefault()}
+              onClick={handleClear}
+              className="w-6 h-6 rounded hover:bg-rose-100 text-gray-400 hover:text-rose-600 flex items-center justify-center text-xs font-bold transition"
+            >
+              ✕
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            title={isOpen ? 'Cerrar lista' : 'Ver catálogo de SKUs'}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => {
+              if (isOpen) {
+                setIsOpen(false);
+                setSearchText('');
+              } else {
+                setIsOpen(true);
+                setSearchText('');
+                inputRef.current?.focus();
+              }
+            }}
+            className="w-6 h-6 rounded hover:bg-indigo-50 text-gray-500 flex items-center justify-center text-[11px] font-bold transition"
+          >
+            {isOpen ? '▴' : '▾'}
+          </button>
+        </div>
+      </div>
+
+      {selectedItem && !isOpen && (
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-0.5 font-semibold">
+          <span className="font-mono font-black text-emerald-900">✓ {selectedItem.sku}</span>
+          <span>•</span>
+          <span>Stock: <strong>{selectedItem.stock} {selectedItem.unit}</strong></span>
+          <span>•</span>
+          <span>CPP: <strong className="font-mono">${fmtMoney(selectedItem.unitCost, 2)}</strong></span>
+        </div>
+      )}
+
+      {isOpen && dropdownStyle && createPortal(
+        <div
+          ref={dropdownRef}
+          style={dropdownStyle}
+          className="bg-white rounded-xl shadow-2xl border-2 border-indigo-300 overflow-hidden flex flex-col"
+        >
+          <div className="px-3 py-1.5 bg-indigo-50 border-b border-indigo-100 flex items-center justify-between text-[10px] font-bold text-indigo-800 shrink-0">
+            <span>
+              {searchText.trim()
+                ? `${totalMatches} coincidencia(s) para "${searchText.trim()}"`
+                : `Catálogo disponible (${items.length} SKUs) — escriba para filtrar`}
+            </span>
+            <span className="text-indigo-500 font-mono">↑↓ Enter</span>
+          </div>
+
+          <div className="overflow-y-auto flex-1 divide-y divide-gray-100">
+            {visibleMatches.length === 0 ? (
+              <div className="p-4 text-center space-y-2">
+                <div className="text-xs font-bold text-gray-600">
+                  No se encontró ningún producto con &ldquo;{searchText.trim()}&rdquo;
+                </div>
+                {onCreateNew && (
+                  <button
+                    type="button"
+                    onMouseDown={e => {
+                      e.preventDefault();
+                      setIsOpen(false);
+                      onCreateNew(searchText.trim());
+                      setSearchText('');
+                    }}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black rounded-lg shadow-xs transition"
+                  >
+                    ➕ Crear SKU Nuevo en Catálogo
+                  </button>
+                )}
+              </div>
+            ) : (
+              visibleMatches.map((it, idx) => {
+                const isSelected = selectedItem && Number(selectedItem.id) === Number(it.id);
+                const isHighlighted = idx === highlightIdx;
+                return (
+                  <button
+                    key={it.id}
+                    type="button"
+                    data-sku-opt-idx={idx}
+                    onMouseEnter={() => setHighlightIdx(idx)}
+                    onMouseDown={e => {
+                      e.preventDefault();
+                      handlePick(it);
+                    }}
+                    className={`w-full text-left px-3 py-2 transition flex items-start justify-between gap-2 ${
+                      isHighlighted
+                        ? 'bg-indigo-600 text-white'
+                        : isSelected
+                          ? 'bg-emerald-50 text-emerald-950'
+                          : 'bg-white text-gray-800 hover:bg-indigo-50'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`font-mono font-black text-[11px] px-1.5 py-0.5 rounded ${
+                          isHighlighted
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-100 text-slate-900 border border-slate-200'
+                        }`}>
+                          {it.sku}
+                        </span>
+                        {isSelected && (
+                          <span className={`text-[10px] font-black ${isHighlighted ? 'text-emerald-200' : 'text-emerald-700'}`}>
+                            ✓ Actual
+                          </span>
+                        )}
+                      </div>
+                      <div className={`text-xs font-semibold truncate mt-0.5 ${isHighlighted ? 'text-white' : 'text-gray-900'}`}>
+                        {it.name}
+                      </div>
+                    </div>
+                    <div className={`text-right font-mono text-[10px] shrink-0 ${isHighlighted ? 'text-indigo-100' : 'text-gray-500'}`}>
+                      <div className={`font-bold ${isHighlighted ? 'text-white' : 'text-gray-800'}`}>
+                        Stock: {it.stock} {it.unit}
+                      </div>
+                      <div>CPP: ${fmtMoney(it.unitCost, 2)}</div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {totalMatches > visibleMatches.length && (
+            <div className="px-3 py-1 bg-amber-50 border-t border-amber-200 text-[10px] font-semibold text-amber-900 text-center shrink-0">
+              Mostrando {visibleMatches.length} de {totalMatches} SKUs — siga escribiendo para afinar la búsqueda
+            </div>
+          )}
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}
 
 const isPoRec = (rec) =>
   Boolean(rec && (rec.sourceType === 'PO' || Number(rec.inboundDteId) < 0 || rec.poCode || rec.dteType === 'OC-PO'));
@@ -1175,35 +1516,34 @@ export default function DteKardexReceptionPanel({
                                   <label className="block text-[10px] font-bold uppercase text-gray-600 mb-1">
                                     SKU Interno NyTEX <span className="text-red-500">*</span>
                                   </label>
-                                  <select
-                                    value={ln.inventoryItemId || ''}
-                                    onChange={e => {
-                                      const selId = e.target.value ? Number(e.target.value) : null;
-                                      const selItem = data.inventoryItems.find(i => i.id === selId);
+                                  <SkuSearchCombobox
+                                    items={data.inventoryItems}
+                                    selectedId={ln.inventoryItemId || null}
+                                    isInvalid={isInvalid && !ln.inventoryItemId}
+                                    onSelect={(selItem) => {
                                       updateDraftLine(idx, {
-                                        inventoryItemId: selId,
+                                        inventoryItemId: selItem ? selItem.id : null,
                                         internalSku: selItem?.sku || '',
                                         internalName: selItem?.name || '',
                                         internalUnit: selItem?.unit || 'unidades',
                                         mapped: Boolean(selItem)
                                       });
                                     }}
-                                    className={`w-full px-2.5 py-2 border-2 rounded-lg bg-white text-xs font-semibold outline-none ${
-                                      isInvalid && !ln.inventoryItemId
-                                        ? 'border-rose-500 ring-2 ring-rose-200 focus:border-rose-600'
-                                        : 'border-indigo-200 focus:border-indigo-500'
-                                    }`}
-                                  >
-                                    <option value="">-- Seleccione SKU del Inventario --</option>
-                                    {data.inventoryItems.map(it => (
-                                      <option key={it.id} value={it.id}>
-                                        {it.sku} — {it.name} (Stock: {it.stock} {it.unit} | CPP: ${fmtMoney(it.unitCost, 2)})
-                                      </option>
-                                    ))}
-                                  </select>
+                                    onCreateNew={(typedQuery) => {
+                                      const cleaned = String(typedQuery || '').trim();
+                                      const looksLikeSku = /^[A-Za-z0-9-_]{3,20}$/.test(cleaned) && !cleaned.includes(' ');
+                                      updateDraftLine(idx, {
+                                        createNewSku: true,
+                                        newSkuCode: looksLikeSku
+                                          ? cleaned.toUpperCase()
+                                          : (ln.newSkuCode || buildFallbackSkuCode(ln, idx)),
+                                        newSkuName: ln.newSkuName || String(ln.vendorDescription || cleaned || '').slice(0, 90)
+                                      });
+                                    }}
+                                  />
                                   {isInvalid && !ln.inventoryItemId && (
                                     <p className="mt-1 text-[11px] font-bold text-rose-700">
-                                      ⚠️ Requerido: elija un SKU del catálogo arriba, pulse &ldquo;➕ Crear SKU Nuevo en Catálogo&rdquo; o marque &ldquo;Omitir esta línea&rdquo;.
+                                      ⚠️ Requerido: escriba y elija un SKU del catálogo arriba, pulse &ldquo;➕ Crear SKU Nuevo en Catálogo&rdquo; o marque &ldquo;Omitir esta línea&rdquo;.
                                     </p>
                                   )}
                                 </div>
