@@ -594,17 +594,19 @@
 </ol>
 <h4 class="task-title">Tarea 3.3: Recepción Física y Validación 3-Way Match en Bodega (Órdenes de Compra OC-PO & DTEs)</h4>
 <ol class="task-steps">
-<li><strong>Acción inicial:</strong> Al ingresar a <strong>[3] Inventario</strong>, verificar el <strong>banner de alerta ámbar</strong> superior (o el botón <strong><code>📦 RECEPCIONES BODEGA (OC & DTE)</code></strong>) que muestra el contador de órdenes de compra (<code>REC-PO-...</code>) y facturas DTE (<code>REC-DTE-...</code>) esperando conteo físico.</li>
-<li><strong>Abrir recepción pendiente:</strong> Hacer clic en <strong><code>📦 Confirmar Bodega & Kardex</code></strong> sobre la fila pendiente en estado <code>Pendiente Bodega</code>.</li>
-<li><strong>Captura del conteo físico real:</strong></li>
+<li><strong>Acción inicial:</strong> Al ingresar a <strong>[3] Inventario</strong>, verificar el <strong>banner de alerta ámbar</strong> superior (o hacer clic en el botón <strong><code>📦 RECEPCIONES BODEGA (OC & DTE)</code></strong>) para abrir la <strong><code>Bandeja de Recepciones Bodega</code></strong>, donde se listan todas las órdenes de compra (<code>REC-PO-...</code>) y facturas DTE (<code>REC-DTE-...</code>) en estado <code>Pendiente Bodega</code>.</li>
+<li><strong>Abrir el modal de conteo físico desde la tarjeta pendiente:</strong> En la parte derecha de cualquiera de las tarjetas de la bandeja (por ejemplo, <code>REC-DTE-2026-0012-89</code> o <code>REC-PO-2026-...</code>), hacer clic en el botón verde <strong><code>📦 Confirmar Bodega & Kardex</code></strong> (o <strong><code>📦 Validar Conteo Físico OC</code></strong> si se trata de una Orden de Compra).</li>
+<li><strong>Captura del conteo físico real (dentro del modal <code>Confirmación Física de Bodega & Homologación de Kardex</code>):</strong></li>
 </ol>
 <ul class="custom-list sub-list">
-<li>Verificar <strong>Responsable de Bodega</strong>, <strong>Almacén Destino</strong> y documentar observaciones de descarga.</li>
-<li>Homologar cada partida con su <strong>SKU Interno</strong> y <strong>Factor de Conversión</strong> (ej. 1 fardo = 4 unidades internas).</li>
-<li>Digitar en <strong><code>Cant. Física Recibida</code></strong> exactamente lo que llegó al andén (si la entrega es incompleta, ingresar la cantidad real menor a lo pedido/facturado; incluso <code>0</code>).</li>
+<li><em>Nota de ubicación:</em> Estos campos no se ven en la bandeja general; aparecen automáticamente en la parte superior del modal al hacer clic en el botón verde <strong><code>📦 Confirmar Bodega & Kardex</code></strong> (o <strong><code>📦 Validar Conteo Físico OC</code></strong> si es Orden de Compra) ubicado a la derecha de cada tarjeta (ej. <code>REC-DTE-2026-0012-89</code>).</li>
+<li><em>(Solo si es Nota de Crédito <code>DTE-05</code>):</em> Seleccionar en el banner superior si aplica <strong><code>↩ Devolución Física de Mercadería</code></strong> (rebaja stock y recalcula CPP) o <strong><code>$ Solo Descuento / Ajuste de Precio (Sin mover unidades)</code></strong> (mantiene stock intacto y solo ajusta el Costo Promedio Ponderado).</li>
+<li>En el recuadro gris de 3 columnas superior, verificar <strong><code>RESPONSABLE DE BODEGA</code></strong>, <strong><code>ALMACÉN / BODEGA DESTINO</code></strong> y documentar <strong><code>OBSERVACIONES DE CONTEO FÍSICO</code></strong> (ej. <em>"Cajas completas y selladas sin daños"</em>).</li>
+<li>En cada partida, homologar el artículo mediante <strong><code>🔗 Vincular a SKU Existente</code></strong> (selector <code>SKU INTERNO NYTEX *</code>) o <strong><code>+ Crear SKU Nuevo en Catálogo</code></strong>, definir el <strong><code>FACTOR CONVERSIÓN (1 = N UNIDADES)</code></strong> (ej. 1 fardo = 4 unidades internas) y dejar activa la casilla <strong><code>Recordar homologación y factor para futuras compras</code></strong> (o marcar <code>Omitir esta línea</code> si es flete/servicio no inventariable).</li>
+<li>Digitar en <strong><code>CANT. FÍSICA RECIBIDA</code></strong> exactamente lo que llegó al andén (si la entrega es incompleta, ingresar la cantidad real menor a lo pedido/facturado; incluso <code>0</code>) y revisar la tarjeta derecha <strong><code>IMPACTO EN KARDEX (CPP)</code></strong>.</li>
 </ul>
 <ol class="task-steps" start="4">
-<li><strong>Acción de confirmación:</strong> Hacer clic en <strong><code>✅ Confirmar Recepción y Actualizar Kardex</code></strong>.</li>
+<li><strong>Acción de confirmación:</strong> Hacer clic en el botón verde inferior <strong><code>✅ Confirmar Recepción y Actualizar Kardex</code></strong>.</li>
 <li><strong>Resultado en pantalla y Efecto de Integración:</strong></li>
 </ol>
 <ul class="custom-list sub-list">
