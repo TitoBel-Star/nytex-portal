@@ -241,12 +241,11 @@ FASE1_MODULES = [
             "1. Definición, Objetivos y Función del Módulo [3] en la Cadena de Suministro",
             "2. Estructura del Kardex Permanente, Existencias por Sucursal y Costeo Promedio Ponderado (CPP)",
             "3. Estructura de Pantallas, Alerta de Recepciones Pendientes y Semáforo de Existencias",
-            "4. Procedimiento Operativo N° 1: Validación Física en Bodega de Órdenes de Compra (OC-PO) y Facturas DTE",
-            "5. Procedimiento Operativo N° 2: Manejo de Recepciones Parciales, Faltantes y Entregas Complementarias",
-            "6. Procedimiento Operativo N° 3: Alta, Catalogación Maestra de SKUs y Carga Masiva CSV",
-            "7. Procedimiento Operativo N° 4: Ajustes Manuales de Entrada/Merma y Consulta del Kardex Valorizado",
-            "8. Matriz de Integración con [4] Compras, [1] Ventas, [9] CxP, [12] Contabilidad y [17] WMS",
-            "9. Controles Internos, Segregación de Funciones en Bodega y Prevención de Mermas"
+            "4. Procedimiento Operativo N° 1: Validación Física en Bodega de Compras (OC-PO / DTE-03) vs. Notas de Crédito (DTE-05)",
+            "5. Procedimiento Operativo N° 2: Manejo de Recepciones Parciales, Faltantes y Entregas Complementarias (3-Way Match)",
+            "6. Procedimiento Operativo N° 3: Alta de SKUs (Precio Venta, Stock Mín./Máx.), Carga Masiva CSV y Kits/Canastas Promocionales",
+            "7. Matriz de Integración con [4] Compras, [1] Ventas, [9] CxP, [12] Contabilidad y [17] WMS",
+            "8. Gobernanza, Segregación de Funciones en Bodega y Reglas de Oro"
         ],
         "executive_summary": (
             "El Módulo [3] NyTEX Inventario & Control de Stock es la columna vertebral de la custodia física y valorizada "
@@ -303,33 +302,43 @@ FASE1_MODULES = [
         },
         "procedures": [
             {
-                "title": "Validación Física en Bodega de Órdenes de Compra (OC-PO) y Facturas DTE",
+                "title": "Validación Física en Bodega de Compras (OC-PO / DTE-03) vs. Notas de Crédito (DTE-05)",
                 "callout": {
-                    "title": "SEGREGACIÓN DE FUNCIONES: NADA ENTRA AL KARDEX SIN CONTEO EN BODEGA",
-                    "text": "Tanto las Órdenes de Compra enviadas desde [4] Compras (etiqueta '🛒 Orden de Compra OC-PO') como los DTE del Buzón Fiscal llegan a '📦 RECEPCIONES BODEGA (OC & DTE)'. Bodega digita exactamente lo contado antes de afectar existencias, CxP y Contabilidad.",
+                    "title": "REGLA CLAVE: ENTRADAS DE COMPRA (DTE-03 / OC-PO) VS. NOTAS DE CRÉDITO (DTE-05)",
+                    "text": "Tanto las Órdenes de Compra enviadas desde [4] Compras (etiqueta '🛒 Orden de Compra OC-PO') como los DTE del Buzón Fiscal llegan a '📦 RECEPCIONES BODEGA (OC & DTE)'. Las entradas de compra ('📥 Entrada Compra (+Stock)') admiten conteo real en andén incluso '0' para activar faltantes (3-Way Match). Las Notas de Crédito ('DTE-05') NO son recepciones de compra: pueden ser Descuento No Inventariable ('Omitir'), Ajuste de Costo sin mover stock ('💲 Solo Descuento') o Devolución Física hacia el proveedor ('↩️ Devolución Física', donde 'Cant. Física a Devolver' siempre debe ser mayor a 0).",
                     "bg": "FFFBEB", "border": "D97706"
                 },
                 "description": (
-                    "Procedimiento obligatorio al llegar el camión del proveedor a muelle para validar físicamente cantidades, empaques y costos:"
+                    "Procedimiento obligatorio para validar físicamente entregas de proveedores en muelle y tratar correctamente las Notas de Crédito (DTE-05):"
                 ),
                 "steps": [
                     "Ingresar a [3] Inventario (/app/inventario) y pulsar el botón [📦 RECEPCIONES BODEGA (OC & DTE)] o la alerta ámbar superior [📦 Abrir Bandeja de Recepción Física ➔].",
-                    "En el filtro 'Pendiente Bodega', ubicar la tarjeta correspondiente (identificada como '🛒 Orden de Compra (PO-2026-XXX)' o por tipo DTE 'DTE-03/01') y hacer clic en [📦 Validar Conteo Físico OC] o [📦 Confirmar Bodega & Kardex].",
-                    "Completar 'Responsable de Bodega', 'Almacén / Bodega Destino' y 'Observaciones de Conteo Físico'.",
-                    "Revisar cada partida: en Órdenes de Compra los SKUs vienen pre-vinculados automáticamente; en DTE de proveedores verifique la homologación de SKU y el Factor de Conversión (ej. 1 fardo = 4 unidades).",
-                    "En el campo 'Cant. Física Recibida', confirmar la cantidad real contada en andén. Si llegó incompleto, digitar la cantidad exacta recibida (ej. 60 de 100); el panel negro derecho simula en vivo el nuevo Stock, el Costo Promedio Ponderado (CPP) y el aviso de faltante.",
-                    "Hacer clic en [✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad]. El sistema registra los movimientos ENTRADA_COMPRA_PO / ENTRADA_DTE en el Kardex y dispara automáticamente CxP [9] y la póliza cuadrada en Contabilidad [12] por lo efectivamente validado."
-                ]
+                    "En el filtro 'Pendiente Bodega', revisar la etiqueta de cada tarjeta: las compras muestran '🛒 Orden de Compra (PO-2026-XXX)' o 'DTE-03/01' con '📥 Entrada Compra (+Stock)'; las notas de crédito muestran 'DTE-05'. Hacer clic en el botón verde [📦 Confirmar Bodega & Kardex] (o [📦 Validar Conteo Físico OC]) a la derecha de la tarjeta.",
+                    "Completar en la barra superior del modal 'Responsable de Bodega', 'Almacén / Bodega Destino' y 'Observaciones de Conteo Físico'.",
+                    "Si el documento es una ENTRADA DE COMPRA (OC-PO, DTE-03, DTE-01 o DTE-04): homologar cada línea usando el buscador predictivo 'SKU INTERNO NYTEX *' (escribir cualquier letra, número de SKU o parte del nombre del producto y seleccionar con clic o ↑ ↓ Enter) o pulsar [➕ Crear SKU Nuevo en Catálogo], ajustar el 'Factor Conversión (1 = N unidades)' y digitar en 'Cant. Física Recibida' exactamente lo que llegó al andén (si la entrega es incompleta o no llegó una partida, digitar la cantidad real menor o incluso '0' para activar el control de faltantes 3-Way Match).",
+                    "Si el documento es una NOTA DE CRÉDITO (DTE-05) — elegir el camino correcto según su naturaleza: (A) Descuento comercial general no inventariable (ej. 'DCTO.POR VOLUMEN EN COMPRA', pronto pago o bonificación): NO crear un SKU falso; usar el botón [🚫 Omitir Recepción Completa (No Inventariable)] en el aviso automático del modal (o [Omitir] en la tarjeta), ya que [12] Contabilidad y [9] CxP ya aplicaron la rebaja financiera. (B) Descuento aplicable al costo de un producto existente sin mover unidades: elegir arriba [💲 Solo Descuento / Ajuste de Precio (Sin mover unidades)], buscar y vincular el SKU real existente y confirmar (solo ajusta el CPP). (C) Devolución física real de mercadería al proveedor: elegir [↩️ Devolución Física de Mercadería], vincular el SKU existente y digitar en 'Cant. Física a Devolver' una cantidad estrictamente mayor a '0' (requiere stock suficiente en Kardex).",
+                    "Revisar la simulación en vivo en la tarjeta oscura 'IMPACTO EN KARDEX (CPP)' y hacer clic en [✅ Confirmar Recepción y Actualizar Kardex] (o [✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad]). Si falta homologar algún SKU o hay una inconsistencia, el modal mostrará una alerta roja directa encima del botón indicando exactamente la línea a corregir."
+                ],
+                "table": {
+                    "widths": [1.7, 1.8, 1.3, 1.7],
+                    "headers": ["Tipo de Documento", "Modo en el Modal", "¿Admite Cantidad 0?", "Acción Correcta en Bodega"],
+                    "data": [
+                        ["Compra OC-PO / DTE-03 / DTE-01 / DTE-04", "📥 Entrada Compra (+Stock)", "Sí (activa faltante 3-Way Match en DTE / backorder en OC)", "Digitar en 'Cant. Física Recibida' exactamente lo contado en andén."],
+                        ["Nota Crédito DTE-05 (Descuento general ej. DCTO. volumen)", "💡 Descuento no inventariable", "No mueve inventario", "Pulsar [🚫 Omitir Recepción Completa] (no crear SKU falso; CxP/Contab. ya rebajaron)."],
+                        ["Nota Crédito DTE-05 (Descuento sobre SKU existente)", "💲 Solo Descuento / Ajuste de Precio", "Sin mov. físico (±0)", "Vincular al SKU real existente para reducir únicamente su CPP."],
+                        ["Nota Crédito DTE-05 (Devolución física de cajas)", "↩️ Devolución Física (-Stock)", "No (debe ser > 0)", "Digitar en 'Cant. Física a Devolver' las unidades reales entregadas al proveedor."]
+                    ]
+                }
             },
             {
                 "title": "Resolución de Recepciones Parciales y Faltantes (Backorder / Nota de Crédito)",
                 "callout": {
                     "title": "DOS CAMINOS LIMPIOS PARA CERRAR FALTANTES SIN DESCUADRES",
-                    "text": "Cuando una recepción queda en estado 'Parcial (Con Faltante)', el sistema nunca infla el stock ni cobra lo que no llegó. Desde la pestaña 'Parcial (Con Faltante)' se resuelve con entrega complementaria o cierre definitivo.",
+                    "text": "Cuando una recepción de compra queda en estado 'Parcial (Con Faltante)', el sistema nunca infla el stock ni cobra lo que no llegó. Desde la pestaña 'Parcial (Con Faltante)' se resuelve con entrega complementaria o cierre definitivo.",
                     "bg": "FFF1F2", "border": "E11D48"
                 },
                 "description": (
-                    "Cuando el proveedor responde por las unidades faltantes de una Orden de Compra o de un DTE:"
+                    "Cuando el proveedor responde por las unidades faltantes de una Orden de Compra o de un DTE de compra:"
                 ),
                 "steps": [
                     "Abrir la pestaña [Parcial (Con Faltante)] dentro de la bandeja de Recepciones Bodega.",
@@ -339,29 +348,31 @@ FASE1_MODULES = [
                 ]
             },
             {
-                "title": "Alta de Artículos (SKUs), Carga Masiva CSV y Ajustes Justificados",
+                "title": "Alta de Artículos (SKUs), Carga Masiva CSV, Ajustes y Kits/Canastas Promocionales",
                 "callout": {
-                    "title": "ESTANDARIZACIÓN DE CÓDIGOS Y CONTROL DE MERMAS",
-                    "text": "Todo SKU requiere código único, categoría y stock mínimo. Todo ajuste manual de merma o entrada exige motivo justificado y genera registro inmutable en el Kardex.",
+                    "title": "ESTANDARIZACIÓN DE CÓDIGOS, PRECIOS Y TRAZABILIDAD DE CANASTAS MULTI-SKU",
+                    "text": "Todo SKU soporta Costo Unitario ($), Precio de Venta ($), Stock Inicial, Stock Mínimo (Reorden) y Stock Máximo. Además, el motor de Kits/Canastas permite agrupar múltiples SKUs en un solo código promocional y desarmar sobrantes devolviendo el stock exacto con trazabilidad permanente.",
                     "bg": "F0FDF4", "border": "10B981"
                 },
                 "description": (
-                    "Administración del catálogo maestro de inventario, carga en lote por sucursal y consulta de trazabilidad en el Kardex:"
+                    "Administración del catálogo maestro de inventario, búsqueda predictiva, carga en lote, armado/desarmado de canastas promocionales y consulta de trazabilidad en el Kardex:"
                 ),
                 "steps": [
-                    "Para crear un artículo individual, hacer clic en [+ NUEVO SKU / PRODUCTO], completar código SKU, nombre, categoría (Materia Prima, Insumo Químico, Producto Terminado o Inventario para Vender), unidad, stock mínimo, costo unitario y sucursal/bodega.",
-                    "Para importaciones masivas, utilizar [📂 CARGA BATCH (CSV)] pegando filas desde Excel o subiendo un archivo CSV/TSV.",
-                    "Para entradas directas o mermas justificadas, emplear [+ Entrada] o [- Merma] sobre el renglón del SKU indicando sucursal y motivo oficial.",
-                    "Para auditar el historial completo de movimientos (incluyendo ENTRADA_COMPRA_PO, ENTRADA_FALTANTE_PO y ENTRADA_DTE) y variaciones de CPP, pulsar [📜 Kardex] sobre cualquier artículo."
+                    "Para crear un artículo individual, hacer clic en [+ NUEVO SKU / PRODUCTO] y completar: Código SKU, Nombre, Categoría (Materia Prima, Insumo Químico, Producto Terminado o Inventario para Vender), Unidad, Stock Inicial, Stock Mínimo (Alerta de Reorden), Stock Máximo, Costo Unitario ($ USD), Precio de Venta ($ USD) y Sucursal/Rack.",
+                    "Para localizar rápidamente entre miles de productos, utilizar la barra de búsqueda predictiva superior (filtra en tiempo real por código SKU, nombre o rack), combinada con los filtros de Categoría y Estado.",
+                    "Para importaciones masivas, utilizar [📂 CARGA BATCH (CSV)] pegando filas desde Excel o subiendo un archivo CSV/TSV; para entradas directas o mermas justificadas, emplear [+ Entrada] o [- Merma] sobre el renglón del SKU.",
+                    "Para promociones o canastas compuestas por varios productos (ej. 10 o 20 SKUs en una sola canasta), usar [🧺 ARMAR KIT / CANASTA]: definir nombre de promoción, código SKU de canasta, cantidad a armar y sus SKUs componentes; al confirmar descuenta automáticamente los SKUs individuales y crea el SKU de canasta listo para vender. Si sobran canastas al cierre de campaña, usar [🔓 Desarmar Kit] (con opción de eliminar el SKU de canasta) para retornar el stock exacto a cada SKU individual, conservando el historial permanente en [📋 Historial Kits] para reutilizar recetas en futuras promociones.",
+                    "Para auditar el historial completo de movimientos (incluyendo ENTRADA_COMPRA_PO, ENTRADA_DTE, AJUSTE_COSTO_DTE, ARMADO_KIT y DESARMADO_KIT) y variaciones de CPP, pulsar [📜 Kardex] sobre cualquier artículo."
                 ],
                 "table": {
                     "widths": [1.8, 1.4, 3.3],
                     "headers": ["Parámetro SKU", "Tipo", "Efecto Operativo"],
                     "data": [
-                        ["Código SKU", "Alfanumérico", "Identificador único para Compras [4], Ventas [1], Producción [5] y Kardex."],
-                        ["Stock por Sucursal", "Multisucursal", "Control desglosado en Central, Norte, Oriente y Occidente."],
-                        ["Costo Promedio (CPP)", "Calculado (4 dec.)", "Se recalcula automáticamente tras cada confirmación física de bodega (Art. 142-A C.T.)."],
-                        ["Stock Mínimo", "Numérico", "Dispara alerta 'Bajo Stock' y alimenta el cálculo de ROP Inteligente [4.1]."]
+                        ["Código SKU", "Alfanumérico", "Identificador único para Compras [4], Ventas [1], Producción [5], CRM [2] y Kardex."],
+                        ["Precio de Venta ($)", "Monetario", "Se sincroniza automáticamente en cotizaciones CRM [2], Ventas [1] y CxC [8]."],
+                        ["Stock Mínimo / Máximo", "Numérico", "Dispara alerta 'Bajo Stock', alimenta ROP [4.1] y previene sobreinventario."],
+                        ["Costo Promedio (CPP)", "Calculado (4 dec.)", "Se recalcula automáticamente tras cada confirmación física o ajuste de costo en bodega (Art. 142-A C.T.)."],
+                        ["Canasta / Kit Multi-SKU", "Compuesto", "Consolida stock de N SKUs en un producto vendible y permite desarmado reversible con trazabilidad histórica."]
                     ]
                 }
             }
@@ -375,7 +386,7 @@ FASE1_MODULES = [
             "headers": ["Rol en Almacén", "Permisos Operativos", "Controles de Seguridad"],
             "data": [
                 ["Auxiliar de Almacén", "Consultar Stock, Apoyar Conteos Físicos", "Sin permiso para autorizar salidas ni editar costos."],
-                ["Jefe de Bodega", "Confirmar Recepciones OC/DTE, Resolver Faltantes, Ajustes < $500", "Responsable legal del conteo físico y exactitud del Kardex."],
+                ["Jefe de Bodega", "Confirmar Recepciones OC/DTE, Resolver Faltantes, Armar/Desarmar Kits, Ajustes < $500", "Responsable legal del conteo físico y exactitud del Kardex."],
                 ["Contador de Costos", "Auditar Kardex, Revisar CPP y Cuenta 1104-09", "Verifica conciliación diaria entre Kardex [3] y Balance [12]."],
                 ["Auditor Interno", "Conteos Cíclicos Ciegos y Bitácora Inmutable", "Supervisión independiente con trazabilidad por usuario y fecha ISO."]
             ]
@@ -383,7 +394,7 @@ FASE1_MODULES = [
         "golden_rules": (
             "1. Cero ingresos sin conteo físico: Toda OC enviada desde [4] Compras debe confirmarse en '📦 RECEPCIONES BODEGA (OC & DTE)' tras verificar físicamente la descarga.\n"
             "2. Kardex inmutable: Ningún movimiento puede borrarse; toda corrección genera contra-asiento auditable.\n"
-            "3. Nunca usar 'Omitir línea' para faltantes: Si una línea de mercadería no llegó, digitar '0' en 'Cant. Física Recibida' para activar el control de faltantes."
+            "3. Distinguir compras (DTE-03/OC-PO) de Notas de Crédito (DTE-05): En entradas de compra nunca usar 'Omitir línea' para faltantes — digitar '0' en 'Cant. Física Recibida' para activar el 3-Way Match. En cambio, en Notas de Crédito DTE-05 por descuentos generales no físicos (ej. 'DCTO.POR VOLUMEN EN COMPRA'), usar [🚫 Omitir Recepción Completa] para no crear SKUs falsos, o [💲 Solo Descuento] si ajusta el CPP de un SKU existente."
         ),
         "integration_table": {
             "widths": [1.4, 1.8, 1.3, 2.0],

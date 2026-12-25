@@ -350,6 +350,11 @@ function SkuSearchCombobox({
   );
 }
 
+const isCommercialDiscountLine = (ln) => {
+  const text = `${ln?.vendorDescription || ''} ${ln?.vendorSku || ''}`;
+  return /\b(dcto\.?|desc\.?|descuento|bonificaci[oó]n|rebaja|pronto\s*pago|por\s*volumen|ajuste\s*de\s*precio|nota\s*de\s*cr[eé]dito|flete|servicio)\b/i.test(text);
+};
+
 const isPoRec = (rec) =>
   Boolean(rec && (rec.sourceType === 'PO' || Number(rec.inboundDteId) < 0 || rec.poCode || rec.dteType === 'OC-PO'));
 
@@ -453,13 +458,17 @@ export default function DteKardexReceptionPanel({
     setActiveReception(rec);
     setConfirmModalError('');
     setInvalidLineIndices([]);
+    const rawItems = Array.isArray(rec.items) ? rec.items : [];
+    const allCommercialDiscounts = rec.dteType === 'DTE-05' && rawItems.length > 0 && rawItems.every(isCommercialDiscountLine);
     setDocAction(
-      rec.documentAction ||
-      (rec.dteType === 'DTE-05' ? 'SALIDA_DEVOLUCION' : rec.dteType === 'DTE-06' ? 'AJUSTE_COSTO' : 'ENTRADA_COMPRA')
+      allCommercialDiscounts && rec.status === 'Pendiente Bodega'
+        ? 'AJUSTE_COSTO'
+        : (rec.documentAction ||
+          (rec.dteType === 'DTE-05' ? 'SALIDA_DEVOLUCION' : rec.dteType === 'DTE-06' ? 'AJUSTE_COSTO' : 'ENTRADA_COMPRA'))
     );
     setWarehouse(rec.warehouse || 'Almacén General Central');
     setNotes(rec.notes || '');
-    const initialLines = (Array.isArray(rec.items) ? rec.items : []).map((ln, idx) => ({
+    const initialLines = rawItems.map((ln, idx) => ({
       ...ln,
       receivedBilledQty: ln.receivedBilledQty ?? ln.billedQty ?? 1,
       conversionFactor: ln.conversionFactor ?? ln.suggestedFactor ?? 1,
@@ -675,7 +684,7 @@ export default function DteKardexReceptionPanel({
         const preview = computeLinePreview(ln);
         if (preview.kardexQty <= 0) {
           badIndices.push(idx);
-          errorDetails.push(`${lineLabel}: la cantidad física a devolver debe ser mayor a 0.`);
+          errorDetails.push(`${lineLabel}: en una Nota de Crédito (DTE-05) en modo "Devolución Física", la cantidad a devolver debe ser mayor a 0. Si se trata de un descuento financiero sin movimiento de stock, elija arriba "💲 Solo Descuento / Ajuste de Precio" o use "Omitir" si no es inventariable.`);
         } else if (preview.insufficientStock) {
           badIndices.push(idx);
           errorDetails.push(`${lineLabel}: stock insuficiente (${preview.prevStock} ${preview.unitLabel}) para devolver ${preview.kardexQty}. Si es un descuento en precio, seleccione "💲 Solo Descuento / Ajuste de Precio".`);
@@ -1380,6 +1389,35 @@ export default function DteKardexReceptionPanel({
                       </div>
                     </button>
                   </div>
+                  {activeReception.dteType === 'DTE-05' && (
+                    <div className="text-[11px] text-rose-900/90 bg-white/80 border border-rose-200 rounded-lg px-3 py-2 leading-relaxed">
+                      <strong>Nota operativa:</strong> Esta es una <strong>Nota de Crédito (DTE-05)</strong>, no una recepción de compra. La captura de conteo físico en andén (incluyendo digitar <strong>0</strong> o cantidad menor para activar faltantes <strong>3-Way Match</strong>) se realiza únicamente en facturas de compra (<strong>DTE-03/01</strong>) u <strong>Órdenes de Compra (OC-PO)</strong> con etiqueta <em>Entrada Compra (+Stock)</em>.
+                    </div>
+                  )}
+                  {activeReception.dteType === 'DTE-05' && draftLines.some(isCommercialDiscountLine) && (
+                    <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="text-[11px] text-amber-950 space-y-0.5 leading-relaxed">
+                        <div className="font-black text-amber-900">
+                          💡 Descuento comercial / concepto no físico detectado
+                        </div>
+                        <div>
+                          Si este descuento (ej. <em>DCTO. por volumen / pronto pago / bonificación</em>) <strong>no corresponde a un SKU específico</strong>, no cree un producto nuevo: pulse <strong>Omitir Recepción Completa</strong> (Contabilidad [12] y CxP [9] ya aplicaron la rebaja). Si aplica a un producto existente en stock, mantenga <strong>💲 Solo Descuento / Ajuste de Precio</strong> y vincule ese SKU.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const recToOmit = activeReception;
+                          setActiveReception(null);
+                          setConfirmModalError('');
+                          await handleOmitReception(recToOmit);
+                        }}
+                        className="shrink-0 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black rounded-lg shadow-xs transition"
+                      >
+                        🚫 Omitir Recepción Completa (No Inventariable)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1459,7 +1497,13 @@ export default function DteKardexReceptionPanel({
                           <div className="grid grid-cols-2 gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-2 font-mono text-[11px]">
                             <div>
                               <span className="text-[10px] text-gray-500 block font-sans">
-                                {isPoRec(activeReception) ? 'Solicitado en OC' : 'Facturado DTE'}
+                                {isPoRec(activeReception)
+                                  ? 'Solicitado en OC'
+                                  : activeReception.dteType === 'DTE-05'
+                                    ? 'Nota Crédito DTE-05'
+                                    : activeReception.dteType === 'DTE-06'
+                                      ? 'Nota Débito DTE-06'
+                                      : 'Facturado DTE'}
                               </span>
                               <strong>{ln.billedQty} {ln.billedUnitLabel}</strong>
                             </div>
@@ -1597,17 +1641,29 @@ export default function DteKardexReceptionPanel({
 
                               <div className="grid grid-cols-2 gap-2">
                                 <div>
-                                  <label className="block text-[10px] font-bold uppercase text-gray-600 mb-0.5">
-                                    Cant. Física Recibida ({ln.billedUnitLabel})
+                                  <label className={`block text-[10px] font-bold uppercase mb-0.5 ${
+                                    docAction === 'SALIDA_DEVOLUCION'
+                                      ? 'text-rose-700'
+                                      : docAction === 'AJUSTE_COSTO'
+                                        ? 'text-indigo-700'
+                                        : 'text-gray-600'
+                                  }`}>
+                                    {docAction === 'SALIDA_DEVOLUCION'
+                                      ? `Cant. Física a Devolver (${ln.billedUnitLabel})`
+                                      : docAction === 'AJUSTE_COSTO'
+                                        ? 'Cant. Referencia (Sin mov. físico)'
+                                        : `Cant. Física Recibida (${ln.billedUnitLabel})`}
                                   </label>
                                   <input
                                     type="number"
                                     step="0.01"
-                                    min="0"
+                                    min={docAction === 'SALIDA_DEVOLUCION' ? '0.01' : '0'}
                                     disabled={docAction === 'AJUSTE_COSTO'}
                                     value={ln.receivedBilledQty}
                                     onChange={e => updateDraftLine(idx, { receivedBilledQty: e.target.value })}
-                                    className="w-full px-2.5 py-1.5 border border-gray-300 rounded-lg font-mono text-right font-bold bg-white disabled:bg-gray-100"
+                                    className={`w-full px-2.5 py-1.5 border rounded-lg font-mono text-right font-bold bg-white disabled:bg-gray-100 ${
+                                      docAction === 'SALIDA_DEVOLUCION' ? 'border-rose-300 text-rose-900' : 'border-gray-300'
+                                    }`}
                                   />
                                 </div>
                                 <div>
