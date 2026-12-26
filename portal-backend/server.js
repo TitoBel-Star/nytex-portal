@@ -4704,7 +4704,7 @@ app.post('/api/compras/orders', async (req, res) => {
     const tax = Math.round(subtotal * 0.13 * 100) / 100;
     const total = Math.round((subtotal + tax) * 100) / 100;
 
-    const effectiveTerms = bp?.paymentTerms || paymentTerms || 'Crédito 30 días';
+    const effectiveTerms = String(paymentTerms || '').trim() || bp?.paymentTerms || 'Crédito 30 días';
 
     const newPO = await PurchaseOrder.create({
       poCode,
@@ -5219,12 +5219,15 @@ app.post('/api/cxp/bills/:billCode/pay', async (req, res) => {
     bill.paymentsLog = logs;
     await bill.save();
 
-    // 1. Actualizar pasivo de Business Partner
+    // 1. Actualizar pasivo de Business Partner y resolver subcuenta auxiliar 2101-01-XX
     const bp = await BusinessPartner.findOne({ where: { code: bill.vendorCode } });
     if (bp) {
       bp.balance = Math.round(((bp.balance || 0) + appliedAmount) * 100) / 100;
       await bp.save();
     }
+    const partnerSubaccount = bp ? await ensurePartnerAccountingAccount(bp) : null;
+    const cxpAccCode = partnerSubaccount ? partnerSubaccount.code : '2101-01';
+    const cxpAccName = partnerSubaccount ? partnerSubaccount.name : 'Proveedores Nacionales (CxP)';
 
     // 2. AUTOMATIZACIÓN EN TESORERÍA: Dispersión de fondos de cuenta bancaria
     const bank = await BankAccount.findOne({ order: [['id', 'ASC']] });
@@ -5245,19 +5248,19 @@ app.post('/api/cxp/bills/:billCode/pay', async (req, res) => {
         date: new Date().toISOString().split('T')[0],
         concept: `Dispersión Pago Factura ${billCode} - ${bill.vendorName}`,
         reference,
-        counterpartAccountCode: '2101-01',
+        counterpartAccountCode: cxpAccCode,
         reconciled: true
       });
     }
 
-    // 3. AUTOMATIZACIÓN CONTABLE: Póliza de Egreso
+    // 3. AUTOMATIZACIÓN CONTABLE: Póliza de Egreso (cancela la subcuenta auxiliar 2101-01-XX del proveedor)
     const autoEntry = await createAutoJournalEntry({
       type: 'Egreso',
       concept: `Pago a Proveedor s/ Factura ${billCode} - ${bill.vendorName}`,
       originModule: 'CxP',
       originReference: billCode,
       lines: [
-        { accountCode: '2101-01', accountName: 'Proveedores Nacionales (CxP)', debit: appliedAmount, credit: 0 },
+        { accountCode: cxpAccCode, accountName: cxpAccName, debit: appliedAmount, credit: 0 },
         { accountCode: bankAccCode, accountName: bankAccName, debit: 0, credit: appliedAmount }
       ]
     });
@@ -11019,11 +11022,18 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
     let disputedGrossAmount = 0;
     let createdPoBillCode = null;
     let createdPoJournalCode = null;
+    let createdPoBillStatus = null;
+    let createdPoBillBalance = 0;
+    let createdPoTerms = null;
+    let createdPoCreditDays = null;
 
     if (isPoReception) {
       // =========================================================================
-      // FLUJO ORDEN DE COMPRA (OC-PO) VALIDADADA FÍSICAMENTE EN BODEGA [3]:
-      // Genera CxP [9] + Póliza Contable [12] ÚNICAMENTE por las cantidades reales recibidas
+      // FLUJO ORDEN DE COMPRA (OC-PO) VALIDADA FÍSICAMENTE EN BODEGA [3]:
+      // Genera CxP [9] + Póliza Contable [12] ÚNICAMENTE por las cantidades reales recibidas.
+      // IMPORTANTE (Segregación de Funciones): Bodega [3] valida existencias físicas y
+      // genera la provisión del pasivo en CxP [9]; NUNCA auto-liquida pagos ni afecta bancos
+      // sin pasar por dispersión real en CxP [9] / Tesorería [10] (incluso si es Contado).
       // =========================================================================
       const poCode = reception.poCode || reception.inboundCode;
       const po = await PurchaseOrder.findOne({ where: { poCode }, transaction: t });
@@ -11079,6 +11089,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         const isContadoPo = /contado|inmediat|efectivo/i.test(termsStr);
         const daysMatch = termsStr.match(/(\d+)/);
         const creditDays = isContadoPo ? 0 : (daysMatch ? parseInt(daysMatch[1], 10) : 30);
+        const initialBillStatus = isContadoPo ? 'Por Vencer' : 'Al Corriente';
 
         const todayDate = new Date();
         const dueDateObj = new Date(todayDate);
@@ -11105,44 +11116,47 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
           subtotal: receivedSubtotal,
           tax: receivedTax,
           totalAmount: receivedTotal,
-          paidAmount: isContadoPo ? receivedTotal : 0,
-          balance: isContadoPo ? 0 : receivedTotal,
+          paidAmount: 0,
+          balance: receivedTotal,
           creditDays,
-          status: isContadoPo ? 'Liquidada' : 'Al Corriente',
+          status: initialBillStatus,
           disputeStatus: hasAnyShortage ? 'Parcial OC' : 'Ninguna',
           disputeAmount: 0,
           disputeReason: hasAnyShortage
             ? `Recepción parcial de ${poCode} validada en Bodega (${reception.receptionCode}): provisionado únicamente lo ingresado físicamente ($${receivedTotal.toFixed(2)}). Faltante pendiente de entrega: $${totalMissingCost.toFixed(2)} neto.`
             : null,
-          paymentsLog: isContadoPo
-            ? [{ date: nowIso, amount: receivedTotal, method: 'Pago Contado (Validación Bodega OC)', reference: poCode }]
-            : []
+          paymentsLog: []
         }, { transaction: t });
         createdPoBillCode = billCode;
+        createdPoBillStatus = initialBillStatus;
+        createdPoBillBalance = receivedTotal;
+        createdPoTerms = termsStr;
+        createdPoCreditDays = creditDays;
 
-        if (bp && !isContadoPo) {
+        if (bp) {
           bp.balance = roundMoney2((bp.balance || 0) - receivedTotal);
           await bp.save({ transaction: t });
         }
 
-        const settlementCode = isContadoPo ? '1101-01' : cxpAccCode;
-        const settlementName = isContadoPo ? 'Bancos - Cuenta Operativa Principal (Contado OC)' : cxpAccName;
         const poEntry = await createAutoJournalEntry({
-          type: isContadoPo ? 'Egreso' : 'Diario',
-          concept: `Entrada Física Almacén s/ OC ${poCode} (${hasAnyShortage ? 'Parcial' : 'Completa'} - ${reception.receptionCode}) - ${reception.vendorName}`,
+          type: 'Diario',
+          concept: `Provisión Entrada Física Almacén s/ OC ${poCode} (${hasAnyShortage ? 'Parcial' : 'Completa'} • ${isContadoPo ? 'Contado - Pend. Pago Tesorería' : `${creditDays}d Crédito`} - ${reception.receptionCode}) - ${reception.vendorName}`,
           originModule: 'Compras [4] → Bodega [3]',
           originReference: poCode,
           date: nowIso.split('T')[0],
           lines: [
             { accountCode: '1106-01', accountName: 'Almacén de Materias Primas', debit: receivedSubtotal, credit: 0 },
             { accountCode: '1108-01', accountName: 'IVA Acreditable Pendiente de Pago (13%)', debit: receivedTax, credit: 0 },
-            { accountCode: settlementCode, accountName: settlementName, debit: 0, credit: receivedTotal }
+            { accountCode: cxpAccCode, accountName: cxpAccName, debit: 0, credit: receivedTotal }
           ],
           transaction: t
         });
         createdPoJournalCode = poEntry.entryCode;
       } else if (existingPoBill) {
         createdPoBillCode = existingPoBill.billCode;
+        createdPoBillStatus = existingPoBill.status;
+        createdPoBillBalance = existingPoBill.balance;
+        createdPoCreditDays = existingPoBill.creditDays;
       }
 
       if (po) {
@@ -11276,19 +11290,33 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
 
     await t.commit();
 
+    const isContadoSummary = Number(createdPoCreditDays) === 0;
+    const cxpPendingNote = createdPoBillCode
+      ? isContadoSummary
+        ? ` Pasivo ${createdPoBillCode} ($${createdPoBillBalance.toFixed(2)}) creado en CxP [9] como "Por Vencer" (Contado — pendiente de dispersar pago en CxP/Tesorería).`
+        : ` Pasivo ${createdPoBillCode} ($${createdPoBillBalance.toFixed(2)}) creado en CxP [9] (Crédito ${createdPoCreditDays ?? 30} días).`
+      : '';
+
     const poConfirmMsg = hasAnyShortage
-      ? `⚠️ Recepción PARCIAL de OC ${reception.poCode} validada en Bodega: ingresaron ${totalKardexUnits} uds ($${totalAppliedCost.toFixed(2)} neto) al Kardex (CPP). ${createdPoBillCode ? `CxP ${createdPoBillCode}` : ''}${createdPoJournalCode ? ` y Póliza ${createdPoJournalCode}` : ''} generadas ÚNICAMENTE por lo recibido. Faltante pendiente: $${totalMissingCost.toFixed(2)} neto.`
-      : `✅ Recepción física 100% validada para OC ${reception.poCode} (${reception.receptionCode}): +${totalKardexUnits} uds al Kardex con CPP.${createdPoBillCode ? ` Pasivo ${createdPoBillCode} en CxP` : ''}${createdPoJournalCode ? ` y Póliza Contable ${createdPoJournalCode} asentada.` : ''}`;
+      ? `⚠️ Recepción PARCIAL de OC ${reception.poCode} validada en Bodega: ingresaron ${totalKardexUnits} uds ($${totalAppliedCost.toFixed(2)} neto) al Kardex (CPP).${cxpPendingNote}${createdPoJournalCode ? ` Póliza ${createdPoJournalCode} asentada ÚNICAMENTE por lo recibido.` : ''} Faltante pendiente: $${totalMissingCost.toFixed(2)} neto.`
+      : `✅ Recepción física 100% validada para OC ${reception.poCode} (${reception.receptionCode}): +${totalKardexUnits} uds al Kardex con CPP.${cxpPendingNote}${createdPoJournalCode ? ` Póliza Contable ${createdPoJournalCode} asentada.` : ''}`;
 
     res.json({
       success: true,
       reception,
+      poCode: reception.poCode || null,
       movementsCreated,
       mappingsLearnedCount,
+      totalKardexUnits,
+      totalAppliedCost,
       hasShortage: hasAnyShortage,
       shortageAmount: totalMissingCost,
       shortageJournalCode,
       billCode: createdPoBillCode,
+      billStatus: createdPoBillStatus,
+      billBalance: createdPoBillBalance,
+      paymentTerms: createdPoTerms,
+      creditDays: createdPoCreditDays,
       journalEntryCode: createdPoJournalCode,
       disputedBillCode,
       disputedGrossAmount,
@@ -11484,7 +11512,11 @@ app.post('/api/inventario/dte-receptions/:id/resolve-shortage', async (req, res)
             disputeReason: remainingAfter <= 0.01
               ? `OC ${reception.poCode} recibida al 100% en Bodega (${resEntry.entryCode}).`
               : `Entrega complementaria recibida (+$${addTotal.toFixed(2)}). Faltante remanente: $${remainingAfter.toFixed(2)} neto.`,
-            status: nextBalance <= 0 ? 'Pagada' : 'Al Corriente'
+            status: nextBalance <= 0
+              ? 'Pagada'
+              : Number(linkedBill.creditDays) === 0
+                ? 'Por Vencer'
+                : 'Al Corriente'
           }, { transaction: t });
         }
         if (bp) {

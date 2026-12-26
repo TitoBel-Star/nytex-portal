@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import BuzonDtePanel from '../Contabilidad/BuzonDtePanel';
 import SearchableSelect from '../../components/SearchableSelect';
+
+const PO_PAYMENT_TERMS_OPTIONS = [
+  'Contado (Pago Inmediato)',
+  'Crédito 15 días',
+  'Neto 30 días',
+  'Crédito 45 días',
+  'Crédito 60 días',
+  'Crédito 90 días'
+];
 
 const broadcastComprasSync = () => {
   try {
@@ -14,6 +23,7 @@ const broadcastComprasSync = () => {
 
 export default function Compras() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [activeTab, setActiveTab] = useState('Ordenes'); // 'Ordenes' | 'BuzonDTE'
   const [orders, setOrders] = useState([]);
   const [partners, setPartners] = useState([]);
@@ -29,6 +39,7 @@ export default function Compras() {
   // Modal Crear PO
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [selectedVendorCode, setSelectedVendorCode] = useState('');
+  const [poPaymentTerms, setPoPaymentTerms] = useState('Neto 30 días');
   const [deliveryDate, setDeliveryDate] = useState('2026-10-10');
   const [poItems, setPoItems] = useState([
     { sku: 'MP-HIL-01', name: 'Materia Prima Base MP-01 (Componente A)', quantity: 200, unitCost: 145 }
@@ -127,7 +138,14 @@ export default function Compras() {
   };
 
   const selectedVendorObj = partners.find(p => p.code === selectedVendorCode) || null;
-  const effectiveVendorTerms = selectedVendorObj?.paymentTerms || 'Crédito 30 días';
+  const effectiveVendorTerms = selectedVendorObj?.paymentTerms || 'Neto 30 días';
+
+  // Sincronizar la condición de pago sugerida cada vez que cambie el proveedor seleccionado
+  useEffect(() => {
+    if (selectedVendorObj) {
+      setPoPaymentTerms(selectedVendorObj.paymentTerms || 'Neto 30 días');
+    }
+  }, [selectedVendorCode, selectedVendorObj?.paymentTerms]);
 
   const vendorOptions = useMemo(() => partners.map((p) => ({
     value: p.code,
@@ -154,8 +172,9 @@ export default function Compras() {
 
   const openCreateModal = () => {
     const initialVendor = selectedVendorObj || partners[0] || null;
-    if (initialVendor && !selectedVendorCode) {
-      setSelectedVendorCode(initialVendor.code);
+    if (initialVendor) {
+      if (!selectedVendorCode) setSelectedVendorCode(initialVendor.code);
+      setPoPaymentTerms(initialVendor.paymentTerms || 'Neto 30 días');
     }
     setActiveTab('Ordenes');
     setCreateModalOpen(true);
@@ -189,7 +208,7 @@ export default function Compras() {
           vendorCode: selectedVendorCode,
           vendorName: vendor.name,
           items: validatedItems,
-          paymentTerms: vendor.paymentTerms || 'Crédito 30 días',
+          paymentTerms: poPaymentTerms || vendor.paymentTerms || 'Neto 30 días',
           deliveryDate
         })
       });
@@ -197,7 +216,7 @@ export default function Compras() {
       if (res.ok) {
         showNotif({
           type: 'success',
-          msg: `Orden de compra ${data.poCode} emitida exitosamente (Estado: Aprobada). Envíela a Bodega [3] cuando arribe la mercancía para conteo físico.`
+          msg: `Orden de compra ${data.poCode} emitida exitosamente (${data.paymentTerms}). Envíela a Bodega [3] cuando arribe la mercancía para conteo físico.`
         });
         setCreateModalOpen(false);
         fetchData();
@@ -239,14 +258,24 @@ export default function Compras() {
     }
   };
 
+  const navigateModule = (modId, extraQuery = '') => {
+    const suffix = extraQuery ? `&${extraQuery}` : '';
+    if (location.pathname.includes('/workspace')) {
+      const phase = new URLSearchParams(location.search || '').get('phase') || localStorage.getItem('nytex_active_phase') || '4';
+      navigate(`/app/workspace?phase=${phase}&mod=${modId}${suffix}`);
+    } else {
+      navigate(`/app/${modId}${extraQuery ? `?${extraQuery}` : ''}`);
+    }
+  };
+
   const goToWarehouseValidation = (receptionCode = null) => {
     if (receptionCode) {
       try {
         sessionStorage.setItem('nytex_focus_reception', receptionCode);
       } catch (_) {}
-      navigate(`/app/inventario?tab=recepciones&focus=${encodeURIComponent(receptionCode)}`);
+      navigateModule('inventario', `tab=recepciones&focus=${encodeURIComponent(receptionCode)}`);
     } else {
-      navigate('/app/inventario?tab=recepciones');
+      navigateModule('inventario', 'tab=recepciones');
     }
   };
 
@@ -309,13 +338,13 @@ export default function Compras() {
               )}
             </button>
             <button
-              onClick={() => navigate('/app/cxp')}
+              onClick={() => navigateModule('cxp')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
               Ver CxP Proveedores [9]
             </button>
             <button
-              onClick={() => navigate('/app/contabilidad')}
+              onClick={() => navigateModule('contabilidad')}
               className="bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 px-3 py-1.5 rounded-md text-xs font-semibold shadow-sm transition"
             >
               Ver Contabilidad [12]
@@ -654,8 +683,8 @@ export default function Compras() {
               </div>
 
               <form onSubmit={handleCreatePO} className="space-y-4 text-sm">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
                       Proveedor (Business Partner)
                     </label>
@@ -670,8 +699,25 @@ export default function Compras() {
                       accent="amber"
                       minDropdownWidth={390}
                     />
-                    <p className="text-[11px] text-amber-800 mt-1 font-semibold">
-                      Condición de pago (Business Partner): <span className="font-mono">{effectiveVendorTerms}</span>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
+                      Condiciones de Pago
+                    </label>
+                    <select
+                      value={poPaymentTerms}
+                      onChange={(e) => setPoPaymentTerms(e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-sm bg-white focus:outline-none focus:border-amber-600 font-semibold"
+                    >
+                      {!PO_PAYMENT_TERMS_OPTIONS.includes(poPaymentTerms) && poPaymentTerms && (
+                        <option value={poPaymentTerms}>{poPaymentTerms} (Business Partner)</option>
+                      )}
+                      {PO_PAYMENT_TERMS_OPTIONS.map(opt => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-amber-800 mt-1 font-medium">
+                      Por defecto del proveedor: <span className="font-mono font-bold">{effectiveVendorTerms}</span> (editable para esta OC)
                     </p>
                   </div>
                   <div>

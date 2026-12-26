@@ -64,8 +64,28 @@ export default function CxpView() {
     }
   };
 
+  const broadcastCxpSync = () => {
+    try {
+      window.dispatchEvent(new Event('nytex:data-sync'));
+      const ch = new BroadcastChannel('nytex_dte_sync');
+      ch.postMessage({ type: 'CXP_UPDATED', time: Date.now() });
+      ch.close();
+    } catch (_) {}
+  };
+
   useEffect(() => {
     fetchBills();
+    const onSync = () => fetchBills();
+    window.addEventListener('nytex:data-sync', onSync);
+    let dteCh;
+    try {
+      dteCh = new BroadcastChannel('nytex_dte_sync');
+      dteCh.onmessage = () => fetchBills();
+    } catch (_) {}
+    return () => {
+      window.removeEventListener('nytex:data-sync', onSync);
+      if (dteCh) dteCh.close();
+    };
   }, []);
 
   const generateUuid = () => {
@@ -108,7 +128,7 @@ export default function CxpView() {
           concept,
           subtotal: subNum,
           retentionType,
-          creditDays: parseInt(creditDays, 10) || 30
+          creditDays: Number.isFinite(parseInt(creditDays, 10)) ? parseInt(creditDays, 10) : 30
         })
       });
       const data = await res.json();
@@ -119,6 +139,7 @@ export default function CxpView() {
         setInvoiceNumber('');
         setUuid('');
         fetchBills();
+        broadcastCxpSync();
       } else {
         alert(data.error || 'Error al registrar factura de proveedor');
       }
@@ -158,6 +179,7 @@ export default function CxpView() {
         setTimeout(() => setActionMessage(''), 7000);
         setPayModalOpen(false);
         fetchBills();
+        broadcastCxpSync();
       } else {
         alert(result.error || 'Error al aplicar pago a proveedor');
       }
@@ -174,7 +196,10 @@ export default function CxpView() {
 
   // Filtros combinados (Estado + Buscador Predictivo)
   const filteredBills = bills.filter(b => {
-    const matchesStatus = filterStatus === 'Todos' || b.status === filterStatus;
+    const matchesStatus =
+      filterStatus === 'Todos' ||
+      b.status === filterStatus ||
+      (filterStatus === 'Pagada' && b.status === 'Liquidada');
     if (!matchesStatus) return false;
 
     if (!searchQuery.trim()) return true;
@@ -542,7 +567,16 @@ export default function CxpView() {
                       </td>
                       <td className="px-5 py-4 text-xs text-gray-600">
                         <div>📅 {b.dueDate}</div>
-                        <div className="text-[10px] text-gray-400">{b.creditDays || 30} días crédito</div>
+                        <div className={`text-[10px] font-semibold ${Number(b.creditDays) === 0 ? 'text-amber-700' : 'text-gray-400'}`}>
+                          {Number(b.creditDays) === 0
+                            ? 'Contado (Pago Inmediato)'
+                            : `${b.creditDays ?? 30} días crédito`}
+                        </div>
+                        {b.sourceChannel && (
+                          <div className="text-[10px] text-indigo-600 font-medium truncate max-w-[165px]" title={b.sourceChannel}>
+                            {b.sourceChannel}
+                          </div>
+                        )}
                       </td>
                       <td className="px-5 py-4 text-right font-mono text-xs">
                         <div className="font-bold text-gray-900">

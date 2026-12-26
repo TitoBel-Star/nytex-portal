@@ -644,52 +644,34 @@ export default function InventoryView() {
       </div>
 
       <div className="flex-1 overflow-auto p-6 text-gray-800 w-full space-y-6">
-        {/* Banner de Mensaje */}
+        {/* Toast Flotante Fijo (siempre visible sin importar el scroll) */}
         {actionMessage && (
-          <div className={`border-l-4 p-4 rounded-r-lg shadow-sm flex items-center justify-between ${
+          <div className={`fixed bottom-6 right-6 z-50 max-w-lg rounded-xl border-2 px-4 py-3.5 shadow-2xl flex items-start gap-3 ${
             actionMessageType === 'error'
-              ? 'bg-rose-50 border-rose-500'
+              ? 'bg-rose-50 border-rose-400 text-rose-900'
               : actionMessageType === 'warning'
-                ? 'bg-amber-50 border-amber-500'
-                : 'bg-emerald-50 border-emerald-500'
+                ? 'bg-amber-50 border-amber-400 text-amber-950'
+                : 'bg-emerald-50 border-emerald-400 text-emerald-950'
           }`}>
-            <div className="flex items-center gap-3">
-              <span className="text-xl">
-                {actionMessageType === 'error' ? '⚠️' : actionMessageType === 'warning' ? '🔔' : '📦'}
-              </span>
-              <div>
-                <p className={`text-sm font-bold ${
-                  actionMessageType === 'error'
-                    ? 'text-rose-900'
-                    : actionMessageType === 'warning'
-                      ? 'text-amber-900'
-                      : 'text-emerald-900'
-                }`}>
-                  {actionMessageType === 'error'
-                    ? 'Atención / Validación'
-                    : actionMessageType === 'warning'
-                      ? 'Aviso de Bodega'
-                      : 'Catálogo Actualizado'}
-                </p>
-                <p className={`text-xs ${
-                  actionMessageType === 'error'
-                    ? 'text-rose-700'
-                    : actionMessageType === 'warning'
-                      ? 'text-amber-800'
-                      : 'text-emerald-700'
-                }`}>{actionMessage}</p>
-              </div>
+            <span className="text-xl leading-none mt-0.5">
+              {actionMessageType === 'error' ? '⚠️' : actionMessageType === 'warning' ? '🔔' : '✅'}
+            </span>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-black uppercase tracking-wide">
+                {actionMessageType === 'error'
+                  ? 'Atención / Validación'
+                  : actionMessageType === 'warning'
+                    ? 'Aviso de Bodega'
+                    : 'Bodega & Kardex Actualizado'}
+              </p>
+              <p className="text-xs font-semibold leading-snug mt-0.5">{actionMessage}</p>
             </div>
             <button
+              type="button"
               onClick={() => setActionMessage('')}
-              className={`text-xs font-bold ${
-                actionMessageType === 'error'
-                  ? 'text-rose-700 hover:text-rose-900'
-                  : actionMessageType === 'warning'
-                    ? 'text-amber-700 hover:text-amber-900'
-                    : 'text-emerald-700 hover:text-emerald-900'
-              }`}
-            >✕ Cerrar</button>
+              className="text-xs font-black opacity-70 hover:opacity-100 shrink-0 px-1"
+              title="Cerrar aviso"
+            >✕</button>
           </div>
         )}
 
@@ -728,15 +710,31 @@ export default function InventoryView() {
               fetchItems();
               fetchDtePendingCount();
               if (res?.message) {
-                showActionMessage(res.message, 'success', 8000);
+                showActionMessage(res.message, res.hasShortage ? 'warning' : 'success', 10000);
               }
             }}
             onNotify={(n) => {
               if (n?.msg) {
-                showActionMessage(n.msg, n.type || 'success', 8000);
+                showActionMessage(n.msg, n.type || 'success', 10000);
               }
             }}
             onOpenKardex={(itemId) => openKardex(itemId)}
+            onNavigateToCxp={() => {
+              if (location.pathname.includes('/workspace')) {
+                const p = new URLSearchParams(location.search || '').get('phase') || localStorage.getItem('nytex_active_phase') || '4';
+                navigate(`/app/workspace?phase=${p}&mod=cxp`);
+              } else {
+                navigate('/app/cxp');
+              }
+            }}
+            onNavigateToCompras={() => {
+              if (location.pathname.includes('/workspace')) {
+                const p = new URLSearchParams(location.search || '').get('phase') || localStorage.getItem('nytex_active_phase') || '4';
+                navigate(`/app/workspace?phase=${p}&mod=compras`);
+              } else {
+                navigate('/app/compras');
+              }
+            }}
           />
         )}
 
