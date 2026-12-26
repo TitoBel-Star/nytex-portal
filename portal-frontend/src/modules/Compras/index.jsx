@@ -11,6 +11,16 @@ const broadcastComprasSync = () => {
   } catch (_) {}
 };
 
+const normalizeSearchText = (val) =>
+  String(val || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+
+const formatVendorLabel = (vendor) =>
+  vendor ? `${vendor.name} (${vendor.code})` : '';
+
 export default function Compras() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('Ordenes'); // 'Ordenes' | 'BuzonDTE'
@@ -28,6 +38,13 @@ export default function Compras() {
   // Modal Crear PO
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [selectedVendorCode, setSelectedVendorCode] = useState('');
+  const [vendorSearchTerm, setVendorSearchTerm] = useState('');
+  const [vendorDropdownOpen, setVendorDropdownOpen] = useState(false);
+  const [vendorIsFiltering, setVendorIsFiltering] = useState(false);
+  const [vendorHighlightIdx, setVendorHighlightIdx] = useState(0);
+  const vendorComboRef = useRef(null);
+  const vendorInputRef = useRef(null);
+  const vendorListRef = useRef(null);
   const [deliveryDate, setDeliveryDate] = useState('2026-10-10');
   const [poItems, setPoItems] = useState([
     { sku: 'MP-HIL-01', name: 'Materia Prima Base MP-01 (Componente A)', quantity: 200, unitCost: 145 }
@@ -128,6 +145,129 @@ export default function Compras() {
   const selectedVendorObj = partners.find(p => p.code === selectedVendorCode) || null;
   const effectiveVendorTerms = selectedVendorObj?.paymentTerms || 'Crédito 30 días';
 
+  // Filtrado en tiempo real letra a letra y número a número (Nombre, Código, NIT/NRC, Subcuenta)
+  const filteredPartners = (() => {
+    if (!vendorIsFiltering) return partners;
+    const rawQuery = normalizeSearchText(vendorSearchTerm);
+    if (!rawQuery) return partners;
+    const tokens = rawQuery.split(/\s+/).filter(Boolean);
+    const cleanRaw = rawQuery.replace(/[^0-9a-z]/gi, '');
+
+    const matches = partners.filter((p) => {
+      const taxDigits = String(p.taxId || '').replace(/[^0-9a-z]/gi, '').toLowerCase();
+      const codeDigits = String(p.code || '').replace(/[^0-9a-z]/gi, '').toLowerCase();
+      const haystack = [
+        normalizeSearchText(p.name),
+        normalizeSearchText(p.code),
+        normalizeSearchText(p.taxId),
+        taxDigits,
+        codeDigits,
+        normalizeSearchText(p.accountingCode)
+      ].join(' ');
+      return tokens.every((tk) => {
+        const cleanTk = tk.replace(/[^0-9a-z]/gi, '');
+        return haystack.includes(tk) || (cleanTk && haystack.includes(cleanTk));
+      });
+    });
+
+    // Priorizar coincidencias que comienzan por las letras/números escritos
+    const scorePartner = (p) => {
+      const normName = normalizeSearchText(p.name);
+      const normCode = normalizeSearchText(p.code);
+      const taxDigits = String(p.taxId || '').replace(/[^0-9a-z]/gi, '').toLowerCase();
+      if (normName.startsWith(rawQuery) || normCode.startsWith(rawQuery)) return 0;
+      if (cleanRaw && taxDigits.startsWith(cleanRaw)) return 1;
+      if (normName.split(/\s+/).some((w) => w.startsWith(rawQuery))) return 2;
+      if (normCode.includes(rawQuery)) return 3;
+      return 4;
+    };
+
+    return [...matches].sort((a, b) => scorePartner(a) - scorePartner(b));
+  })();
+
+  const openCreateModal = () => {
+    const initialVendor = selectedVendorObj || partners[0] || null;
+    if (initialVendor && !selectedVendorCode) {
+      setSelectedVendorCode(initialVendor.code);
+    }
+    setVendorSearchTerm(formatVendorLabel(initialVendor));
+    setVendorDropdownOpen(false);
+    setVendorIsFiltering(false);
+    setVendorHighlightIdx(0);
+    setActiveTab('Ordenes');
+    setCreateModalOpen(true);
+  };
+
+  const handleSelectVendor = (vendor) => {
+    if (!vendor) return;
+    setSelectedVendorCode(vendor.code);
+    setVendorSearchTerm(formatVendorLabel(vendor));
+    setVendorIsFiltering(false);
+    setVendorDropdownOpen(false);
+    setVendorHighlightIdx(0);
+  };
+
+  const handleVendorKeyDown = (e) => {
+    if (!vendorDropdownOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      setVendorDropdownOpen(true);
+      setVendorHighlightIdx(0);
+      return;
+    }
+    if (!vendorDropdownOpen) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setVendorHighlightIdx((prev) =>
+        filteredPartners.length === 0 ? 0 : (prev + 1) % filteredPartners.length
+      );
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setVendorHighlightIdx((prev) =>
+        filteredPartners.length === 0 ? 0 : (prev - 1 + filteredPartners.length) % filteredPartners.length
+      );
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = filteredPartners[vendorHighlightIdx] || filteredPartners[0];
+      if (target) handleSelectVendor(target);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setVendorDropdownOpen(false);
+      setVendorIsFiltering(false);
+      setVendorSearchTerm(formatVendorLabel(selectedVendorObj));
+    }
+  };
+
+  // Cerrar desplegable al hacer clic fuera y restaurar texto del proveedor activo
+  useEffect(() => {
+    if (!vendorDropdownOpen) return;
+    const onDocMouseDown = (e) => {
+      if (vendorComboRef.current && !vendorComboRef.current.contains(e.target)) {
+        setVendorDropdownOpen(false);
+        setVendorIsFiltering(false);
+        setVendorSearchTerm(formatVendorLabel(selectedVendorObj));
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => document.removeEventListener('mousedown', onDocMouseDown);
+  }, [vendorDropdownOpen, selectedVendorObj]);
+
+  // Mantener sincronizada la etiqueta cuando cargan los Business Partners por primera vez
+  useEffect(() => {
+    if (createModalOpen && !vendorDropdownOpen && !vendorIsFiltering && selectedVendorObj) {
+      setVendorSearchTerm(formatVendorLabel(selectedVendorObj));
+    }
+  }, [createModalOpen, vendorDropdownOpen, vendorIsFiltering, selectedVendorObj]);
+
+  // Desplazar automáticamente la opción resaltada con teclado dentro del scroll del listado
+  useEffect(() => {
+    if (!vendorDropdownOpen || !vendorListRef.current) return;
+    const activeEl = vendorListRef.current.querySelector(`[data-vendor-idx="${vendorHighlightIdx}"]`);
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [vendorHighlightIdx, vendorDropdownOpen]);
+
   const subtotalCalc = poItems.reduce((sum, it) => {
     const q = it.quantity === '' ? 0 : (Number(it.quantity) || 0);
     const c = it.unitCost === '' ? 0 : (Number(it.unitCost) || 0);
@@ -138,7 +278,13 @@ export default function Compras() {
 
   const handleCreatePO = async (e) => {
     e.preventDefault();
-    const vendor = selectedVendorObj || { name: 'Proveedor General', paymentTerms: 'Crédito 30 días' };
+    if (!selectedVendorObj) {
+      showNotif({ type: 'warning', msg: 'Seleccione un proveedor válido de la lista antes de emitir la Orden de Compra.' });
+      setVendorDropdownOpen(true);
+      vendorInputRef.current?.focus();
+      return;
+    }
+    const vendor = selectedVendorObj;
     const validatedItems = poItems.map(it => ({
       ...it,
       quantity: it.quantity === '' || Number(it.quantity) <= 0 ? 1 : Number(it.quantity),
@@ -284,7 +430,7 @@ export default function Compras() {
               Ver Contabilidad [12]
             </button>
             <button
-              onClick={() => { setActiveTab('Ordenes'); setCreateModalOpen(true); }}
+              onClick={openCreateModal}
               className="bg-[#006EAD] hover:bg-[#005587] text-white px-4 py-2 rounded-md text-sm font-bold shadow-sm transition flex items-center gap-1.5"
             >
               <span>+</span> NUEVA ORDEN DE COMPRA (PO)
@@ -618,19 +764,154 @@ export default function Compras() {
 
               <form onSubmit={handleCreatePO} className="space-y-4 text-sm">
                 <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Proveedor (Business Partner)</label>
-                    <select
-                      value={selectedVendorCode}
-                      onChange={(e) => setSelectedVendorCode(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 focus:outline-none focus:border-amber-600"
-                    >
-                      {partners.map(p => (
-                        <option key={p.code} value={p.code}>
-                          {p.name} ({p.code})
-                        </option>
-                      ))}
-                    </select>
+                  <div ref={vendorComboRef} className="relative">
+                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
+                      Proveedor (Business Partner)
+                    </label>
+                    <div className="relative flex items-center border border-gray-300 rounded-lg bg-white focus-within:border-amber-600 focus-within:ring-2 focus-within:ring-amber-100 transition">
+                      <span className="pl-2.5 pr-1 text-gray-400 text-xs select-none" aria-hidden="true">🔍</span>
+                      <input
+                        ref={vendorInputRef}
+                        type="text"
+                        autoComplete="off"
+                        role="combobox"
+                        aria-expanded={vendorDropdownOpen}
+                        aria-autocomplete="list"
+                        placeholder="Escribir nombre, código o NIT..."
+                        value={vendorSearchTerm}
+                        onFocus={(e) => {
+                          setVendorDropdownOpen(true);
+                          setVendorIsFiltering(false);
+                          setVendorHighlightIdx(0);
+                          e.target.select();
+                        }}
+                        onChange={(e) => {
+                          setVendorSearchTerm(e.target.value);
+                          setVendorIsFiltering(true);
+                          setVendorDropdownOpen(true);
+                          setVendorHighlightIdx(0);
+                        }}
+                        onKeyDown={handleVendorKeyDown}
+                        className="w-full py-2 pr-1 text-sm text-gray-800 bg-transparent focus:outline-none truncate"
+                      />
+                      {vendorSearchTerm && (
+                        <button
+                          type="button"
+                          title="Limpiar búsqueda"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setVendorSearchTerm('');
+                            setVendorIsFiltering(true);
+                            setVendorDropdownOpen(true);
+                            setVendorHighlightIdx(0);
+                            vendorInputRef.current?.focus();
+                          }}
+                          className="px-1.5 py-1 text-gray-400 hover:text-gray-700 text-xs font-bold"
+                        >
+                          ✕
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        title={vendorDropdownOpen ? 'Ocultar lista' : 'Mostrar todos los proveedores'}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          if (vendorDropdownOpen) {
+                            setVendorDropdownOpen(false);
+                            setVendorIsFiltering(false);
+                            setVendorSearchTerm(formatVendorLabel(selectedVendorObj));
+                          } else {
+                            setVendorDropdownOpen(true);
+                            setVendorIsFiltering(false);
+                            setVendorHighlightIdx(0);
+                            vendorInputRef.current?.focus();
+                          }
+                        }}
+                        className="px-2 py-2 text-gray-500 hover:text-gray-800 text-xs border-l border-gray-200"
+                      >
+                        {vendorDropdownOpen ? '▴' : '▾'}
+                      </button>
+                    </div>
+
+                    {vendorDropdownOpen && (
+                      <div className="absolute left-0 top-full mt-1 w-full sm:min-w-[390px] z-50 bg-white border border-amber-300 rounded-xl shadow-2xl overflow-hidden">
+                        <div className="px-3 py-1.5 bg-amber-50/80 border-b border-amber-200 flex items-center justify-between text-[11px] text-amber-900 font-semibold">
+                          <span>
+                            {filteredPartners.length} de {partners.length} proveedor{partners.length === 1 ? '' : 'es'}
+                          </span>
+                          <span className="text-[10px] text-amber-700 font-normal">
+                            Escriba nombre, código o NIT
+                          </span>
+                        </div>
+                        <div ref={vendorListRef} role="listbox" className="max-h-60 overflow-y-auto divide-y divide-gray-100">
+                          {filteredPartners.length === 0 ? (
+                            <div className="px-3 py-4 text-center text-xs text-gray-500 space-y-2">
+                              <div>
+                                No se encontró ningún proveedor con <strong className="text-gray-800">"{vendorSearchTerm}"</strong>
+                              </div>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  setVendorSearchTerm('');
+                                  setVendorIsFiltering(true);
+                                  setVendorHighlightIdx(0);
+                                  vendorInputRef.current?.focus();
+                                }}
+                                className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-md font-bold text-[11px]"
+                              >
+                                Ver todos los proveedores
+                              </button>
+                            </div>
+                          ) : (
+                            filteredPartners.map((p, idx) => {
+                              const isSelected = p.code === selectedVendorCode;
+                              const isHighlighted = idx === vendorHighlightIdx;
+                              return (
+                                <button
+                                  key={p.code}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  data-vendor-idx={idx}
+                                  onMouseEnter={() => setVendorHighlightIdx(idx)}
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    handleSelectVendor(p);
+                                  }}
+                                  className={`w-full text-left px-3 py-2 transition flex items-start justify-between gap-2 ${
+                                    isHighlighted
+                                      ? 'bg-amber-50 text-amber-950'
+                                      : isSelected
+                                        ? 'bg-emerald-50/50 text-gray-900'
+                                        : 'bg-white text-gray-800 hover:bg-gray-50'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold leading-snug break-words">
+                                      {p.name}
+                                    </div>
+                                    <div className="text-[11px] text-gray-500 font-mono flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                      <span className="font-semibold text-amber-800">{p.code}</span>
+                                      {p.taxId && <span>NIT: {p.taxId}</span>}
+                                      {p.paymentTerms && (
+                                        <span className="font-sans text-[10px] px-1.5 py-0.2 rounded bg-gray-100 text-gray-600">
+                                          {p.paymentTerms}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {isSelected && (
+                                    <span className="text-emerald-600 font-black text-xs shrink-0 mt-0.5">✓</span>
+                                  )}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     <p className="text-[11px] text-amber-800 mt-1 font-semibold">
                       Condición de pago (Business Partner): <span className="font-mono">{effectiveVendorTerms}</span>
                     </p>
