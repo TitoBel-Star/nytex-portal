@@ -404,13 +404,14 @@ def build_document():
     add_callout(
         doc,
         "SECUENCIA VISUAL DEL PROCESO (DOS CIRCUITOS INTEGRADOS EN BODEGA [3])",
-        "═══ CIRCUITO 1: ORDEN DE COMPRA (OC-PO) EN 2 PASOS (SEGREGACIÓN DE FUNCIONES) ═══\n"
-        "[4] Compras emite PO (Aprobada) → Pulsa '📤 Enviar a Bodega (Validación Física)' → Estado 'En Validación Bodega' (0 stock / 0 CxP / 0 Póliza)\n"
+        "═══ CIRCUITO 1: ORDEN DE COMPRA (OC-PO) EN 2 PASOS (SEGREGACIÓN ESTRICTA) ═══\n"
+        "[4] Compras emite PO (con condición Crédito/Contado editable) → Pulsa '📤 Enviar a Bodega (Validación Física)' → Estado 'Pendiente Recepción Bodega' (0 stock / 0 CxP / 0 Póliza)\n"
         "      ▼\n"
-        "[3] Bodega abre '📦 RECEPCIONES BODEGA (OC & DTE)' → Cuenta físicamente y confirma:\n"
-        "    • Si Recibido == Pedido: Kardex [3] + CxP [9] (Crédito o Contado 'Liquidada') + Póliza [12] al 100% → PO 'Recibida en Almacén'\n"
-        "    • Si Recibido < Pedido: Kardex [3] + CxP [9] + Póliza [12] SOLO por lo recibido → PO 'Recepción Parcial (Backorder)'\n"
+        "[3] Bodega abre '📦 RECEPCIONES BODEGA (OC & DTE)' → Ve la tarjeta OC resaltada en primer lugar (PASO 1 DE 2, filtro de origen OC-PO / DTE) → Pulsa '📦 Validar Conteo Físico OC' → Cuenta físicamente, marca la casilla obligatoria de verificación física (PASO 2 DE 2) y confirma:\n"
+        "    • Si Recibido == Pedido: Kardex [3] + Póliza Diario [12] (2101-01-XX) + CxP [9] PENDIENTE DE PAGO ('Al Corriente' si Crédito o 'Por Vencer / Contado Pago Inmediato' si Contado) → Comprobante verde con acceso a CxP [9] → PO 'Recibida en Almacén'\n"
+        "    • Si Recibido < Pedido: Kardex [3] + CxP [9] pendiente + Póliza Diario [12] SOLO por lo recibido → PO 'Recibida Parcial (Con Faltante)'\n"
         "      → Resolución posterior: '📥 Recibir Faltante Pendiente' (ingreso + póliza complementaria + ajuste CxP) O '🚫 Cerrar Saldo Faltante OC'\n"
+        "    • Pago Real en [9] CxP / [10] Tesorería: Solo al pulsar '💳 Programar Pago' en CxP [9] se descuenta el banco real en Tesorería [10] y se emite Póliza de Egreso debitando la misma subcuenta 2101-01-XX (nunca auto-liquidada por Bodega).\n"
         "    • Si Bodega rechaza/omite: PO regresa limpiamente a 'Aprobada' en [4] Compras sin alterar stock ni finanzas.\n\n"
         "═══ CIRCUITO 2: FACTURA DTE DEL BUZÓN COMPARTIDO ([4] COMPRAS ↔ [12] CONTABILIDAD) ═══\n"
         "[FASE 1] Llega DTE-03/01 al Buzón Compartido (IMAP o carga JSON/PDF, anti-duplicidad HTTP 409) → Contabiliza 100% + Crea CxP [9] + Encola 'Pendiente Bodega'\n"
@@ -457,10 +458,10 @@ def build_document():
     add_heading_2(doc, "4.1 Origen A: Envío de Orden de Compra (OC-PO) desde [4] Compras")
     add_body_p(
         doc,
-        "Cuando el área de abastecimiento emite una Orden de Compra en [4] Compras (heredando automáticamente las condiciones Crédito/Contado de [6] Business Partners) y llega el pedido del proveedor:"
+        "Cuando el área de abastecimiento emite una Orden de Compra en [4] Compras (precargando las condiciones Crédito/Contado de [6] Business Partners con opción editable para esa OC) y llega el pedido del proveedor:"
     )
-    add_numbered_step(doc, 1, "Despacho a Validación Física", "En [4] Compras, sobre la orden en estatus 'Aprobada', el comprador pulsa '📤 Enviar a Bodega (Validación Física)'. El sistema cambia la PO a 'En Validación Bodega' y crea la orden de recepción REC-PO-YYYY-XXX en [3] Inventario.")
-    add_numbered_step(doc, 2, "Cero Impacto Prematuro (Segregación Real)", "En este paso el ERP NO suma inventario, NO crea Cuenta por Pagar [9] y NO genera póliza en [12] Contabilidad. Todo aguarda el conteo real del almacenista en [3] Inventario.")
+    add_numbered_step(doc, 1, "Despacho a Validación Física", "En [4] Compras, sobre la orden en estatus 'Aprobada', el comprador pulsa '📤 Enviar a Bodega (Validación Física)'. El sistema cambia la PO a 'Pendiente Recepción Bodega' y crea la orden de recepción REC-PO-YYYY-XXX en [3] Inventario.")
+    add_numbered_step(doc, 2, "Cero Impacto Prematuro (Segregación Real)", "En este paso el ERP NO suma inventario, NO crea Cuenta por Pagar [9] y NO genera póliza en [12] Contabilidad. Todo aguarda el conteo real del almacenista en [3] Inventario (al pulsar '📦 Validar en Bodega [3] ➔' la tarjeta queda destacada arriba como PASO 1 DE 2 sin abrir el modal de golpe).")
 
     add_heading_2(doc, "4.2 Origen B: Recepción Automática en el Buzón Fiscal DTE Compartido ([4] ↔ [12])")
     add_body_p(
@@ -478,14 +479,14 @@ def build_document():
 
     add_body_p(
         doc,
-        "Una vez que el camión llega a bodega y el equipo realiza el conteo físico contra la factura del proveedor, siga exactamente estos pasos cuando detecte que llegaron menos unidades de las facturadas:"
+        "Una vez que el camión llega a bodega y el equipo realiza el conteo físico contra la orden o factura del proveedor, siga exactamente estos pasos:"
     )
 
     add_numbered_step(
         doc,
         1,
-        "Abrir el Modal de Confirmación",
-        "En la pestaña 'Pendiente Bodega', ubique la factura del proveedor y haga clic en el botón verde '📦 Confirmar Bodega & Kardex'. Se abrirá la ventana 'Confirmación Física de Bodega & Homologación de Kardex'."
+        "Ubicar y Abrir el Modal de Confirmación (PASO 1 DE 2 → PASO 2 DE 2)",
+        "En la pestaña 'Pendiente Bodega' (usando el filtro de origen 'Todos | 🛒 Órdenes OC-PO | 📧 Facturas DTE' si desea aislar las OCs, que aparecen priorizadas arriba), ubique la tarjeta correspondiente y haga clic en '📦 Validar Conteo Físico OC' (para OC-PO) o '📦 Confirmar Bodega & Kardex' (para DTE). Se abrirá la ventana 'Confirmación Física de Bodega & Homologación de Kardex'."
     )
     add_numbered_step(
         doc,
@@ -497,7 +498,7 @@ def build_document():
         doc,
         3,
         "Homologar SKU y Factor de Conversión",
-        "Para cada línea del DTE, verifique que esté vinculada al SKU interno correcto ('🔗 Vincular a SKU Existente') o cree uno al vuelo ('➕ Crear SKU Nuevo en Catálogo'). Confirme el 'Factor Conversión' (por ejemplo, si el proveedor factura 1 fardo F-4 y usted controla unidades sueltas, el factor es 4). Mantenga marcada la casilla '💾 Recordar homologación y factor' para automatizar compras futuras."
+        "Para cada línea del documento, verifique que esté vinculada al SKU interno correcto ('🔗 Vincular a SKU Existente' con buscador predictivo letra a letra) o cree uno al vuelo ('➕ Crear SKU Nuevo en Catálogo'). Confirme el 'Factor Conversión' (por ejemplo, si el proveedor factura 1 fardo F-4 y usted controla unidades sueltas, el factor es 4). Mantenga marcada la casilla '💾 Recordar homologación y factor' para automatizar compras futuras."
     )
     add_numbered_step(
         doc,
@@ -508,14 +509,14 @@ def build_document():
     add_numbered_step(
         doc,
         5,
-        "Verificar la Simulación en Vivo y la Alerta 3-Way Match",
-        "En el panel negro derecho ('📊 Impacto en Kardex (CPP)') confirme el stock final, el nuevo Costo Promedio Ponderado y el aviso ámbar de faltante en cada línea incompleta. Al pie del modal aparecerá el recuadro rojo '🛡️ Control Automático de Faltantes (3-Way Match) Activado' indicando el número de líneas incompletas y el Faltante Neto en dólares."
+        "Verificar la Simulación en Vivo y Marcar la Casilla Obligatoria",
+        "En el panel negro derecho ('📊 Impacto en Kardex (CPP)') confirme el stock final, el nuevo Costo Promedio Ponderado y el aviso ámbar de faltante si aplica. Antes de confirmar, marque obligatoriamente la casilla inferior '☑ Confirmo que revisé y conté físicamente los productos y cantidades en Bodega [3]' (sin marcarla, el botón de confirmación permanece deshabilitado)."
     )
     add_numbered_step(
         doc,
         6,
-        "Confirmar la Recepción Parcial",
-        "Haga clic en el botón '✅ Confirmar Recepción y Actualizar Kardex'. El sistema ejecutará la transacción completa y mostrará un banner de confirmación con el número de póliza 1104-09 y el código de factura CxP retenida."
+        "Confirmar y Revisar el Comprobante Inmediato Post-Confirmación",
+        "Haga clic en '✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad' (OC-PO) o '✅ Confirmar Recepción y Actualizar Kardex' (DTE). El sistema cambia automáticamente la vista a 'Aplicado a Kardex' o 'Parcial (Con Faltante)' (manteniendo visible su documento sin saltar a otros DTEs pendientes) y despliega un comprobante resumen con los folios generados y el acceso directo '💳 Ir a CxP [9]'."
     )
 
     add_callout(
@@ -535,7 +536,7 @@ def build_document():
 
     add_body_p(
         doc,
-        "En el instante en que Bodega [3] confirma una recepción con faltante (Recibido < Pedido/Facturado), ERP NyTEX ejecuta controles atómicos diferenciados según el origen del documento:"
+        "En el instante en que Bodega [3] confirma una recepción (completa o con faltante), ERP NyTEX ejecuta controles atómicos diferenciados según el origen del documento:"
     )
 
     tbl_auto = doc.add_table(rows=1, cols=3)
@@ -545,9 +546,9 @@ def build_document():
         ["Módulo Afectado", "Acción Ejecutada Automáticamente", "Efecto de Control Interno"],
         [
             ["Inventario & Kardex [3]", "Registra movimientos ENTRADA_PO o ENTRADA_DTE únicamente por (Cant. Recibida × Factor Conversión) y calcula el nuevo CPP sobre el costo proporcional recibido. Si una línea recibió 0, no crea entrada de stock.", "Elimina el riesgo de existencias fantasma y mantiene el CPP exacto conforme al Art. 142-A C.T."],
-            ["Bodega & Kardex (Bandeja)", "Cambia el estado a 'Parcial (Con Faltante)' (y en OC-PO actualiza la PO en [4] Compras a 'Recepción Parcial (Backorder)'), desplegando tabla roja con Pedido/Facturado, Recibido y Faltante.", "Visibilidad inmediata y sincronizada en [3] Inventario, [4] Compras y [12] Contabilidad."],
-            ["Contabilidad Central [12]", "• En OC-PO: Emite Póliza de Provisión (Crédito) o Póliza de Egreso (Contado) ÚNICAMENTE por las unidades recibidas (sin requerir 1104-09).\n• En Factura DTE: Asegura 1104-09 'Reclamos a Proveedores' y emite Póliza DEBE 1104-09 / HABER Inventario (1105-xx) por el Faltante Neto.", "Cuadra la cuenta contable de Inventario con el Kardex [3] al centavo sin modificar el DTE fiscal ni el F-07."],
-            ["Cuentas por Pagar [9]", "• En OC-PO: Provisiona CxP únicamente por el monto real recibido (Contado nace 'Liquidada' $0.00).\n• En Factura DTE: Marca la factura como 'En Disputa / Faltante' y calcula Retenido = Faltante Neto × (Total Factura / Subtotal).", "Protege el flujo de caja impidiendo provisionar o pagar mercadería no recibida."],
+            ["Bodega & Kardex (Bandeja)", "Cambia el estado a 'Aplicado a Kardex' o 'Parcial (Con Faltante)' (y en OC-PO actualiza la PO en [4] Compras a 'Recibida en Almacén' o 'Recibida Parcial (Con Faltante)'), mostrando el comprobante post-confirmación.", "Visibilidad inmediata y sincronizada en [3] Inventario, [4] Compras y [12] Contabilidad sin confusión con otros DTEs."],
+            ["Contabilidad Central [12]", "• En OC-PO: Emite Póliza de Provisión (Diario: DEBE 1106-01 + 1108-01 / HABER 2101-01-XX) ÚNICAMENTE por las unidades recibidas — tanto en Crédito como en Contado (Bodega nunca toca bancos).\n• En Factura DTE: Asegura 1104-09 'Reclamos a Proveedores' y emite Póliza DEBE 1104-09 / HABER Inventario (1105-xx) por el Faltante Neto.", "Cuadra la cuenta contable de Inventario con el Kardex [3] al centavo y preserva la conciliación exacta con Tesorería [10]."],
+            ["Cuentas por Pagar [9] & Tesorería [10]", "• En OC-PO: Provisiona CxP SIEMPRE con saldo pendiente real por lo recibido ('Al Corriente' en Crédito o 'Por Vencer / Contado Pago Inmediato' en Contado); solo al ejecutar '💳 Programar Pago' se descuenta el banco en Tesorería [10] y se asienta Póliza de Egreso cancelando 2101-01-XX.\n• En Factura DTE: Marca la factura como 'En Disputa / Faltante' y calcula Retenido = Faltante Neto × (Total Factura / Subtotal).", "Protege el flujo de caja: impide auto-liquidar pagos desde Bodega o pagar mercadería no recibida."],
         ],
     )
 
@@ -583,8 +584,8 @@ def build_document():
 
     add_body_p(doc, "Efectos automáticos del Camino A:", bold_prefix="Resultado en el ERP — ")
     add_bullet(doc, "Kardex [3]: ", "Crea movimiento tipo ENTRADA_FALTANTE_DTE o ENTRADA_PO_COMPLEMENTARIA, suma las unidades convertidas al stock y recalcula el CPP.")
-    add_bullet(doc, "Contabilidad [12]: ", "• En DTE: Genera Póliza de reversión DEBE Inventario (1105-xx) / HABER 1104-09.\n• En OC-PO: Genera Póliza complementaria por el monto adicional recibido (Cargo Inventario + IVA Crédito / Abono Proveedores o Bancos si es Contado).")
-    add_bullet(doc, "Cierre en CxP [9] y [4] Compras: ", "• En DTE: Al completarse el 100%, 1104-09 queda en $0.00 y CxP [9] se libera a 'Al Corriente'.\n• En OC-PO: Incrementa automáticamente el monto de la factura CxP vinculada sin duplicarla y, al llegar al 100%, cambia la PO a 'Recibida en Almacén' y la recepción a 'Aplicado a Kardex'.")
+    add_bullet(doc, "Contabilidad [12]: ", "• En DTE: Genera Póliza de reversión DEBE Inventario (1105-xx) / HABER 1104-09.\n• En OC-PO: Genera Póliza de Provisión complementaria (Diario: Cargo Inventario 1106-01 + IVA Crédito 1108-01 / Abono Subcuenta Auxiliar Proveedor 2101-01-XX).")
+    add_bullet(doc, "Cierre en CxP [9] y [4] Compras: ", "• En DTE: Al completarse el 100%, 1104-09 queda en $0.00 y CxP [9] se libera a 'Al Corriente'.\n• En OC-PO: Incrementa automáticamente el saldo pendiente de la factura CxP vinculada sin duplicarla (manteniendo 'Por Vencer' si es Contado o 'Al Corriente' si es Crédito) y, al llegar al 100%, cambia la PO a 'Recibida en Almacén' y la recepción a 'Aplicado a Kardex'.")
 
     # --- CAMINO B ---
     add_heading_2(doc, "7.2 Camino B (Facturas DTE): El proveedor emite Nota de Crédito DTE-05 ('↩️ Cerrar con Nota de Crédito DTE-05')")

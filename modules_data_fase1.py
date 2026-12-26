@@ -312,12 +312,12 @@ FASE1_MODULES = [
                     "Procedimiento obligatorio para validar físicamente entregas de proveedores en muelle y tratar correctamente las Notas de Crédito (DTE-05):"
                 ),
                 "steps": [
-                    "Ingresar a [3] Inventario (/app/inventario) y pulsar el botón [📦 RECEPCIONES BODEGA (OC & DTE)] o la alerta ámbar superior [📦 Abrir Bandeja de Recepción Física ➔].",
-                    "En el filtro 'Pendiente Bodega', revisar la etiqueta de cada tarjeta: las compras muestran '🛒 Orden de Compra (PO-2026-XXX)' o 'DTE-03/01' con '📥 Entrada Compra (+Stock)'; las notas de crédito muestran 'DTE-05'. Hacer clic en el botón verde [📦 Confirmar Bodega & Kardex] (o [📦 Validar Conteo Físico OC]) a la derecha de la tarjeta.",
-                    "Completar en la barra superior del modal 'Responsable de Bodega', 'Almacén / Bodega Destino' y 'Observaciones de Conteo Físico'.",
+                    "Ingresar a [3] Inventario (/app/inventario) y pulsar el botón [📦 RECEPCIONES BODEGA (OC & DTE)] o la alerta ámbar superior [📦 Abrir Bandeja de Recepción Física ➔]. (Al venir desde Compras [4] vía [📦 Validar en Bodega [3] ➔], la vista mantiene la barra del Workspace y resalta su OC arriba como 'PASO 1 DE 2' sin abrir el modal de golpe).",
+                    "En el filtro 'Pendiente Bodega', utilizar si lo desea el filtro rápido de origen ('Todos | 🛒 Órdenes OC-PO | 📧 Facturas DTE'); las compras OC-PO aparecen siempre priorizadas arriba. Hacer clic en [📦 Validar Conteo Físico OC] (para OC-PO) o [📦 Confirmar Bodega & Kardex] (para DTE).",
+                    "Completar en la barra superior del modal (PASO 2 DE 2) 'Responsable de Bodega', 'Almacén / Bodega Destino' y 'Observaciones de Conteo Físico'.",
                     "Si el documento es una ENTRADA DE COMPRA (OC-PO, DTE-03, DTE-01 o DTE-04): homologar cada línea usando el buscador predictivo 'SKU INTERNO NYTEX *' (escribir cualquier letra, número de SKU o parte del nombre del producto y seleccionar con clic o ↑ ↓ Enter) o pulsar [➕ Crear SKU Nuevo en Catálogo], ajustar el 'Factor Conversión (1 = N unidades)' y digitar en 'Cant. Física Recibida' exactamente lo que llegó al andén (si la entrega es incompleta o no llegó una partida, digitar la cantidad real menor o incluso '0' para activar el control de faltantes 3-Way Match).",
                     "Si el documento es una NOTA DE CRÉDITO (DTE-05) — elegir el camino correcto según su naturaleza: (A) Descuento comercial general no inventariable (ej. 'DCTO.POR VOLUMEN EN COMPRA', pronto pago o bonificación): NO crear un SKU falso; usar el botón [🚫 Omitir Recepción Completa (No Inventariable)] en el aviso automático del modal (o [Omitir] en la tarjeta), ya que [12] Contabilidad y [9] CxP ya aplicaron la rebaja financiera. (B) Descuento aplicable al costo de un producto existente sin mover unidades: elegir arriba [💲 Solo Descuento / Ajuste de Precio (Sin mover unidades)], buscar y vincular el SKU real existente y confirmar (solo ajusta el CPP). (C) Devolución física real de mercadería al proveedor: elegir [↩️ Devolución Física de Mercadería], vincular el SKU existente y digitar en 'Cant. Física a Devolver' una cantidad estrictamente mayor a '0' (requiere stock suficiente en Kardex).",
-                    "Revisar la simulación en vivo en la tarjeta oscura 'IMPACTO EN KARDEX (CPP)' y hacer clic en [✅ Confirmar Recepción y Actualizar Kardex] (o [✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad]). Si falta homologar algún SKU o hay una inconsistencia, el modal mostrará una alerta roja directa encima del botón indicando exactamente la línea a corregir."
+                    "Revisar la simulación en vivo en 'IMPACTO EN KARDEX (CPP)', marcar la casilla obligatoria [☑ Confirmo que revisé y conté físicamente los productos y cantidades en Bodega [3]] (sin marcarla el botón queda deshabilitado) y pulsar [✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad] (o [✅ Confirmar Recepción y Actualizar Kardex]). Al finalizar, la vista cambia automáticamente a 'Aplicado a Kardex' (o 'Parcial') mostrando el comprobante verde post-confirmación con los folios generados y el acceso directo [💳 Ir a CxP [9]] — provisionando siempre el saldo pendiente (incluso en OC al Contado) hasta su pago real en Tesorería [10]."
                 ],
                 "table": {
                     "widths": [1.7, 1.8, 1.3, 1.7],
@@ -420,10 +420,10 @@ FASE1_MODULES = [
         "entities": "Órdenes de Compra (PO-2026-XXX), Partidas de Insumos, Recepciones en Bodega (REC-PO), Buzón DTE Compartido (JSON/PDF), Facturas CxP y Pólizas Contables",
         "routes": "/app/compras, /app/workspace?phase=4&mod=compras, /app/circuito-fase1",
         "interconnections_summary": (
-            "• [6] Business Partners: Hereda automáticamente el expediente del proveedor y sus condiciones de plazo comercial (Crédito 30/45 días o Contado) al emitir cada Orden de Compra.\n"
-            "• [3] Inventario / Bodega: Flujo obligatorio de 2 pasos — Compras envía la OC a la bandeja '📦 RECEPCIONES BODEGA (OC & DTE)' y solo cuando Bodega valida físicamente las cantidades se incrementan existencias y Costo Promedio Ponderado.\n"
-            "• [12] Contabilidad (Buzón DTE Compartido): Ambos módulos operan el mismo Buzón DTE de correo IMAP / carga JSON-PDF con sincronización en tiempo real y bloqueo anti-duplicidad (HTTP 409) para jamás duplicar pólizas ni cantidades.\n"
-            "• [9] CxP: Genera automáticamente la deuda (o factura liquidada si es al contado) únicamente por lo validado en Bodega o contabilizado en el Buzón DTE."
+            "• [6] Business Partners: Buscador predictivo letra a letra / número a número (nombre, código o NIT) que precarga automáticamente las condiciones de pago del proveedor (Crédito 15/30/45/60/90 días o Contado), siendo además editables por cada Orden de Compra.\n"
+            "• [3] Inventario / Bodega: Flujo obligatorio de 2 pasos con segregación estricta — Compras envía la OC a '📦 RECEPCIONES BODEGA (OC & DTE)', Bodega ve la tarjeta destacada (PASO 1 DE 2), valida cantidades con casilla obligatoria de conteo físico (PASO 2 DE 2) y recibe comprobante inmediato con enlace directo a CxP [9].\n"
+            "• [12] Contabilidad (Buzón DTE Compartido): Ambos módulos operan el mismo Buzón DTE de correo IMAP / carga JSON-PDF con sincronización en tiempo real y bloqueo anti-duplicidad (HTTP 409). Al validar una OC en Bodega se asienta Póliza de Provisión (Diario) a la subcuenta auxiliar del proveedor (2101-01-XX).\n"
+            "• [9] CxP & [10] Tesorería: Al confirmar Bodega una OC (sea Crédito o Contado), CxP [9] provisiona SIEMPRE el saldo pendiente real ('Al Corriente' en Crédito o 'Por Vencer' / 'Contado (Pago Inmediato)' en Contado). Bodega nunca auto-liquida pagos ni toca bancos: solo Finanzas/Tesorería [10] dispersa fondos mediante '💳 Programar Pago', cancelando la subcuenta 2101-01-XX."
         ),
         "toc": [
             "1. Definición, Objetivos y Función del Módulo [4] en el Circuito Procure-to-Pay (P2P)",
@@ -432,59 +432,63 @@ FASE1_MODULES = [
             "4. Procedimiento Operativo N° 1: Creación y Emisión de Orden de Compra (PO)",
             "5. Procedimiento Operativo N° 2: Flujo de 2 Pasos — Envío a Bodega [3] y Validación Física (Completa o Parcial)",
             "6. Procedimiento Operativo N° 3: Buzón DTE de Proveedores en Compras [4] (Correo IMAP, Carga JSON/PDF y Anti-Duplicidad)",
-            "7. Tratamiento Transaccional: Compras a Crédito vs. Compras al Contado y Facturas de Reventa",
-            "8. Matriz de Integración con [3] Inventario, [6] Business Partners, [9] CxP y [12] Contabilidad",
+            "7. Tratamiento Transaccional: Compras a Crédito vs. Compras al Contado y Dispersión Real en CxP / Tesorería",
+            "8. Matriz de Integración con [3] Inventario, [6] Business Partners, [9] CxP, [10] Tesorería y [12] Contabilidad",
             "9. Políticas de Segregación de Funciones, Control Anti-Duplicidad y Gobernanza"
         ],
         "executive_summary": (
             "El Módulo [4] NyTEX Compras & Abastecimiento gestiona el ciclo de aprovisionamiento completo dentro del circuito "
             "Procure-to-Pay (P2P), integrando en tiempo real las compras con Proveedores ([6] Business Partners), Recepción Física "
-            "en Almacenes e Inventarios ([3] Bodega & Kardex), Finanzas ([9] CxP) y Contabilidad automática ([12]).\n\n"
+            "en Almacenes e Inventarios ([3] Bodega & Kardex), Finanzas ([9] CxP y [10] Tesorería) y Contabilidad automática ([12]).\n\n"
             "Incorpora dos pilares modernos de control interno: (1) Segregación estricta de funciones en 2 pasos, donde Compras "
-            "envía la Orden de Compra a Bodega [3] para conteo físico real antes de mover inventario o generar pasivos; y "
+            "envía la Orden de Compra a Bodega [3] para conteo físico real (con verificación física obligatoria y comprobante "
+            "post-confirmación) antes de mover inventario o generar pasivos pendientes en CxP [9]; y "
             "(2) el Buzón DTE de Proveedores integrado directamente en Compras —compartido al 100% con Contabilidad [12]— con "
             "protección anti-duplicidad infalible para recibir facturas electrónicas JSON/PDF desde el correo sin duplicar registros."
         ),
         "purpose_detail": (
             "El módulo asegura que toda adquisición esté respaldada por una Orden de Compra autorizada o por un Documento "
-            "Tributario Electrónico (DTE) fiscalmente validado. Al heredar automáticamente las condiciones de pago registradas "
-            "en Business Partners [6], evita errores de captura en plazos de crédito y vencimientos.\n\n"
-            "Gracias al enlace bidireccional con [3] Inventario y [12] Contabilidad, tanto el departamento de Compras como el "
-            "equipo Contable pueden sincronizar el correo IMAP receptor o cargar archivos DTE con la certeza matemática de que "
-            "ningún comprobante podrá contabilizarse dos veces."
+            "Tributario Electrónico (DTE) fiscalmente validado. Al precargar automáticamente las condiciones de pago registradas "
+            "en Business Partners [6] (con opción de ajustarlas para una OC específica) y ofrecer buscadores predictivos letra a "
+            "letra y número a número para proveedores e insumos, agiliza la emisión sin sacrificar control interno.\n\n"
+            "Gracias al enlace bidireccional con [3] Inventario, [9] CxP y [12] Contabilidad (manteniendo siempre la navegación "
+            "dentro del Workspace Integrado), tanto Compras como Contabilidad pueden sincronizar el correo IMAP receptor o cargar "
+            "archivos DTE con la certeza matemática de que ningún comprobante podrá contabilizarse dos veces ni pagarse sin "
+            "dispersión real en Tesorería [10]."
         ),
         "without_module_impact": (
             "Prescindir de un módulo de compras con segregación de funciones y control anti-duplicidad ocasiona:\n"
             "1. Existencias fantasma y pagos indebidos cuando compras da por recibida mercancía que Bodega no contó físicamente.\n"
-            "2. Doble contabilización de facturas DTE cuando Compras y Contabilidad procesan el mismo correo de forma aislada.\n"
-            "3. Compras desorganizadas sin control de precios ni vencimientos reales frente a proveedores.\n"
-            "4. Falta de trazabilidad entre lo ordenado (PO), lo recibido en andén (Kardex) y lo facturado (DTE/CxP)."
+            "2. Descuadres bancarios si Bodega marca como pagadas compras de contado sin pasar por dispersión real en Tesorería [10].\n"
+            "3. Doble contabilización de facturas DTE cuando Compras y Contabilidad procesan el mismo correo de forma aislada.\n"
+            "4. Falta de trazabilidad entre lo ordenado (PO), lo recibido en andén (Kardex), lo provisionado (CxP) y lo pagado (Tesorería)."
         ),
         "ecosystem_context": (
             "Dentro del Ecosistema de Integración Transaccional en Tiempo Real, [4] Compras opera en sincronía viva con [3] Inventario "
-            "(validación física), [6] Business Partners (datos maestros y condiciones de pago), [9] CxP (programación de pagos) "
-            "y [12] Contabilidad (pólizas automáticas cuadradas y Buzón DTE compartido)."
+            "(validación física obligatoria), [6] Business Partners (datos maestros y condiciones de pago), [9] CxP (provisión de saldo "
+            "pendiente Crédito y Contado), [10] Tesorería (dispersión bancaria real) y [12] Contabilidad (pólizas automáticas cuadradas y Buzón DTE compartido)."
         ),
         "circuit_diagram": (
             "+---------------------------------------------------------------------------------------------------+\n"
-            "|            CIRCUITO P2P CON SEGREGACIÓN DE FUNCIONES Y BUZÓN DTE COMPARTIDO                       |\n"
+            "|       CIRCUITO P2P CON SEGREGACIÓN DE FUNCIONES (COMPRAS ➔ BODEGA ➔ CxP ➔ TESORERÍA)            |\n"
             "+---------------------------------------------------------------------------------------------------+\n"
-            "|  VÍA A (OC): [4] Crear PO ➔ [4] Enviar a Bodega ➔ [3] Conteo Físico Bodega ➔ [3] Kardex (CPP)    |\n"
-            "|                                                        └─> [9] CxP + [12] Póliza (Solo recibido)  |\n"
+            "|  VÍA A (OC): [4] Crear PO ➔ [4] Enviar a Bodega ➔ [3] Conteo Físico (Paso 1 y Paso 2)            |\n"
+            "|               └─> [3] Kardex (CPP) + [12] Póliza Provisión (2101-01-XX) + [9] CxP Pendiente      |\n"
+            "|                   └─> [9] CxP 'Programar Pago' ➔ [10] Tesorería (-Banco) + [12] Póliza Egreso    |\n"
             "|  VÍA B (DTE): Correo IMAP / JSON-PDF en [4] Compras ó [12] Contabilidad (Anti-Duplicidad UUID)    |\n"
             "|               └─> [12] Póliza + [9] CxP + [3] Bandeja Bodega (Cruce automático contra OC previa)  |\n"
             "+---------------------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
-            "La pantalla principal (/app/compras) presenta la insignia oficial 'Módulo [4] NyTEX Compras & Abastecimiento', "
-            "accesos rápidos a [📦 Recepciones Bodega [3]] (con contador de órdenes esperando conteo), [Ver CxP Proveedores [9]], "
-            "[Ver Contabilidad [12]] y el botón azul [+ NUEVA ORDEN DE COMPRA (PO)].\n\n"
+            "La pantalla principal (/app/compras o dentro del Workspace Integrado) presenta la insignia oficial 'Módulo [4] NyTEX Compras & Abastecimiento', "
+            "accesos rápidos que preservan la barra lateral del Workspace hacia [📦 Recepciones Bodega [3]] (con contador de órdenes esperando conteo), "
+            "[Ver CxP Proveedores [9]], [Ver Contabilidad [12]] y el botón azul [+ NUEVA ORDEN DE COMPRA (PO)].\n\n"
             "Debajo de la cabecera se organizan dos pestañas operativas sincronizadas en vivo:\n"
             "• Pestaña 1 — [🛒 Órdenes de Compra (PO)]: 4 tarjetas KPI (Órdenes Emitidas, En Tránsito / Bodega, Validadas en Almacén y Monto Total Compras), "
             "aviso de Segregación de Funciones 3-Way Match y tabla de órdenes con acciones de circuito y visor de Partidas/Póliza.\n"
             "• Pestaña 2 — [📥 Buzón DTE Correo (Proveedores)]: Consola completa del Buzón Fiscal compartida con [12] Contabilidad "
             "(configuración IMAP, carga múltiple JSON/PDF, sincronización en vivo, simulador 11 DTE MH, cuarentena, reglas y sub-pestaña Bodega & Kardex).\n"
-            "Todas las acciones muestran una notificación flotante fija en la esquina inferior derecha (idéntica a Contabilidad [12]) visible en cualquier punto del scroll."
+            "Todas las acciones muestran una notificación flotante fija en la esquina inferior derecha (idéntica a Contabilidad [12] e Inventario [3]) visible en cualquier punto del scroll."
         ),
         "kpi_table": {
             "widths": [2.2, 1.8, 2.5],
@@ -500,8 +504,8 @@ FASE1_MODULES = [
             {
                 "title": "Creación y Emisión de Orden de Compra (PO)",
                 "callout": {
-                    "title": "CONDICIONES DE PAGO HEREDADAS AUTOMÁTICAMENTE DE BUSINESS PARTNERS [6]",
-                    "text": "El modal solicita únicamente Proveedor y Fecha Prometida de Entrega: el plazo de crédito (ej. Crédito 30 días o Contado) se toma automáticamente del expediente maestro del proveedor en Business Partners [6] para evitar errores de digitación.",
+                    "title": "BUSCADOR PREDICTIVO Y CONDICIONES DE PAGO EDITABLES POR OC",
+                    "text": "Tanto el selector de Proveedor como los selectores de Insumos/SKU integran búsqueda predictiva instantánea letra a letra y número a número (por nombre, código, NIT o categoría). Al elegir proveedor, 'Condiciones de Pago' se precarga automáticamente desde Business Partners [6], pero puede ajustarse libremente para esa Orden de Compra puntual (Contado, Crédito 15/30/45/60/90 días).",
                     "bg": "F0FDF4", "border": "10B981"
                 },
                 "description": (
@@ -509,29 +513,31 @@ FASE1_MODULES = [
                 ),
                 "steps": [
                     "En la pestaña [🛒 Órdenes de Compra (PO)], hacer clic en el botón superior derecho [+ NUEVA ORDEN DE COMPRA (PO)].",
-                    "Seleccionar el 'PROVEEDOR (BUSINESS PARTNER)' del menú desplegable y verificar la condición de pago mostrada automáticamente debajo del selector.",
+                    "En 'PROVEEDOR (BUSINESS PARTNER)', abrir el buscador predictivo y escribir cualquier letra o número (nombre, código BP/PRV o NIT) para filtrar y seleccionar al proveedor (con clic o teclas ↑ ↓ Enter).",
+                    "Revisar el campo 'CONDICIONES DE PAGO': el sistema precarga automáticamente el plazo maestro del Business Partner [6] (mostrando debajo la referencia del proveedor), y permite cambiarlo para esa OC puntual (Contado Pago Inmediato, Crédito 15 días, Neto 30 días, Crédito 45/60/90 días).",
                     "Seleccionar la 'FECHA PROMETIDA DE ENTREGA' en el calendario.",
-                    "En 'INSUMOS Y MATERIAS PRIMAS A SOLICITAR', elegir cada SKU del catálogo (precarga descripción y costo de referencia), digitar Cantidad y verificar/ajustar el Costo Unitario ($). Use [+ Agregar Insumo] para añadir múltiples líneas o [✕] para retirar una fila.",
+                    "En 'INSUMOS Y MATERIAS PRIMAS A SOLICITAR', usar el buscador predictivo de SKU (escribiendo código, número o nombre del insumo; precarga descripción y costo de referencia), digitar Cantidad y verificar/ajustar el Costo Unitario ($). Use [+ Agregar Insumo] para añadir múltiples líneas o [✕] para retirar una fila.",
                     "Revisar el resumen financiero automático (Subtotal, IVA 13% y Total en USD) y hacer clic en [Emitir Orden de Compra].",
-                    "La orden queda registrada con folio consecutivo (ej. PO-2026-003) en estado azul 'Aprobada' sin afectar aún inventario ni contabilidad."
+                    "La orden queda registrada con folio consecutivo (ej. PO-2026-006) en estado azul 'Aprobada' sin afectar aún inventario, CxP ni contabilidad."
                 ]
             },
             {
-                "title": "Flujo en 2 Pasos: Envío a Bodega [3] y Validación Física (Completa o Parcial)",
+                "title": "Flujo en 2 Pasos: Envío a Bodega [3], Conteo Físico Obligatorio y Pago Real en CxP [9]",
                 "callout": {
-                    "title": "SEGREGACIÓN DE FUNCIONES: COMPRAS ENVÍA, BODEGA VALIDA",
-                    "text": "Al hacer clic en '📤 Enviar a Bodega (Validación Física)', el stock, la CxP y la Contabilidad permanecen intactos hasta que el Jefe de Bodega cuente físicamente los bultos en [3] Inventario.",
+                    "title": "SEGREGACIÓN ESTRICTA: COMPRAS ENVÍA ➔ BODEGA VALIDA ➔ CxP/TESORERÍA PAGA",
+                    "text": "Al pulsar '📤 Enviar a Bodega (Validación Física)', ni el inventario, ni CxP ni Contabilidad cambian aún. Cuando Bodega confirma físicamente (tras marcar la casilla obligatoria de verificación física), tanto las compras a Crédito como las de Contado generan su pasivo pendiente en CxP [9] sin marcarse liquidadas: solo Finanzas/Tesorería [10] ejecuta el desembolso bancario real.",
                     "bg": "EFF6FF", "border": "2563EB"
                 },
                 "description": (
-                    "Cuando la orden está aprobada y el proveedor despacha el pedido hacia la empresa:"
+                    "Secuencia completa y auditada desde el despacho de la orden hasta su validación física y pago efectivo:"
                 ),
                 "steps": [
-                    "En la tabla de Órdenes de Compra, localizar la orden en estado 'Aprobada' y hacer clic en [📤 Enviar a Bodega (Validación Física)].",
-                    "La orden cambia inmediatamente a estado ámbar 'Pendiente Recepción Bodega' con su código de recepción (ej. REC-PO-2026-XXXX) y aparece una notificación flotante con el botón [📦 Ir a Validar en Bodega [3] ➔].",
-                    "El Jefe de Bodega ingresa a [3] Inventario → [📦 RECEPCIONES BODEGA (OC & DTE)] (o pulsa [📦 Validar en Bodega [3] ➔]), cuenta físicamente las unidades recibidas y confirma el ingreso.",
-                    "Si Bodega confirma el 100%: el Kardex suma las unidades con CPP, se crea la factura en CxP [9], se asienta la Póliza Contable [12] y en [4] Compras la OC cambia a 'Recibida en Almacén' mostrando el folio CxP y el botón [📑 POL-...] para auditar el asiento.",
-                    "Si Bodega reporta un faltante físico: la OC pasa a estado rojo 'Recibida Parcial (Con Faltante)', provisionando en CxP y Contabilidad únicamente lo que sí llegó, y habilitando el botón [⚠️ Resolver Faltante en Bodega] para recibir el resto luego o cerrar el backorder."
+                    "Paso 1 (En Compras [4]): Localizar la orden en estado 'Aprobada' y pulsar [📤 Enviar a Bodega (Validación Física)]. La orden cambia a estado ámbar 'Pendiente Recepción Bodega' con folio de recepción (REC-PO-2026-XXXX) y botón [📦 Validar en Bodega [3] ➔]. Aún no hay cambios en stock, CxP ni contabilidad.",
+                    "Paso 2 — Llegada a Bodega [3] (PASO 1 DE 2): Al hacer clic en [📦 Validar en Bodega [3] ➔] (manteniendo el menú del Workspace Integrado), el sistema abre [3] Inventario → 'Bandeja de Recepciones Bodega' con su OC resaltada en primer lugar (borde ámbar y guía 'PASO 1 DE 2') y filtro de origen ('Todos | 🛒 Órdenes OC-PO | 📧 Facturas DTE'), sin abrir el modal de golpe para evitar confirmaciones accidentales.",
+                    "Paso 3 — Conteo Físico Obligatorio (PASO 2 DE 2): El Jefe de Bodega pulsa [📦 Validar Conteo Físico OC], revisa en andén los productos, ajusta 'Cant. Física Recibida' si llegó incompleto, marca la casilla obligatoria [☑ Confirmo que revisé y conté físicamente los productos y cantidades en Bodega [3]] (sin marcarla el botón permanece deshabilitado) y pulsa [✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad].",
+                    "Paso 4 — Comprobante Inmediato Post-Confirmación: Al concluir, la bandeja cambia automáticamente a 'Aplicado a Kardex' (o 'Parcial (Con Faltante)') manteniendo visible su propia OC recién validada (sin saltar a otros DTE pendientes) y despliega un comprobante verde con unidades ingresadas al Kardex, folio CxP generado, póliza contable y el botón directo [💳 Ir a CxP [9]].",
+                    "Paso 5 — Impacto según entrega: Si llegó el 100%, la OC pasa a 'Recibida en Almacén' con Kardex (CPP), Póliza de Provisión (Diario contra 2101-01-XX) y pasivo pendiente en CxP [9]. Si hubo faltante, la OC pasa a 'Recibida Parcial (Con Faltante)' provisionando ÚNICAMENTE lo recibido y habilitando [⚠️ Resolver Faltante en Bodega].",
+                    "Paso 6 — Pago Real en CxP [9] / Tesorería [10]: En [9] CxP, las OC a Crédito aparecen como 'Al Corriente' y las OC de Contado aparecen como 'Por Vencer' con etiqueta 'Contado (Pago Inmediato)' y saldo íntegro pendiente. Solo cuando Finanzas pulsa [💳 Programar Pago] se descuenta el banco en Tesorería [10], se emite la Póliza de Egreso debitando la misma subcuenta 2101-01-XX y la factura pasa a 'Pagada'."
                 ]
             },
             {
@@ -548,7 +554,7 @@ FASE1_MODULES = [
                     "Hacer clic en la pestaña [📥 Buzón DTE Correo (Proveedores)] dentro del Módulo [4] Compras.",
                     "Si aún no está configurado el correo receptor, pulsar [✉️ Configurar Correo Receptor] para enlazar la cuenta IMAP (Gmail, Outlook, Yahoo o servidor propio); la configuración es compartida automáticamente con Contabilidad [12].",
                     "Pulsar [🔄 Sincronizar Correo IMAP] para leer las facturas nuevas llegadas al correo, o usar [📎 Subir JSON / PDF DTE] para cargar uno o múltiples archivos directamente. Al concluir aparecerá la notificación flotante verde en la esquina inferior derecha con el resumen exacto.",
-                    "Cada DTE válido se clasifica automáticamente (Inventario vs. Gasto), genera su pasivo en CxP [9] (o egreso directo si es al Contado), asienta su póliza cuadrada en Contabilidad [12], muestra la insignia de origen [📍 Compras [4]] y envía los ítems inventariables a la sub-pestaña [📦 Bodega & Kardex].",
+                    "Cada DTE válido se clasifica automáticamente (Inventario vs. Gasto), genera su registro en CxP [9], asienta su póliza cuadrada en Contabilidad [12], muestra la insignia de origen [📍 Compras [4]] y envía los ítems inventariables a la sub-pestaña [📦 Bodega & Kardex].",
                     "Control Anti-Duplicidad: Si un DTE ya fue cargado o sincronizado desde Contabilidad [12] (o desde Compras [4]), cualquier intento repetido —incluso con UUID en minúsculas o doble clic en Cuarentena— es bloqueado al instante con alerta roja (HTTP 409) indicando qué módulo, póliza y CxP ya lo registró.",
                     "Cruce preventivo contra OC: Si llega un DTE que hace referencia a una Orden de Compra (ej. PO-2026-002) que ya fue validada y contabilizada por Bodega, el sistema lo retiene automáticamente en 'Cuarentena' con aviso explícito para evitar doble contabilización."
                 ]
@@ -556,32 +562,34 @@ FASE1_MODULES = [
         ],
         "governance_text": (
             "NyTEX aplica segregación de funciones técnica a nivel de base de datos: Compras [4] emite la orden y la despacha "
-            "a recepción, Bodega [3] valida el conteo físico real antes de generar stock y pasivos, y el Buzón DTE compartido "
-            "entre Compras [4] y Contabilidad [12] garantiza unicidad absoluta por Código de Generación (UUID) y Número de Control."
+            "a recepción, Bodega [3] valida el conteo físico real (con verificación obligatoria) antes de generar stock y "
+            "provisión de pasivo, CxP [9] / Tesorería [10] ejecuta el desembolso bancario real (tanto en Crédito como en Contado), "
+            "y el Buzón DTE compartido entre Compras [4] y Contabilidad [12] garantiza unicidad absoluta por UUID y Número de Control."
         ),
         "rbac_table": {
             "widths": [1.8, 1.6, 3.1],
             "headers": ["Rol en Compras", "Permisos Asignados", "Restricciones de Gobernanza"],
             "data": [
-                ["Comprador / Abastecimiento", "Emitir OC, Enviar a Bodega [3], Sincronizar Buzón DTE", "No puede sumar existencias físicas sin validación de Bodega [3]."],
-                ["Jefe de Bodega [3]", "Contar físicamente OC/DTE, Confirmar Kardex, Resolver Faltantes", "Valida cantidades reales; no emite ni altera órdenes de compra."],
-                ["Contador / Auditor [12]", "Operar Buzón DTE Compartido, Aprobar Cuarentena, Auditar Pólizas", "Bloqueo anti-duplicidad compartido evita doble contabilización."],
-                ["Analista CxP / Tesorería", "Programar Pagos, Respetar Retenciones 3-Way Match", "Solo dispersa pagos por cantidades validadas y sin disputa."]
+                ["Comprador / Abastecimiento", "Emitir OC (con condición editable), Enviar a Bodega [3], Sincronizar Buzón DTE", "No puede sumar existencias físicas ni crear pasivos sin validación de Bodega [3]."],
+                ["Jefe de Bodega [3]", "Contar físicamente OC/DTE (con check obligatorio), Confirmar Kardex, Resolver Faltantes", "Valida cantidades reales; no emite órdenes de compra ni auto-liquida pagos bancarios."],
+                ["Contador / Auditor [12]", "Operar Buzón DTE Compartido, Aprobar Cuarentena, Auditar Pólizas 2101-01-XX", "Bloqueo anti-duplicidad compartido evita doble contabilización."],
+                ["Analista CxP / Tesorería", "Programar y Dispersar Pagos (Crédito y Contado), Respetar Retenciones 3-Way Match", "Único responsable de descontar bancos en Tesorería [10] y cerrar pasivos."]
             ]
         },
         "golden_rules": (
-            "1. Cero auto-recepción en Compras: Toda OC debe pasar por validación física en Bodega [3] antes de afectar Kardex, CxP y Contabilidad.\n"
+            "1. Cero auto-recepción en Compras: Toda OC debe pasar por validación física explícita en Bodega [3] (marcando la casilla de conteo físico) antes de afectar Kardex, CxP y Contabilidad.\n"
             "2. Unicidad fiscal garantizada: Un mismo DTE (UUID / Número de Control) jamás puede contabilizarse dos veces aunque se opere desde Compras [4] y Contabilidad [12].\n"
-            "3. Contado vs. Crédito: Las compras al contado liquidan banco e IVA acreditable al instante (saldo CxP $0.00); las compras a crédito programan su vencimiento según Business Partners [6]."
+            "3. Contado vs. Crédito con Segregación Financiera: Bodega [3] nunca marca pagada una OC ni afecta bancos. Las OC de Contado nacen en CxP [9] como 'Por Vencer' (Contado Pago Inmediato, 0 días, saldo íntegro pendiente) y las de Crédito como 'Al Corriente' (15/30/45/60/90 días); ambas se liquidan únicamente cuando Finanzas ejecuta [💳 Programar Pago] desde CxP [9] / Tesorería [10], cancelando la misma subcuenta auxiliar 2101-01-XX."
         ),
         "integration_table": {
             "widths": [1.4, 1.8, 1.3, 2.0],
             "headers": ["Módulo Origen", "Evento Disparador", "Módulo Destino", "Impacto Operativo y Contable"],
             "data": [
-                ["[4] Compras", "Enviar OC a Bodega", "[3] Inventario", "Encola OC en 'Pendiente Bodega' (REC-PO) esperando conteo físico real."],
-                ["[3] Inventario", "Validación Física OC", "[4] / [9] / [12]", "Actualiza Kardex (CPP), crea CxP y Póliza solo por lo recibido y actualiza estado de la OC."],
+                ["[4] Compras", "Enviar OC a Bodega", "[3] Inventario", "Encola OC en 'Pendiente Bodega' (REC-PO) resaltada como PASO 1 DE 2 sin alterar stock ni finanzas."],
+                ["[3] Inventario", "Validación Física OC (Check Obligatorio)", "[4] / [9] / [12]", "Actualiza Kardex (CPP), asienta Póliza Diario (2101-01-XX), crea CxP pendiente ('Por Vencer' si Contado / 'Al Corriente' si Crédito) y muestra comprobante post-confirmación."],
+                ["[9] CxP", "Programar Pago (Crédito o Contado)", "[10] Tesorería & [12]", "Descuenta cuenta bancaria real en Tesorería [10], asienta Póliza de Egreso (DEBE 2101-01-XX / HABER 1101-*) y marca la factura 'Pagada'."],
                 ["[4] Compras", "Buzón DTE (IMAP / JSON)", "[12] Contab. & [9] CxP", "Contabiliza DTE al instante con control anti-duplicidad compartido y trazabilidad '📍 Compras [4]'."],
-                ["[6] Partners", "Expediente Proveedor", "[4] Compras", "Hereda NIT, subcuenta contable 2101-xx y plazo de pago automáticamente."]
+                ["[6] Partners", "Expediente Proveedor", "[4] Compras", "Hereda NIT, subcuenta contable 2101-01-XX y plazo de pago sugerido (editable en la OC)."]
             ]
         }
     },
@@ -792,9 +800,9 @@ FASE1_MODULES = [
             "empresa con sus proveedores y prestadores de servicios. Se integra nativamente con la validación física en "
             "[3] Inventario / Bodega para Órdenes de Compra (OC-PO) y con el Buzón Fiscal Automático DTE compartido entre "
             "[4] Compras y [12] Contabilidad, evitando que jamás se provisione o pague mercadería no recibida o facturada dos veces.\n\n"
-            "Distingue automáticamente compras a Crédito (saldo pendiente con fecha de vencimiento heredada de [6] Business Partners) "
-            "frente a compras al Contado (registradas como 'Liquidada' con saldo $0.00 vinculadas al egreso inmediato), protege el "
-            "flujo de caja reteniendo montos en disputa 3-Way Match y alimenta la proyección de liquidez en [10] Tesorería."
+            "Distingue claramente compras a Crédito (estado 'Al Corriente' con días de vencimiento) frente a OC de Contado "
+            "(estado 'Por Vencer' con etiqueta 'Contado (Pago Inmediato)' y saldo íntegro pendiente hasta su dispersión bancaria "
+            "real en [10] Tesorería), protege el flujo de caja reteniendo montos en disputa 3-Way Match y sincroniza en vivo con [12] Contabilidad."
         ),
         "purpose_detail": (
             "El módulo centraliza todas las deudas de la empresa en una sola bandeja de control con blindaje anti-duplicidad en "
@@ -802,9 +810,11 @@ FASE1_MODULES = [
             "eliminando facturas traspapeladas o dobles pagos a un mismo proveedor.\n\n"
             "Cuando una Orden de Compra (OC-PO) se despacha desde [4] Compras, NO genera cuenta por pagar sino hasta que [3] Bodega "
             "efectúa el conteo físico real (provisionando únicamente el monto recibido, y actualizando incrementalmente si llegan "
-            "entregas complementarias). Cuando ingresa un DTE con faltante físico en bodega, CxP marca la factura como 'En Disputa / "
-            "Faltante', bloquea el pago del importe faltante con su IVA proporcional (🔒 Retenido) y limita cualquier pago parcial "
-            "al 'Máximo liberable' (Saldo − Retenido) hasta que el proveedor reponga el producto o emita Nota de Crédito (DTE-05)."
+            "entregas complementarias). Por estricta segregación de funciones, Bodega [3] nunca marca pagada una OC (ni siquiera al "
+            "Contado): todo desembolso bancario se ejecuta desde CxP [9] / Tesorería [10], cancelando exactamente la subcuenta "
+            "auxiliar 2101-01-XX del proveedor. Cuando ingresa un DTE con faltante físico en bodega, CxP marca la factura como "
+            "'En Disputa / Faltante', bloquea el pago del importe faltante con su IVA proporcional (🔒 Retenido) y limita cualquier "
+            "pago parcial al 'Máximo liberable' (Saldo − Retenido) hasta que el proveedor reponga el producto o emita Nota de Crédito (DTE-05)."
         ),
         "without_module_impact": (
             "No contar con un módulo de Cuentas por Pagar integrado con Bodega y Buzón DTE produce:\n"
@@ -825,16 +835,16 @@ FASE1_MODULES = [
             "+-----------------------------------------------------------------------------------------------+\n"
             "| [4] OC / BUZÓN DTE ➔ [3] CONTEO BODEGA ➔ [9] PROVISIÓN & RETENCIÓN ➔ [9/10] DISPERSIÓN PAGO  |\n"
             "|  - Anti-duplicidad    - Recibido real      - Crédito: Al Corriente     - Máx. liberable       |\n"
-            "|  - Plazo desde BP[6]  - Parcial/Backorder  - Faltante: 🔒 En Disputa   - Contado: Liquidada   |\n"
-            "|                       - Póliza solo real   - Retenciones IVA / Renta   - Póliza Egreso [12]   |\n"
+            "|  - Plazo editable     - Check obligatorio  - Contado: Por Vencer (0d)  - Descuenta Banco [10] |\n"
+            "|                       - Póliza Diario 2101 - Faltante: 🔒 En Disputa   - Egreso 2101-01-XX    |\n"
             "+-----------------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
-            "La consola de CxP (/app/cxp) presenta KPIs en tiempo real de Pasivos Totales ($), Pasivos Vencidos ($), "
-            "Facturas En Disputa / Retenidas ($), Pagos Programados de la Semana y Días Promedio de Pago (DPO). "
-            "Incluye filtros por estado (Al Corriente, En Disputa / Faltante, Parcial, Liquidada, Vencida), proveedor, "
-            "tipo de documento (OC-PO, DTE-03, DTE-01, DTE-14, DTE-05) y origen del registro, mostrando en cada fila con "
-            "disputa el badge rojo [🔒 Retenido: $X.XX] y el monto máximo liberable seguro."
+            "La consola de CxP (/app/cxp) presenta KPIs en tiempo real sincronizados automáticamente (vía BroadcastChannel) de "
+            "Pasivos Totales ($), Pasivos Vencidos ($), Facturas En Disputa / Retenidas ($), Pagos Programados de la Semana y "
+            "Días Promedio de Pago (DPO). Incluye filtros por estado (Todos, Al Corriente, Por Vencer, En Disputa / Faltante, "
+            "Vencida, Pagada/Liquidada), buscador predictivo de proveedor, etiqueta 'Contado (Pago Inmediato)' para plazos de "
+            "0 días, canal de origen ('Compras [4] → Bodega [3]') y badge rojo [🔒 Retenido: $X.XX] en disputas."
         ),
         "kpi_table": {
             "widths": [2.2, 1.8, 2.5],
@@ -850,20 +860,20 @@ FASE1_MODULES = [
             {
                 "title": "Provisión Automática desde OC Validada en Bodega [3], Buzón DTE y Registro Manual",
                 "callout": {
-                    "title": "ORIGEN AUDITADO Y CONDICIONES CRÉDITO VS. CONTADO",
-                    "text": "Las Órdenes de Compra (OC-PO) provisionan CxP [9] únicamente cuando [3] Inventario / Bodega confirma el conteo físico real (y únicamente por las unidades recibidas). Si la compra es a Crédito, el vencimiento se calcula automáticamente con los días de [6] Business Partners; si es al Contado, la factura nace en estatus 'Liquidada' ($0.00 pendiente) respaldada por la Póliza de Egreso.",
+                    "title": "ORIGEN AUDITADO Y CONDICIONES CRÉDITO VS. CONTADO (SEGREGACIÓN FINANCIERA)",
+                    "text": "Las Órdenes de Compra (OC-PO) provisionan CxP [9] únicamente cuando [3] Inventario / Bodega confirma el conteo físico real (y únicamente por las unidades recibidas). Si la OC es a Crédito, nace en estatus 'Al Corriente' con vencimiento según plazo; si la OC es al Contado, nace en estatus 'Por Vencer' ('Contado (Pago Inmediato)', 0 días) con el saldo íntegro pendiente y botón [💳 Programar Pago] para que Finanzas/Tesorería [10] disperse los fondos reales.",
                     "bg": "F0F9FF", "border": "0284C7"
                 },
                 "description": (
                     "Los pasivos ingresan a CxP [9] por tres vías controladas y con bloqueo anti-duplicidad:\n"
-                    "1. Automática desde [3] Bodega (OC-PO): Al confirmar la recepción física de una Orden de Compra (total o parcial), se crea el pasivo `CXP-YYYY-XXX` por el monto recibido; si el proveedor completa el backorder después, CxP se incrementa automáticamente sin crear facturas duplicadas.\n"
-                    "2. Automática desde Buzón DTE Compartido ([4] Compras ↔ [12] Contabilidad): Al procesarse un DTE-03/01/14 desde correo IMAP o carga JSON/PDF, se crea automáticamente el pasivo con validación anti-duplicidad por UUID y número de control.\n"
+                    "1. Automática desde [3] Bodega (OC-PO): Al confirmar la recepción física de una Orden de Compra (total o parcial, Crédito o Contado), se crea el pasivo `CXP-YYYY-XXX` con saldo pendiente real por lo recibido; si el proveedor completa el backorder después, CxP se incrementa automáticamente sin crear facturas duplicadas.\n"
+                    "2. Automática desde Buzón DTE Compartido ([4] Compras ↔ [12] Contabilidad): Al procesarse un DTE-03/01/14 desde correo IMAP o carga JSON/PDF, se crea automáticamente el registro con validación anti-duplicidad por UUID y número de control.\n"
                     "3. Registro Manual (Gastos Directos): Para facturas de servicios públicos, alquileres o gastos sin OC."
                 ),
                 "steps": [
-                    "Para pasivos automáticos (OC-PO o Buzón DTE), verificar en /app/cxp el folio generado (`CXP-YYYY-XXX`), su estatus (`Al Corriente`, `Liquidada` si fue Contado, o `En Disputa / Faltante`) y el vínculo al documento origen.",
+                    "Para pasivos automáticos (OC-PO o Buzón DTE), verificar en /app/cxp el folio generado (`CXP-YYYY-XXX`), su canal de origen, su estatus (`Al Corriente`, `Por Vencer` con etiqueta `Contado (Pago Inmediato)` si fue OC de Contado, o `En Disputa / Faltante`) y su saldo pendiente real.",
                     "Para gastos directos sin OC, hacer clic en [+ REGISTRAR FACTURA DE PROVEEDOR].",
-                    "Seleccionar el Proveedor desde [6] Business Partners (hereda automáticamente sus días de crédito) y escribir el Folio Fiscal (Factura / CCF).",
+                    "Seleccionar el Proveedor desde el buscador predictivo de [6] Business Partners (letra a letra / número a número) y escribir el Folio Fiscal (Factura / CCF).",
                     "Capturar Subtotal, IVA y monto total de la factura, verificando retenciones fiscales de ley (IVA 1% / Renta 10% si aplica).",
                     "Hacer clic en [Guardar y Contabilizar Provisión]. El sistema valida anti-duplicidad y genera la póliza en [12] Contabilidad."
                 ]
@@ -881,7 +891,7 @@ FASE1_MODULES = [
                 "steps": [
                     "Filtrar la tabla de CxP por el estado [⚠️ En Disputa / Faltante].",
                     "Revisar en la fila el monto total, el saldo actual y el indicador rojo [🔒 Retenido: $X.XX] calculado por el motor 3-Way Match.",
-                    "Si Tesorería autoriza abonar la parte recibida antes de recibir la DTE-05 o la reposición física, pulsar [💳 Pagar Factura]: el monto se pre-llena con `Saldo − Retenido`.",
+                    "Si Tesorería autoriza abonar la parte recibida antes de recibir la DTE-05 o la reposición física, pulsar [💳 Programar Pago]: el monto se pre-llena con `Saldo − Retenido`.",
                     "Al resolverse el faltante en [3] Bodega —ya sea por [📥 Recibir Faltante Pendiente] (reposición física) o por [↩️ Cerrar con Nota de Crédito DTE-05] (rebaja automática del saldo)—, CxP libera automáticamente el candado cambiando el estado a 'Al Corriente' o 'Pagada'."
                 ]
             },
@@ -889,28 +899,28 @@ FASE1_MODULES = [
                 "title": "Programación Semanal, Dispersión Bancaria y Liquidación de Pasivos",
                 "callout": {
                     "title": "OPTIMIZACIÓN DE FLUJO DE CAJA Y SUBCUENTA AUXILIAR 2101-01-XX",
-                    "text": "La programación semanal agrupa los pagos por fecha de vencimiento para que Tesorería [10] valide liquidez. Al liquidar, la póliza de egreso en [12] Contabilidad carga automáticamente la subcuenta auxiliar específica del proveedor (2101-01-xx) y abona la subcuenta bancaria real (1101-*).",
+                    "text": "La programación agrupa tanto facturas de Contado ('Por Vencer', 0 días) como de Crédito ('Al Corriente') para que Tesorería [10] valide liquidez. Al liquidar, la Póliza de Egreso en [12] Contabilidad debita exactamente la misma subcuenta auxiliar del proveedor (2101-01-XX) usada en la provisión y acredita la cuenta bancaria real (1101-*).",
                     "bg": "FFFBEB", "border": "D97706"
                 },
                 "description": (
-                    "Elaboración del lote semanal, autorización y ejecución bancaria final:\n"
-                    "• Se filtran únicamente facturas 'Al Corriente' (o el monto liberable de facturas en disputa).\n"
+                    "Elaboración del lote de pagos, autorización y ejecución bancaria final:\n"
+                    "• Se filtran facturas 'Por Vencer' (Contado Pago Inmediato), 'Al Corriente' o el monto liberable de facturas en disputa.\n"
                     "• Se valida disponibilidad en [10] Tesorería y se aplica la dispersión desde la cuenta bancaria seleccionada.\n"
-                    "• Se emite automáticamente la Póliza de Egreso en [12] Contabilidad cerrando el pasivo."
+                    "• Se emite automáticamente la Póliza de Egreso en [12] Contabilidad cerrando exactamente la subcuenta 2101-01-XX del proveedor."
                 ),
                 "steps": [
-                    "Ingresar a la vista [Calendario de Pagos] o filtrar facturas con vencimiento de la semana en curso.",
-                    "Seleccionar la(s) factura(s) aprobada(s) y pulsar [💳 Pagar Factura] o [Crear Lote de Pago Semanal].",
-                    "Seleccionar la Cuenta Bancaria pagadora de [10] Tesorería y el método de dispersión (Transferencia / Cheque).",
+                    "Ubicar la factura pendiente (Crédito o Contado) usando los filtros de estado o el buscador predictivo de CxP.",
+                    "Pulsar el botón rojo [💳 Programar Pago] en la fila correspondiente.",
+                    "Verificar la Cuenta Bancaria pagadora de [10] Tesorería y el método de dispersión (Transferencia / Cheque).",
                     "Capturar el monto a pagar (respetando el tope liberable si hubiera retención) y la referencia bancaria.",
-                    "Presionar [Ejecutar Dispersión / Liquidar Facturas]. El saldo pasa a $0.00, cambia a 'Liquidada', descuenta bancos en [10] y genera la Póliza de Egreso en [12]."
+                    "Confirmar la dispersión. El saldo pasa a $0.00, cambia a 'Pagada', descuenta el saldo real del banco en [10] Tesorería y genera la Póliza de Egreso (DEBE 2101-01-XX / HABER 1101-*) en [12] Contabilidad."
                 ]
             }
         ],
         "governance_text": (
             "Rigurosa segregación de funciones: Quien emite la Orden de Compra en [4] Compras no valida el conteo físico en "
-            "[3] Bodega, y quien revisa facturas en CxP [9] no puede autorizar ni dispersar transferencias bancarias en [10] Tesorería. "
-            "Toda salida de fondos exige respaldo documental auditado y validación anti-duplicidad activa."
+            "[3] Bodega, Bodega [3] nunca liquida pagos ni descuenta bancos, y quien revisa facturas en CxP [9] coordina con "
+            "[10] Tesorería la dispersión bancaria real. Toda salida de fondos exige respaldo documental auditado y validación anti-duplicidad activa."
         ),
         "rbac_table": {
             "widths": [1.8, 1.6, 3.1],
@@ -918,26 +928,25 @@ FASE1_MODULES = [
             "data": [
                 ["Auxiliar de CxP", "Revisar Facturas Provisionadas, Validar Retenciones y Disputas", "No puede autorizar pagos, levantar candados 3-Way Match sin cierre de bodega ni dispersar fondos."],
                 ["Jefe de CxP", "Elaborar Lotes Semanales de Pago y Conciliar Subcuentas 2101-01-xx", "Propone calendario de pagos respetando retenciones y disponibilidad de caja."],
-                ["Tesorero / Gerente Finanzas", "Autorizar y Ejecutar Dispersión Bancaria", "Único facultado para emitir transferencias efectivas; sujeto a candado de retención."],
+                ["Tesorero / Gerente Finanzas", "Autorizar y Ejecutar Dispersión Bancaria (Crédito y Contado)", "Único facultado para emitir transferencias efectivas; sujeto a candado de retención."],
                 ["Auditor Interno", "Revisión de Retenciones, Disputas y Bloqueos Anti-Duplicidad", "Valida que no existan facturas duplicadas ni pagos sobre mercadería no recibida."]
             ]
         },
         "golden_rules": (
             "1. Cero pagos sin conteo físico o respaldo fiscal válido: Ninguna OC genera pasivo sin validación previa en [3] Bodega, y ninguna factura entra sin control anti-duplicidad.\n"
-            "2. Respeto irrestricto al candado 3-Way Match: Jamás se liquidará el importe retenido de una factura 'En Disputa / Faltante' hasta que Bodega confirme reposición física o se aplique la DTE-05.\n"
-            "3. Retenciones automáticas obligatorias: Toda factura sujeta a retención de IVA o Renta debe procesarse con su retención aplicada.\n"
+            "2. Ninguna OC se auto-liquida desde Bodega: Incluso las OC al Contado ingresan a CxP [9] como 'Por Vencer' con saldo íntegro pendiente hasta que Tesorería [10] ejecute la dispersión bancaria real.\n"
+            "3. Respeto irrestricto al candado 3-Way Match: Jamás se liquidará el importe retenido de una factura 'En Disputa / Faltante' hasta que Bodega confirme reposición física o se aplique la DTE-05.\n"
             "4. Doble factor en transferencias: Ninguna dispersión bancaria mayor al umbral operativo se procesará sin aprobación mancomunada."
         ),
         "integration_table": {
             "widths": [1.4, 1.8, 1.3, 2.0],
             "headers": ["Módulo Origen", "Evento Disparador", "Módulo Destino", "Impacto Operativo y Contable"],
             "data": [
-                ["[3] Inventario (Bodega)", "Confirmación Física de OC-PO (Total o Parcial)", "[9] CxP", "Provisiona el pasivo únicamente por las unidades recibidas (actualiza incrementalmente en entregas complementarias; Contado nace 'Liquidada' $0.00)."],
+                ["[3] Inventario (Bodega)", "Confirmación Física de OC-PO (Total o Parcial)", "[9] CxP", "Provisiona el pasivo pendiente por lo recibido ('Al Corriente' en Crédito o 'Por Vencer / Contado Pago Inmediato' en Contado; actualiza incrementalmente en entregas complementarias)."],
                 ["[4] Compras ↔ [12] Contab.", "Ingreso DTE en Buzón Compartido", "[9] CxP", "Provisiona automáticamente la factura con validación anti-duplicidad (UUID/NumeroControl) y encola conteo en Bodega [3]."],
                 ["[3] Inventario (Bodega)", "Faltante Físico (3-Way Match) / Cierre NC", "[9] CxP", "Activa estado 'En Disputa / Faltante' con retención 🔒 (con IVA); al resolverse con entrega o DTE-05 rebaja/libera el saldo automáticamente."],
-                ["[9] CxP", "Crear Lote / Programar Pago", "[10] Tesorería", "Reserva fondos en la proyección de flujo de caja semanal respetando el máximo liberable."],
-                ["[9] CxP", "Liquidar Pago", "[10] Tesorería", "Descarga saldo de la cuenta bancaria de egresos vinculada (1101-*)."],
-                ["[9] CxP", "Liquidar Pago", "[12] Contabilidad", "Póliza de Egreso: Cargo a Subcuenta Auxiliar Proveedor (2101-01-xx), Abono a Bancos (1101-*) e IVA Acreditable."]
+                ["[9] CxP", "Programar Pago (Crédito o Contado)", "[10] Tesorería", "Descuenta el monto real de la cuenta bancaria de egresos vinculada (1101-*) respetando el máximo liberable."],
+                ["[9] CxP", "Liquidar Pago", "[12] Contabilidad", "Póliza de Egreso: Cargo a la misma Subcuenta Auxiliar Proveedor (2101-01-XX) de la provisión y Abono a Bancos (1101-*)."]
             ]
         }
     },

@@ -615,9 +615,9 @@
 <li>En la barra superior de <strong>[3] Inventario</strong>, hacer clic en <strong><code>Ir a Compras [4]</code></strong>.</li>
 <li>En <strong>[4] Compras</strong>, ubicar una Orden de Compra aún no recibida — o crear una nueva con <strong><code>+ NUEVA ORDEN DE COMPRA (PO)</code></strong>.</li>
 <li>En la fila de esa orden, hacer clic en el botón <strong><code>📤 Enviar a Bodega (Validación Física)</code></strong>.</li>
-<li>La orden cambiará a estado <strong><code>Pendiente Recepción Bodega</code></strong> y mostrará el botón ámbar <strong><code>📦 Validar en Bodega [3] ➔</code></strong>; al pulsarlo regresas directo a esta bandeja con el contador en <strong><code>1 OC-PO</code></strong> y la tarjeta <strong><code>REC-PO-...</code></strong> lista para conteo físico.</li>
+<li>La orden cambiará a estado <strong><code>Pendiente Recepción Bodega</code></strong> y mostrará el botón ámbar <strong><code>📦 Validar en Bodega [3] ➔</code></strong>; al pulsarlo regresas directo a esta bandeja (manteniendo el Workspace Integrado) con el contador en <strong><code>1 OC-PO</code></strong> y la tarjeta <strong><code>REC-PO-...</code></strong> resaltada arriba como <strong>PASO 1 DE 2</strong> (con filtro rápido de origen <strong><code>Todos | 🛒 Órdenes OC-PO | 📧 Facturas DTE</code></strong> y sin abrir el modal de golpe).</li>
 <li><strong>Abrir el modal de conteo físico desde la tarjeta pendiente:</strong> En la parte derecha de cualquiera de las tarjetas de la bandeja (por ejemplo, <code>REC-PO-2026-...</code> o <code>REC-DTE-2026-0012-89</code>), hacer clic en el botón verde <strong><code>📦 Validar Conteo Físico OC</code></strong> (si es una Orden de Compra <code>OC-PO</code>) o <strong><code>📦 Confirmar Bodega & Kardex</code></strong> (si es un documento <code>DTE</code>).</li>
-<li><strong>Captura del conteo físico real (dentro del modal <code>Confirmación Física de Bodega & Homologación de Kardex</code>):</strong></li>
+<li><strong>Captura del conteo físico real (PASO 2 DE 2 dentro del modal <code>Confirmación Física de Bodega & Homologación de Kardex</code>):</strong></li>
 </ol>
 <ul class="custom-list sub-list">
 <li><em>Nota de ubicación:</em> Estos campos no se ven en la bandeja general; aparecen automáticamente en la parte superior del modal al hacer clic en el botón verde <strong><code>📦 Confirmar Bodega & Kardex</code></strong> (o <strong><code>📦 Validar Conteo Físico OC</code></strong> si es Orden de Compra) ubicado a la derecha de cada tarjeta (ej. <code>REC-DTE-2026-0012-89</code>).</li>
@@ -638,9 +638,13 @@
 <li>Confirmar la cantidad correspondiente (<strong><code>CANT. FÍSICA RECIBIDA</code></strong> en compras <code>DTE-03/01/04</code> y <code>OC-PO</code>, o <strong><code>CANT. FÍSICA A DEVOLVER</code></strong> mayor a <code>0</code> en devoluciones físicas <code>DTE-05</code>) y revisar la tarjeta derecha <strong><code>IMPACTO EN KARDEX (CPP)</code></strong>.</li>
 </ul>
 <ol class="task-steps" start="4">
-<li><strong>Acción de confirmación:</strong> Hacer clic en el botón verde inferior del modal:</li>
+<li><strong>Verificación física obligatoria y acción de confirmación:</strong></li>
 </ol>
 <ul class="custom-list sub-list">
+<li>Marcar obligatoriamente la casilla inferior <strong><code>☑ Confirmo que revisé y conté físicamente los productos y cantidades en Bodega [3]</code></strong> (sin marcarla, el botón de confirmación permanece deshabilitado).</li>
+<li>Hacer clic en el botón verde inferior del modal:</li>
+</ul>
+<ul class="custom-list sub-list-2">
 <li>En <strong>Órdenes de Compra (<code>OC-PO</code>):</strong> <strong><code>✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad</code></strong>.</li>
 <li>En <strong>Facturas / Documentos <code>DTE</code>:</strong> <strong><code>✅ Confirmar Recepción y Actualizar Kardex</code></strong>.</li>
 </ul>
@@ -648,7 +652,8 @@
 <li><strong>Resultado en pantalla y Efecto de Integración:</strong></li>
 </ol>
 <ul class="custom-list sub-list">
-<li><strong>En Órdenes de Compra (<code>OC-PO</code>):</strong> Ingresa al <strong>Kardex [3]</strong> (recalculando CPP según Art. 142-A C.T.), provisiona <strong>[9] CxP</strong> y genera la póliza en <strong>[12] Contabilidad</strong> <strong>exclusivamente por las unidades físicamente contadas</strong>. Si faltaron unidades, la OC queda en estado <code>Recepción Parcial (Backorder)</code> para recibir posteriormente con <strong><code>📥 Recibir Faltante Pendiente</code></strong> o cerrar el saldo con <strong><code>🚫 Cerrar Saldo Faltante OC</code></strong>.</li>
+<li><strong>Comprobante inmediato post-confirmación:</strong> La bandeja cambia automáticamente al filtro <strong><code>Aplicado a Kardex</code></strong> (o <strong><code>Parcial (Con Faltante)</code></strong>) manteniendo visible su documento recién validado (sin saltar a otros DTEs pendientes) y despliega una tarjeta verde resumen con los folios generados y el acceso directo <strong><code>💳 Ir a CxP [9]</code></strong>.</li>
+<li><strong>En Órdenes de Compra (<code>OC-PO</code>):</strong> Ingresa al <strong>Kardex [3]</strong> (recalculando CPP según Art. 142-A C.T.), asienta la <strong>Póliza de Provisión (Diario)</strong> en <strong>[12] Contabilidad</strong> (<code>2101-01-XX</code>) y provisiona <strong>[9] CxP</strong> con <strong>saldo pendiente real</strong> (<code>Al Corriente</code> si es Crédito o <code>Por Vencer</code> / <code>Contado (Pago Inmediato)</code> si es Contado) <strong>exclusivamente por las unidades físicamente contadas</strong> (nunca auto-liquidada por Bodega). Si faltaron unidades, la OC queda en estado <code>Recibida Parcial (Con Faltante)</code> para recibir posteriormente con <strong><code>📥 Recibir Faltante Pendiente</code></strong> o cerrar el saldo con <strong><code>🚫 Cerrar Saldo Faltante OC</code></strong>.</li>
 <li><strong>En Facturas DTE (<code>DTE-03/01</code>):</strong> Ingresa al Kardex solo lo recibido; si hubo faltante, reclasifica automáticamente el costo neto faltante a la cuenta puente <code>1104-09 Reclamos a Proveedores</code> en <strong>[12] Contabilidad</strong> y activa la retención <code>En Disputa / Faltante</code> en <strong>[9] CxP</strong> hasta entrega complementaria o cierre con Nota de Crédito (<code>DTE-05</code>).</li>
 </ul>
 <h4 class="task-title">Tarea 3.4: Armado de Canastas / Kits Promocionales Multi-SKU (<code>🧺 ARMAR KIT / CANASTA</code>)</h4>
@@ -717,7 +722,7 @@
 <h3 class="module-title">[4] MÓDULO DE COMPRAS & ABASTECIMIENTO (Procure-to-Pay)</h3>
 <ul class="custom-list">
 <li><strong>Ruta de Acceso:</strong> <code>/app/compras</code> o Pestaña <strong>[4] Compras</strong> en el Workspace (identificado como <strong>Módulo [4] NyTEX Compras & Abastecimiento</strong> en total sincronía con el menú lateral <em>Flujo Integrado</em>).</li>
-<li><strong>Propósito:</strong> Emisión de Órdenes de Compra (PO) con condiciones heredadas de <strong>[6] Business Partners</strong>, despacho a validación física en <strong>[3] Bodega</strong> (segregación de funciones en 2 pasos) y gestión del <strong>Buzón DTE Correo (Proveedores)</strong> compartido con <strong>[12] Contabilidad</strong>.</li>
+<li><strong>Propósito:</strong> Emisión de Órdenes de Compra (PO) con buscadores predictivos y condiciones de pago precargadas de <strong>[6] Business Partners</strong> (editables por OC), despacho a validación física en <strong>[3] Bodega</strong> (segregación estricta en 2 pasos) y gestión del <strong>Buzón DTE Correo (Proveedores)</strong> compartido con <strong>[12] Contabilidad</strong>.</li>
 </ul>
 <h4 class="task-title">Tarea 4.1: Crear Orden de Compra (PO) a Proveedor</h4>
 <ol class="task-steps">
@@ -725,13 +730,13 @@
 <li><strong>Campos a registrar en el modal:</strong></li>
 </ol>
 <ul class="custom-list sub-list">
-<li><strong>Proveedor (Business Partner):</strong> Seleccionar <code>PRV-001 | Suministros Industriales del Norte S.A.</code>.</li>
-<li><strong>Condiciones de Pago (Heredadas de [6] Business Partners):</strong> El sistema carga automáticamente el plazo contractual del proveedor (ej. <code>Crédito 45 días</code> o <code>Contado</code>), determinando si al confirmarse en bodega nacerá un pasivo por pagar (<code>Al Corriente</code>) o una compra liquidada al instante (<code>Liquidada $0.00</code> con Póliza de Egreso).</li>
+<li><strong>Proveedor (Business Partner):</strong> Usar el buscador predictivo letra a letra / número a número (nombre, código o NIT) para seleccionar <code>PRV-001 | Suministros Industriales del Norte S.A.</code>.</li>
+<li><strong>Condiciones de Pago (Precargadas de [6] Business Partners y Editables):</strong> El sistema carga automáticamente el plazo contractual del proveedor (ej. <code>Neto 30 días</code>, <code>Crédito 45 días</code> o <code>Contado (Pago Inmediato)</code>), permitiendo ajustarlo para esa OC puntual. En ambos casos (Crédito o Contado), al confirmarse en bodega nacerá un pasivo <strong>pendiente de pago</strong> en <strong>[9] CxP</strong> (<code>Al Corriente</code> si es Crédito o <code>Por Vencer</code> si es Contado) hasta que Finanzas disperse fondos en <strong>[10] Tesorería</strong>.</li>
 <li><strong>Fecha Prometida de Entrega:</strong> Seleccionar fecha programada.</li>
-<li><strong>Partida 1:</strong></li>
+<li><strong>Partida 1 (Buscador predictivo de SKU):</strong></li>
 </ul>
 <ul class="custom-list sub-list-2">
-<li><strong>SKU:</strong> Seleccionar <code>MP-MAT-101 | Materia Prima Base A</code></li>
+<li><strong>SKU:</strong> Escribir código o nombre para elegir <code>MP-MAT-101 | Materia Prima Base A</code></li>
 <li><strong>Cantidad:</strong> Digitar <code>500</code> kg</li>
 <li><strong>Precio Unitario ($):</strong> Verificar <code>125.00</code> (Subtotal: $62,500.00)</li>
 </ul>
@@ -739,7 +744,7 @@
 <li><strong>Partida 2 (clic en <code>+ Agregar Insumo</code>):</strong></li>
 </ul>
 <ul class="custom-list sub-list-2">
-<li><strong>SKU:</strong> Seleccionar <code>MP-MAT-202 | Componente Industrial B</code></li>
+<li><strong>SKU:</strong> Elegir <code>MP-MAT-202 | Componente Industrial B</code></li>
 <li><strong>Cantidad:</strong> Digitar <code>200</code> kg</li>
 <li><strong>Precio Unitario ($):</strong> Verificar <code>138.00</code> (Subtotal: $27,600.00)</li>
 </ul>
@@ -755,17 +760,24 @@
 <li><strong>Paso 1 — Desde [4] Compras:</strong> Sobre la orden en estado <code>Aprobada</code>, hacer clic en el botón <strong><code>📤 Enviar a Bodega (Validación Física)</code></strong>.</li>
 </ol>
 <ul class="custom-list sub-list">
-<li><strong>Resultado inmediato:</strong> El estado de la PO cambia a badge ámbar <strong><code>En Validación Bodega</code></strong> y se crea la orden de recepción <code>REC-PO-YYYY-XXX</code> en <strong>[3] Inventario</strong>. <strong>Cero impacto prematuro en stock, CxP ni Contabilidad</strong> hasta que bodega cuente físicamente.</li>
+<li><strong>Resultado inmediato:</strong> El estado de la PO cambia a badge ámbar <strong><code>Pendiente Recepción Bodega</code></strong> con su folio <code>REC-PO-YYYY-XXX</code> y botón <strong><code>📦 Validar en Bodega [3] ➔</code></strong>. <strong>Cero impacto prematuro en stock, CxP ni Contabilidad</strong> hasta que bodega cuente físicamente.</li>
 </ul>
 <ol class="task-steps" start="2">
-<li><strong>Paso 2 — Desde [3] Inventario (Bodega):</strong> El almacenista hace clic en <strong><code>📦 RECEPCIONES BODEGA (OC & DTE)</code></strong> (o en el enlace directo de la alerta ámbar), cuenta físicamente las unidades recibidas y confirma en <strong><code>✅ Confirmar Recepción y Actualizar Kardex</code></strong> (ver Tarea 3.3).</li>
+<li><strong>Paso 2 — Desde [3] Inventario (Bodega) — PASO 1 DE 2 y PASO 2 DE 2:</strong></li>
+</ol>
+<ul class="custom-list sub-list">
+<li>Al pulsar <strong><code>📦 Validar en Bodega [3] ➔</code></strong> (permaneciendo dentro del Workspace), se abre la <strong>Bandeja de Recepciones Bodega</strong> con su OC resaltada arriba (<strong>PASO 1 DE 2</strong>, filtro de origen <code>Todos | 🛒 Órdenes OC-PO | 📧 Facturas DTE</code>, sin abrir el modal de golpe).</li>
+<li>El almacenista pulsa <strong><code>📦 Validar Conteo Físico OC</code></strong> (<strong>PASO 2 DE 2</strong>), revisa/ajusta <code>Cant. Física Recibida</code>, marca la casilla obligatoria <strong><code>☑ Confirmo que revisé y conté físicamente los productos y cantidades en Bodega [3]</code></strong> y pulsa <strong><code>✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad</code></strong>.</li>
+<li>Al confirmar, la bandeja cambia automáticamente a <strong><code>Aplicado a Kardex</code></strong> (o <strong><code>Parcial (Con Faltante)</code></strong>) y muestra un <strong>comprobante verde post-confirmación</strong> con el botón directo <strong><code>💳 Ir a CxP [9]</code></strong> (sin saltar a otros DTE pendientes).</li>
+</ul>
+<ol class="task-steps" start="3">
 <li><strong>Efecto de Integración Automatizada (disparado exclusivamente al confirmar Bodega [3]):</strong></li>
 </ol>
 <ul class="custom-list sub-list">
 <li><strong>[3] Inventario:</strong> Incrementa el Kardex únicamente por las unidades físicamente recibidas y recalcula el Costo Promedio Ponderado (CPP).</li>
-<li><strong>[9] CxP:</strong> Genera automáticamente la cuenta por pagar (<code>CXP-YYYY-XXX</code>) por el monto real recibido (en Crédito con vencimiento automático; en Contado como <code>Liquidada $0.00</code>).</li>
-<li><strong>[12] Contabilidad:</strong> Emite la <strong>Póliza de Provisión de Compra</strong> (o <strong>Póliza de Egreso</strong> si es Contado) cuadrada al centavo por el valor físico recibido.</li>
-<li><strong>[4] Compras:</strong> Actualiza la PO a <strong><code>Recibida en Almacén</code></strong> (o <strong><code>Recepción Parcial (Backorder)</code></strong> si faltaron unidades; si Bodega rechaza/omite la recepción, la PO regresa limpiamente a <strong><code>Aprobada</code></strong>).</li>
+<li><strong>[9] CxP:</strong> Genera automáticamente la cuenta por pagar (<code>CXP-YYYY-XXX</code>) con <strong>saldo íntegro pendiente de pago</strong> por lo recibido (<code>Al Corriente</code> si es Crédito; <code>Por Vencer</code> con etiqueta <code>Contado (Pago Inmediato)</code> si es Contado). Nunca se marca <code>Liquidada</code> sin dispersión real en Tesorería [10].</li>
+<li><strong>[12] Contabilidad:</strong> Emite la <strong>Póliza de Provisión de Compra (Diario)</strong> cuadrada al centavo (<code>DEBE 1106-01 + 1108-01 / HABER 2101-01-XX</code> subcuenta del proveedor). La <strong>Póliza de Egreso</strong> se genera únicamente al ejecutar <strong><code>💳 Programar Pago</code></strong> en <strong>[9] CxP / [10] Tesorería</strong>.</li>
+<li><strong>[4] Compras:</strong> Actualiza la PO a <strong><code>Recibida en Almacén</code></strong> (o <strong><code>Recibida Parcial (Con Faltante)</code></strong> si faltaron unidades; si Bodega rechaza/omite la recepción, la PO regresa limpiamente a <strong><code>Aprobada</code></strong>).</li>
 </ul>
 <h4 class="task-title">Tarea 4.3: Operar el Buzón DTE Correo (Proveedores) Compartido con [12] Contabilidad</h4>
 <ol class="task-steps">
@@ -1000,19 +1012,19 @@
 </ul>
 <h4 class="task-title">Tarea 9.1: Auditar Pasivos Automáticos (OC-PO / Buzón DTE) y Registrar Factura Directa</h4>
 <ol class="task-steps">
-<li><strong>Pasivos Automáticos:</strong> Toda Orden de Compra confirmada físicamente en <strong>[3] Bodega</strong> (por el monto real recibido) y toda factura ingresada por el <strong>Buzón DTE</strong> aparece automáticamente en esta tabla con validación anti-duplicidad:</li>
+<li><strong>Pasivos Automáticos:</strong> Toda Orden de Compra confirmada físicamente en <strong>[3] Bodega</strong> (por el monto real recibido) y toda factura ingresada por el <strong>Buzón DTE</strong> aparece automáticamente en esta tabla (sincronizada en tiempo real) con validación anti-duplicidad:</li>
 </ol>
 <ul class="custom-list sub-list">
-<li>Si las condiciones heredadas de <strong>[6] Business Partners</strong> son <strong>Crédito</strong>, nace en estado <code>Al Corriente</code> con vencimiento automático.</li>
-<li>Si son <strong>Contado</strong>, nace en estado <code>Liquidada</code> (<code>$0.00</code> pendiente) ligada a su Póliza de Egreso.</li>
+<li>Si la OC es a <strong>Crédito</strong>, nace en estado <code>Al Corriente</code> con vencimiento automático según los días elegidos.</li>
+<li>Si la OC es al <strong>Contado</strong>, nace en estado <code>Por Vencer</code> con etiqueta <strong><code>Contado (Pago Inmediato)</code></strong> (<code>0 días</code>) y <strong>saldo íntegro pendiente</strong> + botón <strong><code>💳 Programar Pago</code></strong> (Bodega nunca marca pagada una OC ni toca bancos sin dispersión real en <strong>[10] Tesorería</strong>).</li>
 <li>Si en Bodega se detectó faltante en un DTE, aparece en estado <strong><code>En Disputa / Faltante</code></strong> con badge <strong><code>🔒 Retenido: $X.XX</code></strong> (bloqueando pagos en exceso).</li>
 </ul>
 <ol class="task-steps" start="2">
-<li><strong>Registro manual (gastos directos sin OC):</strong> Hacer clic en <strong><code>+ REGISTRAR FACTURA DE PROVEEDOR</code></strong>, seleccionar proveedor, folio fiscal, fecha de vencimiento, monto con impuestos y concepto, y confirmar con <strong><code>Guardar Cuenta por Pagar</code></strong>.</li>
+<li><strong>Registro manual (gastos directos sin OC):</strong> Hacer clic en <strong><code>+ REGISTRAR FACTURA DE PROVEEDOR</code></strong>, seleccionar proveedor con el buscador predictivo letra a letra, folio fiscal, fecha de vencimiento, monto con impuestos y concepto, y confirmar con <strong><code>Guardar Cuenta por Pagar</code></strong>.</li>
 </ol>
 <h4 class="task-title">Tarea 9.2: Dispersión Bancaria y Liquidación de Pasivo (Respetando Tope 3-Way Match)</h4>
 <ol class="task-steps">
-<li><strong>Acción inicial:</strong> En la tabla de cuentas por pagar, ubicar la factura a liquidar y presionar el botón morado <strong><code>💳 Pagar Factura</code></strong>.</li>
+<li><strong>Acción inicial:</strong> En la tabla de cuentas por pagar, ubicar la factura pendiente (Crédito o Contado) y presionar el botón rojo <strong><code>💳 Programar Pago</code></strong>.</li>
 </ol>
 <ul class="custom-list sub-list">
 <li>Si la factura tiene estatus <code>En Disputa / Faltante</code>, el modal pre-llena automáticamente el <strong>Máximo liberable sin pagar faltante</strong> (<code>Saldo − Retenido</code>) y el servidor bloquea cualquier pago superior.</li>
@@ -1028,12 +1040,12 @@
 </ul>
 <ol class="task-steps" start="3">
 <li><strong>Acción de confirmación:</strong> Hacer clic en <strong><code>Ejecutar Dispersión Bancaria</code></strong>.</li>
-<li><strong>Resultado en pantalla:</strong> El pasivo queda saldado con estatus verde <strong><code>Liquidada</code></strong> (o amortizado si fue pago parcial seguro).</li>
+<li><strong>Resultado en pantalla:</strong> El pasivo queda saldado con estatus verde <strong><code>Pagada</code></strong> (o amortizado si fue pago parcial seguro).</li>
 <li><strong>Efecto de Integración:</strong></li>
 </ol>
 <ul class="custom-list sub-list">
 <li><strong>[10] Tesorería:</strong> Resta el monto liquidado de la cuenta bancaria vinculada (<code>1101-*</code>).</li>
-<li><strong>[12] Contabilidad:</strong> Genera la <strong>Póliza de Egresos</strong> (Cargo a Subcuenta Auxiliar Proveedor <code>2101-01-xx</code>, Abono a Bancos <code>1101-*</code>).</li>
+<li><strong>[12] Contabilidad:</strong> Genera la <strong>Póliza de Egresos</strong> (Cargo a la misma Subcuenta Auxiliar Proveedor <code>2101-01-XX</code> usada en la provisión, Abono a Bancos <code>1101-*</code>).</li>
 </ul>
 <hr class="divider" />
 <h3 class="module-title">[10] MÓDULO DE TESORERÍA, CONTROLES INTERNOS Y DIRECCIÓN DE FINANZAS</h3>
