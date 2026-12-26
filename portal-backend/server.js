@@ -188,6 +188,8 @@ const SaleOrder = sequelize.define('SaleOrder', {
   amountReceived: { type: DataTypes.FLOAT, defaultValue: 0 },
   changeGiven: { type: DataTypes.FLOAT, defaultValue: 0 },
   stockDeducted: { type: DataTypes.BOOLEAN, defaultValue: false },
+  allowNegativeStock: { type: DataTypes.BOOLEAN, defaultValue: false },
+  soldInNegative: { type: DataTypes.BOOLEAN, defaultValue: false },
   originDealId: { type: DataTypes.STRING, allowNull: true },
   originCrmTitle: { type: DataTypes.STRING, allowNull: true }
 });
@@ -296,7 +298,7 @@ const InventoryMovement = sequelize.define('InventoryMovement', {
   itemId: { type: DataTypes.INTEGER, allowNull: false },
   sku: { type: DataTypes.STRING, allowNull: false },
   branch: { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH },
-  type: { type: DataTypes.STRING, allowNull: false }, // 'ENTRADA', 'SALIDA_MERMA', 'SALIDA_VENTA', 'ENTRADA_ANULACION', 'ALTA_CATALOGO', 'AJUSTE'
+  type: { type: DataTypes.STRING, allowNull: false }, // 'ENTRADA', 'SALIDA_MERMA', 'SALIDA_VENTA', 'SALIDA_VENTA_NEGATIVO', 'ENTRADA_ANULACION', 'ALTA_CATALOGO', 'AJUSTE'
   quantity: { type: DataTypes.FLOAT, allowNull: false },
   previousStock: { type: DataTypes.FLOAT, allowNull: false },
   newStock: { type: DataTypes.FLOAT, allowNull: false },
@@ -304,6 +306,30 @@ const InventoryMovement = sequelize.define('InventoryMovement', {
   reason: { type: DataTypes.TEXT, defaultValue: '' },
   reference: { type: DataTypes.STRING, defaultValue: '' },
   user: { type: DataTypes.STRING, defaultValue: 'Operador Almacén' }
+});
+
+// Trazabilidad y Regularización de SKUs Facturados en Negativo (sin existencias previas por compra pendiente)
+const NegativeStockAdjustment = sequelize.define('NegativeStockAdjustment', {
+  sku: { type: DataTypes.STRING, allowNull: false },
+  itemId: { type: DataTypes.INTEGER, allowNull: false },
+  itemName: { type: DataTypes.STRING, allowNull: false },
+  unit: { type: DataTypes.STRING, defaultValue: 'unidades' },
+  branch: { type: DataTypes.STRING, defaultValue: DEFAULT_BRANCH },
+  saleOrderCode: { type: DataTypes.STRING, allowNull: false },
+  invoiceCode: { type: DataTypes.STRING, allowNull: true },
+  clientName: { type: DataTypes.STRING, defaultValue: '' },
+  soldQty: { type: DataTypes.FLOAT, defaultValue: 0 },
+  negativeQty: { type: DataTypes.FLOAT, defaultValue: 0 },
+  regularizedQty: { type: DataTypes.FLOAT, defaultValue: 0 },
+  pendingQty: { type: DataTypes.FLOAT, defaultValue: 0 },
+  estimatedUnitCost: { type: DataTypes.FLOAT, defaultValue: 0 },
+  actualPurchaseUnitCost: { type: DataTypes.FLOAT, allowNull: true },
+  costVariance: { type: DataTypes.FLOAT, defaultValue: 0 },
+  status: { type: DataTypes.STRING, defaultValue: 'Pendiente Compra' }, // 'Pendiente Compra' | 'Parcialmente Regularizado' | 'Regularizado'
+  regularizedByDoc: { type: DataTypes.STRING, allowNull: true },
+  regularizedAt: { type: DataTypes.STRING, allowNull: true },
+  soldAt: { type: DataTypes.STRING, allowNull: false },
+  notes: { type: DataTypes.TEXT, defaultValue: '' }
 });
 
 // =========================================================================
@@ -334,6 +360,17 @@ function parseRawBranchStock(raw) {
   return {};
 }
 
+function computeInventoryStatus(stock, minStock = 0, branchStock = null) {
+  const total = Number(stock) || 0;
+  const hasNegativeBranch = branchStock && typeof branchStock === 'object'
+    ? Object.values(branchStock).some(v => (Number(v) || 0) < 0)
+    : false;
+  if (total < 0 || hasNegativeBranch) return 'Stock Negativo';
+  if (total <= 0) return 'Agotado';
+  if (total <= (Number(minStock) || 0)) return 'Bajo Stock';
+  return 'Óptimo';
+}
+
 function normalizeBranchStock(rawBranchStock, totalStock = 0, warehouse = '') {
   const parsed = parseRawBranchStock(rawBranchStock);
   const result = {};
@@ -344,7 +381,7 @@ function normalizeBranchStock(rawBranchStock, totalStock = 0, warehouse = '') {
   const existingKeys = Object.keys(parsed).filter(k => k && String(k).trim());
   if (existingKeys.length === 0) {
     const targetBranch = inferBranchFromWarehouse(warehouse);
-    result[targetBranch] = Math.max(0, Math.round((Number(totalStock) || 0) * 10000) / 10000);
+    result[targetBranch] = Math.round((Number(totalStock) || 0) * 10000) / 10000;
     return result;
   }
 
@@ -352,7 +389,7 @@ function normalizeBranchStock(rawBranchStock, totalStock = 0, warehouse = '') {
     const cleanKey = String(k || '').trim();
     if (!cleanKey) continue;
     const num = Number(v);
-    result[cleanKey] = Number.isFinite(num) && num > 0 ? Math.round(num * 10000) / 10000 : 0;
+    result[cleanKey] = Number.isFinite(num) ? Math.round(num * 10000) / 10000 : 0;
   }
 
   return result;
@@ -360,21 +397,23 @@ function normalizeBranchStock(rawBranchStock, totalStock = 0, warehouse = '') {
 
 function sumBranchStock(branchStockObj) {
   const total = Object.values(branchStockObj || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
-  return Math.max(0, Math.round(total * 10000) / 10000);
+  return Math.round(total * 10000) / 10000;
 }
 
 function getStockForBranch(item, branch = DEFAULT_BRANCH) {
   const bs = normalizeBranchStock(item.branchStock, item.stock, item.warehouse);
   const cleanBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
   const val = Number(bs[cleanBranch]);
-  return Number.isFinite(val) ? Math.max(0, Math.round(val * 10000) / 10000) : 0;
+  return Number.isFinite(val) ? Math.round(val * 10000) / 10000 : 0;
 }
 
-function applyBranchStockDelta(item, branch, delta) {
+function applyBranchStockDelta(item, branch, delta, options = {}) {
+  const { allowNegative = false } = options;
   const cleanBranch = String(branch || inferBranchFromWarehouse(item.warehouse) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
   const bs = normalizeBranchStock(item.branchStock, item.stock, item.warehouse);
   const prevBranchQty = Number(bs[cleanBranch]) || 0;
-  const nextBranchQty = Math.max(0, Math.round((prevBranchQty + (Number(delta) || 0)) * 10000) / 10000);
+  const rawNext = Math.round((prevBranchQty + (Number(delta) || 0)) * 10000) / 10000;
+  const nextBranchQty = (allowNegative || prevBranchQty < 0) ? rawNext : Math.max(0, rawNext);
   bs[cleanBranch] = nextBranchQty;
   const newTotal = sumBranchStock(bs);
   item.branchStock = bs;
@@ -382,8 +421,111 @@ function applyBranchStockDelta(item, branch, delta) {
     item.changed('branchStock', true);
   }
   item.stock = newTotal;
-  item.status = newTotal <= 0 ? 'Agotado' : (newTotal <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
+  item.status = computeInventoryStatus(newTotal, item.minStock || 0, bs);
   return { branch: cleanBranch, prevBranchQty, nextBranchQty, newTotal, branchStock: bs };
+}
+
+async function getAllowNegativeStockSetting() {
+  try {
+    const cfg = await CompanyConfig.findByPk(1);
+    return Boolean(cfg && cfg.allowNegativeStock);
+  } catch (_) {
+    return false;
+  }
+}
+
+async function reconcileNegativeStockOnInbound({
+  item,
+  branch,
+  addedQty,
+  incomingUnitCost = null,
+  referenceDoc = '',
+  user = 'Bodega',
+  transaction = null
+}) {
+  const qty = Math.round((Number(addedQty) || 0) * 10000) / 10000;
+  if (!item || qty <= 0) {
+    return { coveredTotal: 0, ordersAffected: [], costVarianceTotal: 0 };
+  }
+
+  const openEvents = await NegativeStockAdjustment.findAll({
+    where: {
+      sku: item.sku,
+      status: { [Op.ne]: 'Regularizado' },
+      pendingQty: { [Op.gt]: 0 }
+    },
+    order: [['id', 'ASC']],
+    ...(transaction ? { transaction } : {})
+  });
+
+  if (!openEvents.length) {
+    return { coveredTotal: 0, ordersAffected: [], costVarianceTotal: 0 };
+  }
+
+  // Priorizar eventos de la misma sucursal y luego el resto en FIFO
+  const cleanBranch = String(branch || '').trim();
+  openEvents.sort((a, b) => {
+    const aSame = cleanBranch && a.branch === cleanBranch ? 0 : 1;
+    const bSame = cleanBranch && b.branch === cleanBranch ? 0 : 1;
+    if (aSame !== bSame) return aSame - bSame;
+    return (a.id || 0) - (b.id || 0);
+  });
+
+  let remainingToAllocate = qty;
+  let coveredTotal = 0;
+  let costVarianceTotal = 0;
+  const ordersAffected = [];
+  const nowIso = new Date().toISOString();
+  const realCost = incomingUnitCost !== null && incomingUnitCost !== undefined && Number.isFinite(Number(incomingUnitCost))
+    ? Math.round(Number(incomingUnitCost) * 10000) / 10000
+    : (Number(item.unitCost) || 0);
+
+  for (const ev of openEvents) {
+    if (remainingToAllocate <= 0.0001) break;
+    const pend = Math.round((Number(ev.pendingQty) || 0) * 10000) / 10000;
+    if (pend <= 0) continue;
+
+    const coverNow = Math.round(Math.min(pend, remainingToAllocate) * 10000) / 10000;
+    const nextReg = Math.round(((Number(ev.regularizedQty) || 0) + coverNow) * 10000) / 10000;
+    const nextPend = Math.max(0, Math.round((pend - coverNow) * 10000) / 10000);
+    const estCost = Number(ev.estimatedUnitCost) || 0;
+    const varianceNow = Math.round(((realCost - estCost) * coverNow) * 100) / 100;
+    const nextVariance = Math.round(((Number(ev.costVariance) || 0) + varianceNow) * 100) / 100;
+    const nextStatus = nextPend <= 0.0001 ? 'Regularizado' : 'Parcialmente Regularizado';
+    const prevDocs = ev.regularizedByDoc ? `${ev.regularizedByDoc}, ` : '';
+    const docTag = referenceDoc || 'Ingreso Bodega';
+
+    await ev.update({
+      regularizedQty: nextReg,
+      pendingQty: nextPend,
+      actualPurchaseUnitCost: realCost,
+      costVariance: nextVariance,
+      status: nextStatus,
+      regularizedByDoc: prevDocs.includes(docTag) ? ev.regularizedByDoc : `${prevDocs}${docTag}`,
+      regularizedAt: nowIso,
+      notes: `${ev.notes ? `${ev.notes} | ` : ''}Ajustado +${coverNow} ${item.unit} con ${docTag} (@ $${realCost.toFixed(4)}) por ${user}`
+    }, transaction ? { transaction } : {});
+
+    remainingToAllocate = Math.round((remainingToAllocate - coverNow) * 10000) / 10000;
+    coveredTotal = Math.round((coveredTotal + coverNow) * 10000) / 10000;
+    costVarianceTotal = Math.round((costVarianceTotal + varianceNow) * 100) / 100;
+    const orderRef = ev.invoiceCode ? `${ev.saleOrderCode} (${ev.invoiceCode})` : ev.saleOrderCode;
+    if (!ordersAffected.includes(orderRef)) ordersAffected.push(orderRef);
+  }
+
+  if (coveredTotal > 0) {
+    await AuditLog.create({
+      timestamp: nowIso,
+      action: 'NEGATIVE_STOCK_REGULARIZED',
+      module: 'Inventario',
+      user,
+      ipAddress: '127.0.0.1',
+      details: `Regularización automática de stock negativo para ${item.sku} (${item.name}): cubiertas ${coveredTotal} ${item.unit} mediante ${referenceDoc || 'Ingreso Almacén'} (@ $${realCost.toFixed(4)}). Ventas regularizadas: ${ordersAffected.join(', ')}. Variación de costo: $${costVarianceTotal.toFixed(2)}.`,
+      severity: 'INFO'
+    }, transaction ? { transaction } : {});
+  }
+
+  return { coveredTotal, ordersAffected, costVarianceTotal };
 }
 
 function parseJsonArraySafe(raw) {
@@ -404,10 +546,12 @@ function serializeInventoryItem(item) {
   plain.branchStock = normalizeBranchStock(plain.branchStock, plain.stock, plain.warehouse);
   plain.isKit = Boolean(plain.isKit);
   plain.kitComponents = parseJsonArraySafe(plain.kitComponents);
+  plain.status = computeInventoryStatus(plain.stock, plain.minStock, plain.branchStock);
   return plain;
 }
 
-async function validateOrderStockForBranch(items, branch = DEFAULT_BRANCH, transaction = null) {
+async function validateOrderStockForBranch(items, branch = DEFAULT_BRANCH, transaction = null, options = {}) {
+  const { allowNegative = false } = options;
   const cleanBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
   const allItems = await InventoryItem.findAll(transaction ? { transaction } : {});
   const bySku = new Map();
@@ -434,12 +578,13 @@ async function validateOrderStockForBranch(items, branch = DEFAULT_BRANCH, trans
   }
 
   const insufficientItems = [];
+  const notFoundItems = [];
   const matchedPlan = [];
 
   for (const [skuKey, reqLine] of aggregated.entries()) {
     const inv = bySku.get(skuKey);
     if (!inv) {
-      insufficientItems.push({
+      const nf = {
         sku: reqLine.sku,
         description: reqLine.description,
         requested: reqLine.requested,
@@ -449,7 +594,9 @@ async function validateOrderStockForBranch(items, branch = DEFAULT_BRANCH, trans
         unit: 'unidades',
         notFound: true,
         otherBranches: []
-      });
+      };
+      insufficientItems.push(nf);
+      notFoundItems.push(nf);
       continue;
     }
 
@@ -465,6 +612,8 @@ async function validateOrderStockForBranch(items, branch = DEFAULT_BRANCH, trans
       .map(([bName, bQty]) => ({ branch: bName, stock: Number(bQty) || 0 }));
 
     if (reqLine.requested > availableInBranch) {
+      const projectedBranchAfter = Math.round((availableInBranch - reqLine.requested) * 10000) / 10000;
+      const negativeQty = Math.round(Math.min(reqLine.requested, reqLine.requested - availableInBranch) * 10000) / 10000;
       insufficientItems.push({
         sku: inv.sku,
         description: inv.name || reqLine.description,
@@ -472,52 +621,123 @@ async function validateOrderStockForBranch(items, branch = DEFAULT_BRANCH, trans
         availableInBranch,
         totalStock,
         missing: Math.round((reqLine.requested - availableInBranch) * 10000) / 10000,
+        projectedBranchAfter,
+        negativeQty,
         unit: inv.unit || 'unidades',
         notFound: false,
         otherBranches
       });
+      if (allowNegative) {
+        matchedPlan.push({
+          inv,
+          requested: reqLine.requested,
+          branch: cleanBranch,
+          willGoNegative: true,
+          negativeQty
+        });
+      }
     } else {
-      matchedPlan.push({ inv, requested: reqLine.requested, branch: cleanBranch });
+      matchedPlan.push({
+        inv,
+        requested: reqLine.requested,
+        branch: cleanBranch,
+        willGoNegative: false,
+        negativeQty: 0
+      });
     }
   }
 
   return {
-    ok: insufficientItems.length === 0,
+    ok: allowNegative ? notFoundItems.length === 0 : insufficientItems.length === 0,
+    allowNegative,
     branch: cleanBranch,
     insufficientItems,
+    notFoundItems,
     matchedPlan
   };
 }
 
-async function deductOrderStockForBranch(order, branch, reasonPrefix, transaction = null) {
+async function deductOrderStockForBranch(order, branch, reasonPrefix, transaction = null, options = {}) {
+  const { allowNegative = false } = options;
   const cleanBranch = String(branch || order.branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
-  const check = await validateOrderStockForBranch(order.items || [], cleanBranch, transaction);
+  const check = await validateOrderStockForBranch(order.items || [], cleanBranch, transaction, { allowNegative });
   if (!check.ok) {
     return check;
   }
 
+  const negativeLines = [];
+  const nowIso = new Date().toISOString();
+
   for (const step of check.matchedPlan) {
     const inv = step.inv;
     const prevTotal = Number(inv.stock) || 0;
-    const deltaRes = applyBranchStockDelta(inv, cleanBranch, -step.requested);
+    const deltaRes = applyBranchStockDelta(inv, cleanBranch, -step.requested, { allowNegative });
     await inv.save(transaction ? { transaction } : {});
+
+    const wentNegative = Boolean(step.willGoNegative && step.negativeQty > 0) || deltaRes.nextBranchQty < 0;
+    const movType = wentNegative ? 'SALIDA_VENTA_NEGATIVO' : 'SALIDA_VENTA';
+    const negTag = wentNegative
+      ? ` | ⚠️ FACTURADO EN NEGATIVO (${step.negativeQty || step.requested} ${inv.unit} pendientes de ingreso de compra)`
+      : '';
 
     await InventoryMovement.create({
       itemId: inv.id,
       sku: inv.sku,
       branch: cleanBranch,
-      type: 'SALIDA_VENTA',
+      type: movType,
       quantity: step.requested,
       previousStock: prevTotal,
       newStock: deltaRes.newTotal,
       unitCost: inv.unitCost || 0,
-      reason: `${reasonPrefix} (${cleanBranch}) | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty} ${inv.unit}`,
+      reason: `${reasonPrefix} (${cleanBranch}) | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty} ${inv.unit}${negTag}`,
       reference: order.orderCode,
       user: 'NyTEX Ventas'
     }, transaction ? { transaction } : {});
+
+    if (wentNegative) {
+      const negUnits = step.negativeQty > 0
+        ? step.negativeQty
+        : Math.round(Math.min(step.requested, Math.abs(deltaRes.nextBranchQty)) * 10000) / 10000;
+      await NegativeStockAdjustment.create({
+        sku: inv.sku,
+        itemId: inv.id,
+        itemName: inv.name,
+        unit: inv.unit || 'unidades',
+        branch: cleanBranch,
+        saleOrderCode: order.orderCode,
+        invoiceCode: order.invoiceCode || null,
+        clientName: order.clientName || 'Cliente General',
+        soldQty: step.requested,
+        negativeQty: negUnits,
+        regularizedQty: 0,
+        pendingQty: negUnits,
+        estimatedUnitCost: Number(inv.unitCost) || 0,
+        actualPurchaseUnitCost: null,
+        costVariance: 0,
+        status: 'Pendiente Compra',
+        soldAt: nowIso,
+        notes: `Facturado sin existencias previas (${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty} ${inv.unit}) en ${cleanBranch}. Pendiente regularizar al ingresar factura/OC de compra.`
+      }, transaction ? { transaction } : {});
+
+      negativeLines.push({
+        sku: inv.sku,
+        name: inv.name,
+        branch: cleanBranch,
+        negativeQty: negUnits,
+        newBranchStock: deltaRes.nextBranchQty,
+        newTotalStock: deltaRes.newTotal
+      });
+    }
   }
 
-  return { ok: true, branch: cleanBranch, insufficientItems: [], matchedPlan: check.matchedPlan };
+  return {
+    ok: true,
+    branch: cleanBranch,
+    insufficientItems: check.insufficientItems,
+    matchedPlan: check.matchedPlan,
+    wentNegative: negativeLines.length > 0,
+    negativeLines
+  };
 }
 
 async function restoreOrderStockForBranch(order, reasonPrefix) {
@@ -534,7 +754,7 @@ async function restoreOrderStockForBranch(order, reasonPrefix) {
     if (!inv || String(inv.category || '').toLowerCase() === 'servicio') continue;
 
     const prevTotal = Number(inv.stock) || 0;
-    const deltaRes = applyBranchStockDelta(inv, cleanBranch, qty);
+    const deltaRes = applyBranchStockDelta(inv, cleanBranch, qty, { allowNegative: true });
     await inv.save();
 
     await InventoryMovement.create({
@@ -549,6 +769,25 @@ async function restoreOrderStockForBranch(order, reasonPrefix) {
       reason: `${reasonPrefix} (${cleanBranch}) | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty} ${inv.unit}`,
       reference: order.orderCode,
       user: 'NyTEX Ventas'
+    });
+  }
+
+  // Marcar como regularizados por anulación los registros negativos de esta orden
+  const openNegs = await NegativeStockAdjustment.findAll({
+    where: {
+      saleOrderCode: order.orderCode,
+      status: { [Op.ne]: 'Regularizado' }
+    }
+  });
+  const nowIso = new Date().toISOString();
+  for (const ev of openNegs) {
+    await ev.update({
+      regularizedQty: ev.negativeQty,
+      pendingQty: 0,
+      status: 'Regularizado',
+      regularizedByDoc: `ANULACION-${order.orderCode}`,
+      regularizedAt: nowIso,
+      notes: `${ev.notes ? `${ev.notes} | ` : ''}Cerrado automáticamente por anulación de venta ${order.orderCode}.`
     });
   }
 }
@@ -1233,7 +1472,8 @@ const CompanyConfig = sequelize.define('CompanyConfig', {
   vatRate: { type: DataTypes.FLOAT, defaultValue: 13.0 },
   fiscalCertificatesStatus: { type: DataTypes.STRING, defaultValue: 'Vigente (Firma Electrónica DTE / Homologado)' },
   auditMode: { type: DataTypes.STRING, defaultValue: 'Enforced (Registro Inmutable)' },
-  activeSecurityPolicy: { type: DataTypes.STRING, defaultValue: '2FA Obligatorio + Bloqueo tras 3 intentos' }
+  activeSecurityPolicy: { type: DataTypes.STRING, defaultValue: '2FA Obligatorio + Bloqueo tras 3 intentos' },
+  allowNegativeStock: { type: DataTypes.BOOLEAN, defaultValue: false }
 });
 
 // [26] Bitácora de Auditoría Global (Audit Log)
@@ -2741,11 +2981,47 @@ const handleClearAllVentas = async (req, res) => {
 app.post('/api/ventas/orders/clear-all', handleClearAllVentas);
 app.delete('/api/ventas/orders/clear-all', handleClearAllVentas);
 
+// Activar / Desactivar política global de Facturación en Negativo (Sin Existencias)
+app.patch('/api/ventas/negative-stock-setting', async (req, res) => {
+  try {
+    const allow = Boolean(req.body?.allowNegativeStock);
+    let [config] = await CompanyConfig.findOrCreate({
+      where: { id: 1 },
+      defaults: { allowNegativeStock: allow }
+    });
+    config.allowNegativeStock = allow;
+    await config.save();
+
+    await AuditLog.create({
+      timestamp: new Date().toISOString(),
+      action: 'TOGGLE_NEGATIVE_STOCK_POLICY',
+      module: 'Ventas',
+      user: req.body?.user || 'Operador ERP',
+      ipAddress: '127.0.0.1',
+      details: allow
+        ? 'Política de facturación de SKUs en negativo ACTIVADA (permite vender/facturar sin existencias previas generando alerta de regularización al ingresar compra).'
+        : 'Política de facturación de SKUs en negativo DESACTIVADA (bloqueo estricto de stock en Ventas [1]).',
+      severity: allow ? 'WARNING' : 'INFO'
+    });
+
+    res.json({
+      success: true,
+      allowNegativeStock: Boolean(config.allowNegativeStock),
+      message: allow
+        ? '⚠️ Facturación en negativo ACTIVADA: podrá vender SKUs sin existencias y todos quedarán registrados en el Monitor de Regularización de Inventario [3].'
+        : '🔒 Facturación en negativo DESACTIVADA: se exigirá existencia disponible antes de vender.'
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.post('/api/ventas/orders', async (req, res) => {
   try {
     const { 
       clientCode, clientName, branch, deliveryAddress, items, paymentTerms, deliveryMode,
-      paymentMethod, amountReceived, changeGiven, originDealId, originCrmTitle, status: reqStatus
+      paymentMethod, amountReceived, changeGiven, originDealId, originCrmTitle, status: reqStatus,
+      allowNegativeStock: reqAllowNegative
     } = req.body;
 
     const selectedBranch = String(branch || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
@@ -2770,12 +3046,17 @@ app.post('/api/ventas/orders', async (req, res) => {
       };
     });
 
-    // Validación estricta de existencias actuales de la sucursal (evita sobreventa)
+    // Política de stock: estricta por defecto, o permite vender en negativo si está habilitada globalmente o autorizada en la orden
+    const globalAllowNegative = await getAllowNegativeStockSetting();
+    const allowNegative = Boolean(reqAllowNegative) || globalAllowNegative;
     const shouldEnforceStock = !originDealId;
+    let initialInsufficientItems = [];
     if (shouldEnforceStock) {
-      const stockCheck = await validateOrderStockForBranch(formattedItems, selectedBranch);
+      const stockCheck = await validateOrderStockForBranch(formattedItems, selectedBranch, null, { allowNegative });
+      initialInsufficientItems = stockCheck.insufficientItems || [];
       if (!stockCheck.ok) {
-        const detailLines = stockCheck.insufficientItems.map(it => (
+        const blocking = allowNegative ? (stockCheck.notFoundItems || []) : stockCheck.insufficientItems;
+        const detailLines = blocking.map(it => (
           it.notFound
             ? `${it.sku} (no registrado en catálogo de inventario)`
             : `${it.sku} (${it.description}): solicita ${it.requested} ${it.unit}, existencia en ${selectedBranch}: ${it.availableInBranch} ${it.unit}`
@@ -2859,19 +3140,26 @@ app.post('/api/ventas/orders', async (req, res) => {
       amountReceived: Number(amountReceived) || 0,
       changeGiven: Number(changeGiven) || 0,
       stockDeducted: false,
+      allowNegativeStock: allowNegative,
+      soldInNegative: false,
       originDealId: originDealId !== undefined && originDealId !== null && String(originDealId).trim() !== '' ? String(originDealId).trim() : null,
       originCrmTitle: originCrmTitle || null
     });
 
+    let negativeLines = [];
     if (deductImmediately) {
       const reasonPrefix = normalizedMode === 'mostrador'
         ? `Venta Mostrador - Orden ${orderCode}`
         : normalizedMode === 'rampa_bodega'
           ? `Venta Rampa de Bodega - Orden ${orderCode}`
           : `Venta Despacho Mixto - Orden ${orderCode}`;
-      const deductRes = await deductOrderStockForBranch(newOrder, selectedBranch, reasonPrefix);
+      const deductRes = await deductOrderStockForBranch(newOrder, selectedBranch, reasonPrefix, null, { allowNegative });
       if (deductRes.ok) {
         newOrder.stockDeducted = true;
+        if (deductRes.wentNegative) {
+          newOrder.soldInNegative = true;
+          negativeLines = deductRes.negativeLines || [];
+        }
         await newOrder.save();
       }
     }
@@ -2903,7 +3191,12 @@ app.post('/api/ventas/orders', async (req, res) => {
       });
     }
 
-    res.status(201).json(newOrder);
+    res.status(201).json({
+      ...newOrder.toJSON(),
+      wentNegative: negativeLines.length > 0,
+      negativeLines,
+      projectedNegativeItems: !deductImmediately && allowNegative ? initialInsufficientItems : []
+    });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
@@ -3027,10 +3320,13 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
     if (!order) return res.status(404).json({ error: 'Orden no encontrada' });
 
     const orderBranch = order.branch || DEFAULT_BRANCH;
+    const allowNegative = Boolean(req.body?.allowNegativeStock) || Boolean(order.allowNegativeStock) || (await getAllowNegativeStockSetting());
+    let wentNegative = false;
     if (!order.stockDeducted && !order.originDealId) {
-      const deductRes = await deductOrderStockForBranch(order, orderBranch, `Confirmación Orden de Venta ${orderCode}`);
+      const deductRes = await deductOrderStockForBranch(order, orderBranch, `Confirmación Orden de Venta ${orderCode}`, null, { allowNegative });
       if (!deductRes.ok) {
-        const detailLines = deductRes.insufficientItems.map(it =>
+        const blocking = allowNegative ? (deductRes.notFoundItems || []) : deductRes.insufficientItems;
+        const detailLines = blocking.map(it =>
           `${it.sku}: solicita ${it.requested} ${it.unit}, disponible en ${orderBranch}: ${it.availableInBranch} ${it.unit}`
         );
         return res.status(400).json({
@@ -3041,6 +3337,11 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
         });
       }
       order.stockDeducted = true;
+      if (deductRes.wentNegative) {
+        order.soldInNegative = true;
+        order.allowNegativeStock = true;
+        wentNegative = true;
+      }
     }
 
     order.status = 'En Preparación WMS';
@@ -3086,7 +3387,10 @@ app.post('/api/ventas/orders/:orderCode/confirm', async (req, res) => {
 
     res.json({
       success: true,
-      message: `Orden ${orderCode} confirmada exitosamente en ${orderBranch}. Stock descontado en Kardex y tarea ${wmsTask.taskCode} creada en WMS.`,
+      wentNegative,
+      message: wentNegative
+        ? `⚠️ Orden ${orderCode} confirmada en NEGATIVO en ${orderBranch} (registrada en el Monitor de Regularización de Inventario [3] para ajuste al ingresar compra) y tarea ${wmsTask.taskCode} creada en WMS.`
+        : `Orden ${orderCode} confirmada exitosamente en ${orderBranch}. Stock descontado en Kardex y tarea ${wmsTask.taskCode} creada en WMS.`,
       order,
       wmsTask
     });
@@ -3138,10 +3442,13 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
     }
 
     const orderBranch = order.branch || DEFAULT_BRANCH;
+    const allowNegative = Boolean(req.body?.allowNegativeStock) || Boolean(order.allowNegativeStock) || (await getAllowNegativeStockSetting());
+    let wentNegative = Boolean(order.soldInNegative);
     if (!order.stockDeducted && !order.originDealId) {
-      const deductRes = await deductOrderStockForBranch(order, orderBranch, `Facturación Orden de Venta ${orderCode}`);
+      const deductRes = await deductOrderStockForBranch(order, orderBranch, `Facturación Orden de Venta ${orderCode}`, null, { allowNegative });
       if (!deductRes.ok) {
-        const detailLines = deductRes.insufficientItems.map(it =>
+        const blocking = allowNegative ? (deductRes.notFoundItems || []) : deductRes.insufficientItems;
+        const detailLines = blocking.map(it =>
           `${it.sku}: solicita ${it.requested} ${it.unit}, disponible en ${orderBranch}: ${it.availableInBranch} ${it.unit}`
         );
         return res.status(400).json({
@@ -3152,6 +3459,11 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
         });
       }
       order.stockDeducted = true;
+      if (deductRes.wentNegative) {
+        order.soldInNegative = true;
+        order.allowNegativeStock = true;
+        wentNegative = true;
+      }
     }
 
     const cxcCount = await AccountReceivable.count();
@@ -3160,6 +3472,12 @@ app.post('/api/ventas/orders/:orderCode/invoice', async (req, res) => {
     order.isInvoiced = true;
     order.invoiceCode = invoiceCode;
     await order.save();
+
+    // Enlazar número de factura oficial a cualquier registro de stock negativo generado por esta orden
+    await NegativeStockAdjustment.update(
+      { invoiceCode },
+      { where: { saleOrderCode: orderCode } }
+    );
 
     // Sincronizar automáticamente el estado "Facturada" en la tarjeta correspondiente del Tablero CRM
     try {
@@ -3824,10 +4142,73 @@ app.post('/api/inventario/items', async (req, res) => {
   }
 });
 
+// Monitor & Reporte de SKUs Facturados en Negativo (Pendientes de Regularización al Ingresar Compra)
+app.get('/api/inventario/negative-stock-report', async (req, res) => {
+  try {
+    const [allowNegativeStock, allItemsRaw, allEvents] = await Promise.all([
+      getAllowNegativeStockSetting(),
+      InventoryItem.findAll({ order: [['stock', 'ASC'], ['id', 'ASC']] }),
+      NegativeStockAdjustment.findAll({ order: [['id', 'DESC']], limit: 200 })
+    ]);
+
+    const serializedItems = allItemsRaw.map(serializeInventoryItem);
+    const pendingEvents = allEvents.filter(e => e.status !== 'Regularizado' && (Number(e.pendingQty) || 0) > 0);
+    const regularizedHistory = allEvents.filter(e => e.status === 'Regularizado').slice(0, 60);
+
+    const eventsBySku = new Map();
+    for (const ev of pendingEvents) {
+      const key = String(ev.sku || '').trim().toUpperCase();
+      if (!eventsBySku.has(key)) eventsBySku.set(key, []);
+      eventsBySku.get(key).push(ev.toJSON());
+    }
+
+    const negativeItems = [];
+    let totalNegativeUnits = 0;
+    for (const it of serializedItems) {
+      const negBranches = Object.entries(it.branchStock || {})
+        .filter(([, q]) => (Number(q) || 0) < 0)
+        .map(([branch, stock]) => ({ branch, stock: Number(stock) }));
+      const isNegative = (Number(it.stock) || 0) < 0 || negBranches.length > 0;
+      if (isNegative) {
+        const deficitUnits = negBranches.length > 0
+          ? negBranches.reduce((sum, nb) => sum + Math.abs(nb.stock), 0)
+          : Math.abs(Math.min(0, Number(it.stock) || 0));
+        totalNegativeUnits = Math.round((totalNegativeUnits + deficitUnits) * 10000) / 10000;
+        negativeItems.push({
+          ...it,
+          deficitUnits: Math.round(deficitUnits * 10000) / 10000,
+          negativeBranches: negBranches,
+          pendingSales: eventsBySku.get(String(it.sku || '').trim().toUpperCase()) || []
+        });
+      }
+    }
+
+    const totalCostVariance = Math.round(
+      regularizedHistory.reduce((sum, ev) => sum + (Number(ev.costVariance) || 0), 0) * 100
+    ) / 100;
+
+    res.json({
+      allowNegativeStock,
+      summary: {
+        negativeSkusCount: negativeItems.length,
+        totalNegativeUnits,
+        pendingEventsCount: pendingEvents.length,
+        regularizedCount: regularizedHistory.length,
+        totalCostVariance
+      },
+      negativeItems,
+      pendingEvents: pendingEvents.map(e => e.toJSON()),
+      regularizedHistory: regularizedHistory.map(e => e.toJSON())
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.post('/api/inventario/items/:id/inbound', async (req, res) => {
   try {
     const { id } = req.params;
-    const { quantity, reason = 'Ingreso Directo de Almacén', branch } = req.body;
+    const { quantity, reason = 'Ingreso Directo de Almacén', branch, unitCost } = req.body;
     const qty = parseFloat(quantity);
     if (isNaN(qty) || qty <= 0) {
       return res.status(400).json({ error: 'La cantidad ingresada debe ser un número mayor a cero' });
@@ -3839,8 +4220,29 @@ app.post('/api/inventario/items/:id/inbound', async (req, res) => {
 
     const targetBranch = String(branch || inferBranchFromWarehouse(item.warehouse) || DEFAULT_BRANCH).trim() || DEFAULT_BRANCH;
     const prevStock = Number(item.stock) || 0;
-    const deltaRes = applyBranchStockDelta(item, targetBranch, qty);
+    const parsedIncomingCost = unitCost !== undefined && unitCost !== null && String(unitCost).trim() !== '' && Number.isFinite(parseFloat(unitCost))
+      ? Math.max(0, parseFloat(unitCost))
+      : (Number(item.unitCost) || 0);
+
+    const deltaRes = applyBranchStockDelta(item, targetBranch, qty, { allowNegative: true });
+    if (parsedIncomingCost > 0 && prevStock <= 0) {
+      item.unitCost = Math.round(parsedIncomingCost * 10000) / 10000;
+    }
     await item.save();
+
+    const refCode = `REC-${Date.now().toString().slice(-4)}`;
+    const negReg = await reconcileNegativeStockOnInbound({
+      item,
+      branch: targetBranch,
+      addedQty: qty,
+      incomingUnitCost: parsedIncomingCost,
+      referenceDoc: refCode,
+      user: 'Operador Almacén'
+    });
+
+    const regSuffix = negReg.coveredTotal > 0
+      ? ` | ✅ Regularizadas ${negReg.coveredTotal} ${item.unit} facturadas en negativo (${negReg.ordersAffected.join(', ')})`
+      : '';
 
     await InventoryMovement.create({
       itemId: item.id,
@@ -3850,15 +4252,16 @@ app.post('/api/inventario/items/:id/inbound', async (req, res) => {
       quantity: qty,
       previousStock: prevStock,
       newStock: deltaRes.newTotal,
-      unitCost: item.unitCost || 0,
-      reason: `${reason} (${targetBranch} | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty})`,
-      reference: `REC-${Date.now().toString().slice(-4)}`,
+      unitCost: parsedIncomingCost,
+      reason: `${reason} (${targetBranch} | Sucursal: ${deltaRes.prevBranchQty} → ${deltaRes.nextBranchQty})${regSuffix}`,
+      reference: refCode,
       user: 'Operador Almacén'
     });
 
     res.json({
       success: true,
-      message: `Se registraron exitosamente +${qty} ${item.unit} al SKU ${item.sku} (${item.name}) en ${targetBranch}. Stock en sucursal: ${deltaRes.nextBranchQty} ${item.unit} | Total empresa: ${item.stock} ${item.unit}.`,
+      negativeRegularized: negReg,
+      message: `Se registraron exitosamente +${qty} ${item.unit} al SKU ${item.sku} (${item.name}) en ${targetBranch}. Stock en sucursal: ${deltaRes.nextBranchQty} ${item.unit} | Total empresa: ${item.stock} ${item.unit}.${negReg.coveredTotal > 0 ? ` ✅ Regularizadas automáticamente ${negReg.coveredTotal} ${item.unit} facturadas en negativo (${negReg.ordersAffected.join(', ')}).` : ''}`,
       item: serializeInventoryItem(item)
     });
   } catch (error) {
@@ -10739,6 +11142,8 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
     const appliedLines = [];
     const movementsCreated = [];
     const shortageLines = [];
+    const negativeRegularizedOrders = [];
+    let negativeRegularizedUnits = 0;
     let totalKardexUnits = 0;
     let totalAppliedCost = 0;
     let totalMissingCost = 0;
@@ -10905,12 +11310,35 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         const dteBranch = inferBranchFromWarehouse(lineWarehouse || item.warehouse);
         const stockDelta = roundMoney4(newStock - prevStock);
         if (stockDelta !== 0) {
-          applyBranchStockDelta(item, dteBranch, stockDelta);
+          applyBranchStockDelta(item, dteBranch, stockDelta, { allowNegative: true });
         }
         item.stock = newStock;
         item.unitCost = newAvgCost;
-        item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
+        item.status = computeInventoryStatus(newStock, item.minStock || 0, item.branchStock);
         await item.save({ transaction: t });
+
+        let regTag = '';
+        if (documentAction === 'ENTRADA_COMPRA' && kardexQty > 0) {
+          const refDocLabel = reception.poCode
+            ? `${reception.poCode} (${reception.receptionCode})`
+            : `${reception.dteType} ${reception.numeroControl}`;
+          const negReg = await reconcileNegativeStockOnInbound({
+            item,
+            branch: dteBranch,
+            addedQty: kardexQty,
+            incomingUnitCost,
+            referenceDoc: refDocLabel,
+            user: confirmedBy,
+            transaction: t
+          });
+          if (negReg.coveredTotal > 0) {
+            negativeRegularizedUnits = roundMoney4(negativeRegularizedUnits + negReg.coveredTotal);
+            negReg.ordersAffected.forEach(oRef => {
+              if (!negativeRegularizedOrders.includes(oRef)) negativeRegularizedOrders.push(oRef);
+            });
+            regTag = ` | ✅ REGULARIZÓ ${negReg.coveredTotal} ${item.unit} EN NEGATIVO (${negReg.ordersAffected.join(', ')})`;
+          }
+        }
 
         movement = await InventoryMovement.create({
           itemId: item.id,
@@ -10921,7 +11349,7 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
           previousStock: prevStock,
           newStock,
           unitCost: documentAction === 'AJUSTE_COSTO' ? newAvgCost : incomingUnitCost,
-          reason: notes ? `${movReason} | Obs: ${notes}` : movReason,
+          reason: `${movReason}${regTag}${notes ? ` | Obs: ${notes}` : ''}`,
           reference: reception.numeroControl,
           user: confirmedBy
         }, { transaction: t });
@@ -11297,9 +11725,13 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
         : ` Pasivo ${createdPoBillCode} ($${createdPoBillBalance.toFixed(2)}) creado en CxP [9] (Crédito ${createdPoCreditDays ?? 30} días).`
       : '';
 
+    const negRegMsg = negativeRegularizedUnits > 0
+      ? ` ✅ Regularizadas automáticamente ${negativeRegularizedUnits} uds facturadas en negativo (${negativeRegularizedOrders.join(', ')}).`
+      : '';
+
     const poConfirmMsg = hasAnyShortage
-      ? `⚠️ Recepción PARCIAL de OC ${reception.poCode} validada en Bodega: ingresaron ${totalKardexUnits} uds ($${totalAppliedCost.toFixed(2)} neto) al Kardex (CPP).${cxpPendingNote}${createdPoJournalCode ? ` Póliza ${createdPoJournalCode} asentada ÚNICAMENTE por lo recibido.` : ''} Faltante pendiente: $${totalMissingCost.toFixed(2)} neto.`
-      : `✅ Recepción física 100% validada para OC ${reception.poCode} (${reception.receptionCode}): +${totalKardexUnits} uds al Kardex con CPP.${cxpPendingNote}${createdPoJournalCode ? ` Póliza Contable ${createdPoJournalCode} asentada.` : ''}`;
+      ? `⚠️ Recepción PARCIAL de OC ${reception.poCode} validada en Bodega: ingresaron ${totalKardexUnits} uds ($${totalAppliedCost.toFixed(2)} neto) al Kardex (CPP).${cxpPendingNote}${createdPoJournalCode ? ` Póliza ${createdPoJournalCode} asentada ÚNICAMENTE por lo recibido.` : ''} Faltante pendiente: $${totalMissingCost.toFixed(2)} neto.${negRegMsg}`
+      : `✅ Recepción física 100% validada para OC ${reception.poCode} (${reception.receptionCode}): +${totalKardexUnits} uds al Kardex con CPP.${cxpPendingNote}${createdPoJournalCode ? ` Póliza Contable ${createdPoJournalCode} asentada.` : ''}${negRegMsg}`;
 
     res.json({
       success: true,
@@ -11320,11 +11752,15 @@ app.post('/api/inventario/dte-receptions/:id/confirm', async (req, res) => {
       journalEntryCode: createdPoJournalCode,
       disputedBillCode,
       disputedGrossAmount,
+      negativeRegularized: {
+        coveredTotal: negativeRegularizedUnits,
+        ordersAffected: negativeRegularizedOrders
+      },
       message: isPoReception
         ? poConfirmMsg
         : hasAnyShortage
-          ? `⚠️ Recepción PARCIAL registrada (${reception.receptionCode}): ingresaron ${totalKardexUnits} uds ($${totalAppliedCost.toFixed(2)}) al Kardex. Faltante de $${totalMissingCost.toFixed(2)} neto reclasificado a cuenta 1104-09 (${shortageJournalCode})${disputedBillCode ? ` y CxP ${disputedBillCode} marcada En Disputa ($${disputedGrossAmount.toFixed(2)} retenido)` : ''}.`
-          : `✅ Kardex actualizado (${reception.receptionCode}): ${movementsCreated.length} artículo(s) procesados con Costo Promedio Ponderado (${totalKardexUnits} uds | $${totalAppliedCost.toFixed(2)}). ${mappingsLearnedCount} homologación(es) aprendidas para futuras compras.`
+          ? `⚠️ Recepción PARCIAL registrada (${reception.receptionCode}): ingresaron ${totalKardexUnits} uds ($${totalAppliedCost.toFixed(2)}) al Kardex. Faltante de $${totalMissingCost.toFixed(2)} neto reclasificado a cuenta 1104-09 (${shortageJournalCode})${disputedBillCode ? ` y CxP ${disputedBillCode} marcada En Disputa ($${disputedGrossAmount.toFixed(2)} retenido)` : ''}.${negRegMsg}`
+          : `✅ Kardex actualizado (${reception.receptionCode}): ${movementsCreated.length} artículo(s) procesados con Costo Promedio Ponderado (${totalKardexUnits} uds | $${totalAppliedCost.toFixed(2)}). ${mappingsLearnedCount} homologación(es) aprendidas para futuras compras.${negRegMsg}`
     });
   } catch (error) {
     await t.rollback();
@@ -11419,11 +11855,24 @@ app.post('/api/inventario/dte-receptions/:id/resolve-shortage', async (req, res)
           : (newStock > 0 ? roundMoney4(((prevStock * prevUnitCost) + (kardexQty * incomingUnitCost)) / newStock) : prevUnitCost);
 
         const shortageBranch = inferBranchFromWarehouse(item.warehouse);
-        applyBranchStockDelta(item, shortageBranch, kardexQty);
+        applyBranchStockDelta(item, shortageBranch, kardexQty, { allowNegative: true });
         item.stock = newStock;
         item.unitCost = newAvgCost;
-        item.status = newStock <= 0 ? 'Agotado' : (newStock <= (item.minStock || 0) ? 'Bajo Stock' : 'Óptimo');
+        item.status = computeInventoryStatus(newStock, item.minStock || 0, item.branchStock);
         await item.save({ transaction: t });
+
+        const negReg = await reconcileNegativeStockOnInbound({
+          item,
+          branch: shortageBranch,
+          addedQty: kardexQty,
+          incomingUnitCost,
+          referenceDoc: `${reception.numeroControl}-FALT`,
+          user: cleanUser,
+          transaction: t
+        });
+        const regTag = negReg.coveredTotal > 0
+          ? ` | ✅ REGULARIZÓ ${negReg.coveredTotal} ${item.unit} EN NEGATIVO (${negReg.ordersAffected.join(', ')})`
+          : '';
 
         const mov = await InventoryMovement.create({
           itemId: item.id,
@@ -11434,7 +11883,7 @@ app.post('/api/inventario/dte-receptions/:id/resolve-shortage', async (req, res)
           previousStock: prevStock,
           newStock,
           unitCost: incomingUnitCost,
-          reason: `Entrega faltante pendiente (${reception.receptionCode} / ${reception.numeroControl}) | +${receiveNow} ${sLine.billedUnitLabel || 'u'} × ${factor} = +${kardexQty} ${item.unit} @ $${incomingUnitCost.toFixed(4)} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}${notes ? ` | Obs: ${notes}` : ''}`,
+          reason: `Entrega faltante pendiente (${reception.receptionCode} / ${reception.numeroControl}) | +${receiveNow} ${sLine.billedUnitLabel || 'u'} × ${factor} = +${kardexQty} ${item.unit} @ $${incomingUnitCost.toFixed(4)} | CPP: $${prevUnitCost.toFixed(4)} → $${newAvgCost.toFixed(4)}${regTag}${notes ? ` | Obs: ${notes}` : ''}`,
           reference: `${reception.numeroControl}-FALT`,
           user: cleanUser
         }, { transaction: t });
@@ -16478,7 +16927,24 @@ async function startServer() {
     await sequelize.authenticate();
     await sequelize.sync();
 
-    // 0. Migración segura de columnas nuevas en PostgreSQL (garantiza evolución sin pérdida de datos en futuros deploys)
+    // 0. Migración segura de columnas nuevas (SQLite y PostgreSQL: garantiza evolución sin pérdida de datos)
+    try {
+      const qiAll = sequelize.getQueryInterface();
+      const ensureColUniversal = async (tableName, colName, spec) => {
+        try {
+          const desc = await qiAll.describeTable(tableName);
+          if (!desc[colName]) {
+            await qiAll.addColumn(tableName, colName, spec);
+          }
+        } catch (_) {}
+      };
+      await ensureColUniversal('CompanyConfigs', 'allowNegativeStock', { type: DataTypes.BOOLEAN, defaultValue: false });
+      await ensureColUniversal('SaleOrders', 'allowNegativeStock', { type: DataTypes.BOOLEAN, defaultValue: false });
+      await ensureColUniversal('SaleOrders', 'soldInNegative', { type: DataTypes.BOOLEAN, defaultValue: false });
+    } catch (uniMigErr) {
+      console.log('⚠️ Aviso en migración universal:', uniMigErr.message);
+    }
+
     if (sequelize.getDialect() === 'postgres') {
       try {
         const qi = sequelize.getQueryInterface();

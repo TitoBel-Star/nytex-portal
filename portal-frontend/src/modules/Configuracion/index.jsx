@@ -21,6 +21,7 @@ export default function Configuracion() {
   const [exchangeRateUsd, setExchangeRateUsd] = useState(1.00);
   const [exchangeRateEur, setExchangeRateEur] = useState(1.08);
   const [vatRate, setVatRate] = useState(13.0);
+  const [allowNegativeStock, setAllowNegativeStock] = useState(false);
 
   const handleCountryChange = (c) => {
     setCountry(c);
@@ -87,6 +88,7 @@ export default function Configuracion() {
         setExchangeRateUsd(jsonCfg.exchangeRateUsd ?? 1.00);
         setExchangeRateEur(jsonCfg.exchangeRateEur ?? 1.08);
         setVatRate(jsonCfg.vatRate ?? 13.0);
+        setAllowNegativeStock(Boolean(jsonCfg.allowNegativeStock));
       }
     } catch (err) {
       console.error('Error fetching config data:', err);
@@ -112,11 +114,18 @@ export default function Configuracion() {
           fiscalAddress,
           exchangeRateUsd: parseFloat(exchangeRateUsd),
           exchangeRateEur: parseFloat(exchangeRateEur),
-          vatRate: parseFloat(vatRate)
+          vatRate: parseFloat(vatRate),
+          allowNegativeStock: Boolean(allowNegativeStock)
         })
       });
       const updated = await res.json();
       setConfig(updated);
+      try {
+        window.dispatchEvent(new Event('nytex:data-sync'));
+        const ch = new BroadcastChannel('nytex_sales_sync');
+        ch.postMessage({ type: 'CONFIG_UPDATED', allowNegativeStock: Boolean(allowNegativeStock), time: Date.now() });
+        ch.close();
+      } catch (_) {}
       setMessage(`✓ Parámetros de ${country} y configuración fiscal actualizados con éxito. Evento auditado en bitácora inmutable.`);
       setTimeout(() => setMessage(null), 4000);
       
@@ -365,6 +374,34 @@ export default function Configuracion() {
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
                   />
                 </div>
+              </div>
+
+              <div className="pt-2">
+                <label className={`flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition ${
+                  allowNegativeStock
+                    ? 'bg-amber-50 border-amber-400 text-amber-950'
+                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                }`}>
+                  <input
+                    type="checkbox"
+                    checked={allowNegativeStock}
+                    onChange={e => setAllowNegativeStock(e.target.checked)}
+                    className="mt-1 w-4 h-4 accent-amber-600 cursor-pointer shrink-0"
+                  />
+                  <div className="text-xs leading-relaxed">
+                    <div className="font-black text-sm flex items-center gap-2">
+                      <span>⚠️ Permitir Facturar SKUs en Negativo (Sin Existencias)</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        allowNegativeStock ? 'bg-amber-500 text-slate-950' : 'bg-slate-200 text-slate-600'
+                      }`}>
+                        {allowNegativeStock ? 'ACTIVADO' : 'DESACTIVADO'}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 opacity-85">
+                      Habilita vender y facturar productos en <strong>[1] Ventas</strong> aunque su existencia actual sea 0 o insuficiente (útil cuando la mercadería llega físicamente antes que la factura de compra). Todos los SKUs vendidos en negativo se registran automáticamente en el <strong>Indicador de Regularización de [3] Inventario</strong> y se ajustan al ingresar la compra/DTE en Bodega.
+                    </p>
+                  </div>
+                </label>
               </div>
 
               <div className="pt-4 flex justify-end">

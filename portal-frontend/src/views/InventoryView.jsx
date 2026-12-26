@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import DteKardexReceptionPanel from '../components/DteKardexReceptionPanel';
+import NegativeStockMonitorPanel from '../components/NegativeStockMonitorPanel';
 import { AssembleKitModal, DismantleKitModal, KitHistoryModal } from '../components/InventoryKitsModals';
 import SearchableSelect from '../components/SearchableSelect';
 
@@ -52,10 +53,13 @@ export default function InventoryView() {
     }
   };
   const [showDteReceptions, setShowDteReceptions] = useState(false);
+  const [showNegativeMonitor, setShowNegativeMonitor] = useState(false);
   const [focusReceptionCode, setFocusReceptionCode] = useState(null);
   const [dtePendingCount, setDtePendingCount] = useState(0);
   const [pendingPoCount, setPendingPoCount] = useState(0);
   const [pendingDteOnlyCount, setPendingDteOnlyCount] = useState(0);
+  const [negativeSkusCount, setNegativeSkusCount] = useState(0);
+  const [negativePendingUnits, setNegativePendingUnits] = useState(0);
 
   // Modal Nuevo Item
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -263,11 +267,17 @@ export default function InventoryView() {
       });
       const data = await res.json();
       if (res.ok) {
-        setActionMessage(data.message);
-        setTimeout(() => setActionMessage(''), 6000);
+        showActionMessage(data.message, 'success', 9000);
         setInboundModalOpen(false);
         setInboundQuantity('');
         fetchItems();
+        fetchNegativeSummary();
+        try {
+          window.dispatchEvent(new Event('nytex:data-sync'));
+          const ch = new BroadcastChannel('nytex_sales_sync');
+          ch.postMessage({ type: 'INBOUND_UPDATED', time: Date.now() });
+          ch.close();
+        } catch (_) {}
       } else {
         alert(data.error || 'Error al registrar entrada de stock');
       }
@@ -368,12 +378,29 @@ export default function InventoryView() {
     } catch (_) {}
   };
 
+  const fetchNegativeSummary = async () => {
+    try {
+      const res = await fetch(`/api/inventario/negative-stock-report?_t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setNegativeSkusCount(Number(data?.summary?.negativeSkusCount) || 0);
+        setNegativePendingUnits(Number(data?.summary?.totalNegativeUnits) || 0);
+      }
+    } catch (_) {}
+  };
+
   useEffect(() => {
     const params = new URLSearchParams(location.search || '');
     const tabParam = params.get('tab');
     const focusParam = params.get('focus') || sessionStorage.getItem('nytex_focus_reception');
-    if (tabParam === 'recepciones' || focusParam) {
+    const openNegFlag = sessionStorage.getItem('nytex_open_negative_monitor');
+    if (tabParam === 'negativos' || openNegFlag) {
+      setShowNegativeMonitor(true);
+      setShowDteReceptions(false);
+      if (openNegFlag) sessionStorage.removeItem('nytex_open_negative_monitor');
+    } else if (tabParam === 'recepciones' || focusParam) {
       setShowDteReceptions(true);
+      setShowNegativeMonitor(false);
       if (focusParam) {
         setFocusReceptionCode(focusParam);
         sessionStorage.removeItem('nytex_focus_reception');
@@ -399,23 +426,29 @@ export default function InventoryView() {
   useEffect(() => {
     fetchItems();
     fetchDtePendingCount();
+    fetchNegativeSummary();
     fetchKitHistory();
     const onSync = () => {
       fetchItems();
       fetchDtePendingCount();
+      fetchNegativeSummary();
     };
     window.addEventListener('nytex:data-sync', onSync);
     let salesChannel;
     let dteChannel;
     try {
       salesChannel = new BroadcastChannel('nytex_sales_sync');
-      salesChannel.onmessage = () => fetchItems();
+      salesChannel.onmessage = () => {
+        fetchItems();
+        fetchNegativeSummary();
+      };
     } catch (_) {}
     try {
       dteChannel = new BroadcastChannel('nytex_dte_sync');
       dteChannel.onmessage = () => {
         fetchItems();
         fetchDtePendingCount();
+        fetchNegativeSummary();
       };
     } catch (_) {}
     return () => {
@@ -504,13 +537,17 @@ export default function InventoryView() {
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedItems = filteredItems.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
 
-  const totalValue = items.reduce((sum, it) => sum + ((it.stock || 0) * (it.unitCost || 0)), 0);
+  const totalValue = items.reduce((sum, it) => sum + (Math.max(0, it.stock || 0) * (it.unitCost || 0)), 0);
+  const negativeItemsLocalCount = items.filter(it => it.status === 'Stock Negativo' || (Number(it.stock) || 0) < 0).length;
+  const effectiveNegativeCount = Math.max(negativeSkusCount, negativeItemsLocalCount);
   const lowStockCount = items.filter(it => it.stock <= it.minStock).length;
   const rawCount = items.filter(it => it.category === 'Materia Prima' || it.category === 'Insumo Químico').length;
   const finishedCount = items.filter(it => it.category === 'Producto Terminado' || it.category === 'Inventario para Vender' || it.category === 'Kit / Canasta' || it.isKit).reduce((sum, it) => sum + (it.stock || 0), 0);
 
   const getStatusBadge = (status) => {
     switch (status) {
+      case 'Stock Negativo':
+        return 'bg-rose-600 text-white border-rose-700 font-black animate-pulse';
       case 'Inventario para Vender':
       case 'Disponible para Venta':
         return 'bg-blue-100 text-blue-800 border-blue-300 font-bold';
@@ -565,7 +602,38 @@ export default function InventoryView() {
               <span>📊</span> EXPORTAR CSV
             </button>
             <button
-              onClick={() => setShowDteReceptions(prev => !prev)}
+              onClick={() => {
+                setShowNegativeMonitor(prev => {
+                  const next = !prev;
+                  if (next) setShowDteReceptions(false);
+                  return next;
+                });
+              }}
+              className={`px-3.5 py-2 rounded-md text-xs font-black shadow-sm transition flex items-center gap-1.5 border cursor-pointer ${
+                showNegativeMonitor
+                  ? 'bg-rose-700 text-white border-rose-800'
+                  : effectiveNegativeCount > 0
+                    ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700 animate-pulse'
+                    : 'bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-300'
+              }`}
+              title="Indicador de SKUs facturados en negativo (sin existencias) pendientes de regularización al ingresar compra"
+            >
+              <span>🔴</span>
+              <span>{showNegativeMonitor ? 'OCULTAR NEGATIVOS' : 'FACTURADOS EN NEGATIVO'}</span>
+              {effectiveNegativeCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-white text-rose-800">
+                  {effectiveNegativeCount}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => {
+                setShowDteReceptions(prev => {
+                  const next = !prev;
+                  if (next) setShowNegativeMonitor(false);
+                  return next;
+                });
+              }}
               className={`px-3.5 py-2 rounded-md text-xs font-black shadow-sm transition flex items-center gap-1.5 border ${
                 showDteReceptions
                   ? 'bg-teal-700 text-white border-teal-800'
@@ -675,6 +743,59 @@ export default function InventoryView() {
           </div>
         )}
 
+        {/* Alerta Destacada de Productos Facturados en Negativo (Pendientes de Ingreso de Compra) */}
+        {!showNegativeMonitor && effectiveNegativeCount > 0 && (
+          <div className="bg-rose-50 border-2 border-rose-500 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">🚨</span>
+              <div>
+                <p className="text-sm font-black text-rose-950">
+                  Hay {effectiveNegativeCount} SKU(s) facturado(s) en NEGATIVO sin existencias ({negativePendingUnits > 0 ? `-${negativePendingUnits} uds` : 'pendiente de ajuste'})
+                </p>
+                <p className="text-xs text-rose-900">
+                  Fueron vendidos antes del ingreso de la compra. Al ingresar la factura DTE, Orden de Compra (PO) o entrada directa en almacén, el sistema ajustará el stock y el costo automáticamente.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => { setShowNegativeMonitor(true); setShowDteReceptions(false); }}
+              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-black rounded-lg shadow transition cursor-pointer"
+            >
+              🔴 Ver Monitor de SKUs en Negativo ({effectiveNegativeCount}) ➔
+            </button>
+          </div>
+        )}
+
+        {/* Monitor Completo de Productos Facturados en Negativo & Regularización Automática */}
+        {showNegativeMonitor && (
+          <NegativeStockMonitorPanel
+            onOpenInboundForItem={(item, branchName, deficitQty) => {
+              setInboundItemId(item.id);
+              setInboundBranch(branchName || DEFAULT_BRANCHES[0]);
+              setInboundQuantity(String(deficitQty || 1));
+              setInboundReason(`Regularización de venta en negativo (${item.sku})`);
+              setInboundModalOpen(true);
+            }}
+            onOpenBodegaReceptions={() => {
+              setShowNegativeMonitor(false);
+              setShowDteReceptions(true);
+            }}
+            onNavigateToCompras={() => {
+              if (location.pathname.includes('/workspace')) {
+                const p = new URLSearchParams(location.search || '').get('phase') || localStorage.getItem('nytex_active_phase') || '4';
+                navigate(`/app/workspace?phase=${p}&mod=compras`);
+              } else {
+                navigate('/app/compras');
+              }
+            }}
+            onOpenKardex={(itemId) => openKardex(itemId)}
+            onNotify={(n) => {
+              if (n?.msg) showActionMessage(n.msg, n.type || 'success', 9000);
+            }}
+          />
+        )}
+
         {/* Alerta Destacada de Recepciones Pendientes de Validación Física en Bodega (OC de Compras & DTE) */}
         {!showDteReceptions && dtePendingCount > 0 && (
           <div className="bg-amber-50 border-2 border-amber-400 rounded-xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
@@ -693,7 +814,7 @@ export default function InventoryView() {
             </div>
             <button
               type="button"
-              onClick={() => setShowDteReceptions(true)}
+              onClick={() => { setShowDteReceptions(true); setShowNegativeMonitor(false); }}
               className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black rounded-lg shadow transition"
             >
               📦 Abrir Bandeja de Recepción Física ➔
@@ -709,6 +830,7 @@ export default function InventoryView() {
             onConfirmed={(res) => {
               fetchItems();
               fetchDtePendingCount();
+              fetchNegativeSummary();
               if (res?.message) {
                 showActionMessage(res.message, res.hasShortage ? 'warning' : 'success', 10000);
               }
@@ -739,7 +861,7 @@ export default function InventoryView() {
         )}
 
         {/* KPIs */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 flex items-center justify-between">
             <div>
               <span className="text-gray-500 text-xs font-bold uppercase tracking-wider mb-1">Valor Total en Existencia</span>
@@ -750,6 +872,32 @@ export default function InventoryView() {
             </div>
             <div className="w-12 h-12 bg-green-50 text-green-600 rounded-full flex items-center justify-center text-xl font-bold">
               💵
+            </div>
+          </div>
+
+          <div
+            onClick={() => {
+              setShowNegativeMonitor(prev => !prev);
+              if (!showNegativeMonitor) setShowDteReceptions(false);
+            }}
+            className={`bg-white rounded-xl shadow-sm border p-5 flex items-center justify-between cursor-pointer transition hover:shadow-md ${
+              effectiveNegativeCount > 0 ? 'border-rose-400 ring-2 ring-rose-200 bg-rose-50/30' : 'border-gray-100'
+            }`}
+            title="Haz clic para abrir el Indicador de SKUs Facturados en Negativo pendientes de ajuste por compra"
+          >
+            <div>
+              <span className="text-rose-700 text-xs font-bold uppercase tracking-wider mb-1">Facturados en Negativo</span>
+              <span className={`block text-3xl font-extrabold ${effectiveNegativeCount > 0 ? 'text-rose-600' : 'text-gray-400'}`}>
+                {effectiveNegativeCount}
+              </span>
+              <span className="text-xs text-rose-600 font-semibold">
+                {effectiveNegativeCount > 0 ? `-${negativePendingUnits} uds por regularizar` : 'Sin ventas en negativo'}
+              </span>
+            </div>
+            <div className={`w-12 h-12 rounded-full flex items-center justify-center text-xl font-bold ${
+              effectiveNegativeCount > 0 ? 'bg-rose-100 text-rose-600 animate-pulse' : 'bg-gray-50 text-gray-400'
+            }`}>
+              🔴
             </div>
           </div>
 
@@ -851,9 +999,11 @@ export default function InventoryView() {
                 className="px-2.5 py-1.5 bg-white border border-gray-200 rounded-lg text-xs font-semibold text-gray-700 focus:outline-none focus:border-[#006EAD]"
               >
                 <option value="Todos">Todos los Estados</option>
+                <option value="Stock Negativo">🔴 Solo Stock Negativo (Por Regularizar)</option>
                 <option value="Inventario para Vender">🏷️ Inventario para Vender (Disponible)</option>
                 <option value="Óptimo">Solo Óptimo</option>
                 <option value="Bajo Stock">Solo Bajo Stock (Críticos)</option>
+                <option value="Agotado">Solo Agotado (0)</option>
               </select>
 
               {/* Filtro Sucursal */}
@@ -913,7 +1063,7 @@ export default function InventoryView() {
                   </tr>
                 ) : (
                   paginatedItems.map(it => (
-                    <tr key={it.id} className="hover:bg-emerald-50/20 transition">
+                    <tr key={it.id} className={it.status === 'Stock Negativo' ? 'bg-rose-50/40 hover:bg-rose-50/70 transition' : 'hover:bg-emerald-50/20 transition'}>
                       <td className="px-6 py-4 font-mono font-bold text-[#006EAD]">
                         <div>{it.sku}</div>
                         {it.isKit && (
@@ -946,7 +1096,7 @@ export default function InventoryView() {
                       <td className="px-6 py-4 text-right font-mono font-extrabold text-gray-900 text-base">
                         {branchFilter === 'Todas' ? (
                           <div>
-                            <div>
+                            <div className={(Number(it.stock) || 0) < 0 ? 'text-rose-700' : ''}>
                               {it.stock} <span className="text-xs font-normal text-gray-500">{it.unit}</span>
                             </div>
                             {it.branchStock && typeof it.branchStock === 'object' && Object.keys(it.branchStock).length > 0 && (
@@ -958,7 +1108,9 @@ export default function InventoryView() {
                                       key={b}
                                       title={`${b}: ${q} ${it.unit}`}
                                       className={`text-[9px] px-1.5 py-0.5 rounded border font-bold ${
-                                        q > 0
+                                        q < 0
+                                          ? 'bg-rose-600 text-white border-rose-700'
+                                          : q > 0
                                           ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                                           : 'bg-gray-50 text-gray-400 border-gray-200'
                                       }`}
@@ -1415,7 +1567,17 @@ export default function InventoryView() {
                       onChange={(e) => setInboundReason(e.target.value)}
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-sm focus:outline-none focus:border-blue-600"
                     >
+                      {inboundReason && ![
+                        'Entrada Directa / Recepción de Almacén',
+                        'Devolución de Producción / Sobrante',
+                        'Ajuste Positivo por Conteo Físico',
+                        'Ingreso Inicial de Stock',
+                        'Regularización de Venta en Negativo (Ingreso de Compra)'
+                      ].includes(inboundReason) && (
+                        <option value={inboundReason}>{inboundReason}</option>
+                      )}
                       <option value="Entrada Directa / Recepción de Almacén">Entrada Directa / Recepción</option>
+                      <option value="Regularización de Venta en Negativo (Ingreso de Compra)">Regularización de Venta en Negativo</option>
                       <option value="Devolución de Producción / Sobrante">Devolución de Producción</option>
                       <option value="Ajuste Positivo por Conteo Físico">Ajuste por Conteo Físico</option>
                       <option value="Ingreso Inicial de Stock">Ingreso Inicial de Stock</option>

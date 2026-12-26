@@ -28,6 +28,8 @@ export default function Compras() {
   const [orders, setOrders] = useState([]);
   const [partners, setPartners] = useState([]);
   const [invItems, setInvItems] = useState([]);
+  const [negativeSkusCount, setNegativeSkusCount] = useState(0);
+  const [negativePendingUnits, setNegativePendingUnits] = useState(0);
   const [buzonDteData, setBuzonDteData] = useState(null);
   const [accountingEntries, setAccountingEntries] = useState([]);
   const [accountCatalog, setAccountCatalog] = useState([]);
@@ -65,13 +67,14 @@ export default function Compras() {
 
   const fetchData = useCallback(async () => {
     try {
-      const [resPO, resBP, resInv, resBuzon, resEntries, resAccounts] = await Promise.all([
+      const [resPO, resBP, resInv, resBuzon, resEntries, resAccounts, resNeg] = await Promise.all([
         fetch('/api/compras/orders'),
         fetch('/api/business-partners'),
         fetch('/api/inventario/items'),
         fetch('/api/contabilidad/buzon-dte'),
         fetch('/api/contabilidad/entries'),
-        fetch('/api/contabilidad/accounts')
+        fetch('/api/contabilidad/accounts'),
+        fetch(`/api/inventario/negative-stock-report?_t=${Date.now()}`, { cache: 'no-store' }).catch(() => null)
       ]);
       if (resPO.ok) setOrders(await resPO.json());
       if (resBP.ok) {
@@ -85,6 +88,11 @@ export default function Compras() {
       if (resBuzon.ok) setBuzonDteData(await resBuzon.json());
       if (resEntries.ok) setAccountingEntries(await resEntries.json());
       if (resAccounts.ok) setAccountCatalog(await resAccounts.json());
+      if (resNeg && resNeg.ok) {
+        const negData = await resNeg.json();
+        setNegativeSkusCount(Number(negData?.summary?.negativeSkusCount) || 0);
+        setNegativePendingUnits(Number(negData?.summary?.totalNegativeUnits) || 0);
+      }
     } catch (err) {
       console.error('Error fetching Compras data:', err);
     } finally {
@@ -325,6 +333,20 @@ export default function Compras() {
             </span>
           </div>
           <div className="flex items-center flex-wrap gap-2">
+            {negativeSkusCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  try { sessionStorage.setItem('nytex_open_negative_monitor', '1'); } catch (_) {}
+                  navigateModule('inventario', 'tab=negativos');
+                }}
+                className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-md text-xs font-black shadow-sm transition flex items-center gap-1.5 animate-pulse cursor-pointer"
+                title="Productos facturados en negativo en Ventas [1] que esperan ingreso de factura de compra / OC"
+              >
+                <span>🔴</span>
+                <span>{negativeSkusCount} SKU{negativeSkusCount === 1 ? '' : 's'} en Negativo (-{negativePendingUnits})</span>
+              </button>
+            )}
             <button
               onClick={() => goToWarehouseValidation()}
               className="bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-900 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition flex items-center gap-1.5"

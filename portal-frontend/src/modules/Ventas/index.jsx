@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 
 const DEFAULT_BRANCHES = [
   'Sucursal Central (San Salvador)',
@@ -30,9 +30,9 @@ const getItemBranchStock = (item, branch) => {
   const bs = item.branchStock;
   if (bs && typeof bs === 'object' && Object.keys(bs).length > 0) {
     const val = Number(bs[branch]);
-    return Number.isFinite(val) ? Math.max(0, Math.round(val * 10000) / 10000) : 0;
+    return Number.isFinite(val) ? Math.round(val * 10000) / 10000 : 0;
   }
-  return branch === DEFAULT_BRANCHES[0] ? Math.max(0, Number(item.stock) || 0) : 0;
+  return branch === DEFAULT_BRANCHES[0] ? (Number(item.stock) || 0) : 0;
 };
 
 const getOtherBranchesStock = (item, currentBranch) => {
@@ -103,6 +103,7 @@ const highlightPartnerMatch = (text, query) => {
 
 export default function Ventas() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [orders, setOrders] = useState([]);
   const [partners, setPartners] = useState([]);
   const [branches, setBranches] = useState(DEFAULT_BRANCHES);
@@ -110,6 +111,13 @@ export default function Ventas() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('Todas');
   const [actionMessage, setActionMessage] = useState('');
+
+  // Política de Facturación en Negativo (Sin Existencias) + Indicador de SKUs en Negativo
+  const [allowNegativeStock, setAllowNegativeStock] = useState(false);
+  const [orderAllowNegative, setOrderAllowNegative] = useState(false);
+  const [negativeSkusCount, setNegativeSkusCount] = useState(0);
+  const [negativePendingUnits, setNegativePendingUnits] = useState(0);
+  const [togglingNegative, setTogglingNegative] = useState(false);
   
   // Modal Crear Orden
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -197,6 +205,7 @@ export default function Ventas() {
     // En modalidad Logística (Domicilio), toma la dirección de Business Partners si existe; si no, queda vacía para digitarla
     setDeliveryAddress(defaultPartner?.address ? String(defaultPartner.address).trim() : '');
     setItems([]);
+    setOrderAllowNegative(false);
     setSearchQuery('');
     setSearchCategory('Todas');
     setSearchNotification('');
@@ -215,14 +224,61 @@ export default function Ventas() {
     resetOrderForm();
   };
 
+  const goToNegativeInventoryMonitor = () => {
+    try {
+      sessionStorage.setItem('nytex_open_negative_monitor', '1');
+    } catch (_) {}
+    if (location.pathname.includes('/workspace')) {
+      const p = new URLSearchParams(location.search || '').get('phase') || localStorage.getItem('nytex_active_phase') || '4';
+      navigate(`/app/workspace?phase=${p}&mod=inventario&tab=negativos`);
+    } else {
+      navigate('/app/inventario?tab=negativos');
+    }
+  };
+
+  const handleToggleGlobalNegativeStock = async (nextVal) => {
+    const target = typeof nextVal === 'boolean' ? nextVal : !allowNegativeStock;
+    setTogglingNegative(true);
+    try {
+      const res = await fetch('/api/ventas/negative-stock-setting', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ allowNegativeStock: target })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setAllowNegativeStock(Boolean(json.allowNegativeStock));
+        setActionMessage(json.message);
+        setTimeout(() => setActionMessage(''), 8000);
+        try {
+          window.dispatchEvent(new Event('nytex:data-sync'));
+          const ch = new BroadcastChannel('nytex_sales_sync');
+          ch.postMessage({ type: 'CONFIG_UPDATED', allowNegativeStock: Boolean(json.allowNegativeStock), time: Date.now() });
+          ch.close();
+        } catch (_) {}
+      }
+    } catch (err) {
+      console.error('Error actualizando política de stock negativo:', err);
+    } finally {
+      setTogglingNegative(false);
+    }
+  };
+
   const fetchData = async () => {
     try {
-      const [resOrders, resPartners, resInv, resBranches] = await Promise.all([
+      const [resOrders, resPartners, resInv, resBranches, resNegReport] = await Promise.all([
         fetch(`/api/ventas/orders?_t=${Date.now()}`, { cache: 'no-store' }),
         fetch('/api/business-partners', { cache: 'no-store' }),
         fetch(`/api/inventario/items?_t=${Date.now()}`, { cache: 'no-store' }),
-        fetch('/api/inventario/branches', { cache: 'no-store' }).catch(() => null)
+        fetch('/api/inventario/branches', { cache: 'no-store' }).catch(() => null),
+        fetch(`/api/inventario/negative-stock-report?_t=${Date.now()}`, { cache: 'no-store' }).catch(() => null)
       ]);
+      if (resNegReport && resNegReport.ok) {
+        const negData = await resNegReport.json();
+        setAllowNegativeStock(Boolean(negData.allowNegativeStock));
+        setNegativeSkusCount(Number(negData.summary?.negativeSkusCount) || 0);
+        setNegativePendingUnits(Number(negData.summary?.totalNegativeUnits) || 0);
+      }
       if (resOrders.ok) {
         const dataOrders = await resOrders.json();
         setOrders(dataOrders);
@@ -476,6 +532,8 @@ export default function Ventas() {
     setItems([...items, { sku: '', description: '', quantity: '1', unitPrice: '0', dispatchLocation: 'Caja' }]);
   };
 
+  const effectiveAllowNegative = allowNegativeStock || orderAllowNegative;
+
   const handleAddCatalogItem = (product) => {
     setOrderError('');
     const isService = String(product.category || '').toLowerCase() === 'servicio' || String(product.sku || '').toUpperCase().startsWith('SRV-');
@@ -484,13 +542,13 @@ export default function Ventas() {
       .filter(it => (it.sku || '').trim().toLowerCase() === (product.sku || '').trim().toLowerCase())
       .reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
 
-    if (!isService && availableInBranch <= 0) {
-      setSearchNotification(`⚠️ Sin existencias de [${product.sku}] en ${selectedBranch} (0 ${product.unit || 'uds'}).`);
-      setTimeout(() => setSearchNotification(''), 4500);
+    if (!isService && !effectiveAllowNegative && availableInBranch <= 0) {
+      setSearchNotification(`⚠️ Sin existencias de [${product.sku}] en ${selectedBranch} (${availableInBranch} ${product.unit || 'uds'}). Active "Permitir Facturar en Negativo" si el producto llegó sin ingreso de compra.`);
+      setTimeout(() => setSearchNotification(''), 5500);
       return;
     }
 
-    if (!isService && existingQtyInOrder + 1 > availableInBranch) {
+    if (!isService && !effectiveAllowNegative && existingQtyInOrder + 1 > availableInBranch) {
       setSearchNotification(`⚠️ Tope de inventario alcanzado para [${product.sku}] en ${selectedBranch}: máximo ${availableInBranch} ${product.unit || 'uds'}.`);
       setTimeout(() => setSearchNotification(''), 4500);
       return;
@@ -529,8 +587,13 @@ export default function Ventas() {
         }]);
       }
     }
-    setSearchNotification(`✓ Agregado: [${product.sku}] ${product.name} • Existencia en ${selectedBranch}: ${availableInBranch} ${product.unit || 'uds'}`);
-    setTimeout(() => setSearchNotification(''), 3500);
+    const willBeNeg = !isService && (existingQtyInOrder + 1) > availableInBranch;
+    setSearchNotification(
+      willBeNeg
+        ? `⚠️ Agregado EN NEGATIVO: [${product.sku}] ${product.name} • Stock en ${selectedBranch}: ${availableInBranch} → ${Math.round((availableInBranch - (existingQtyInOrder + 1)) * 10000) / 10000} ${product.unit || 'uds'}`
+        : `✓ Agregado: [${product.sku}] ${product.name} • Existencia en ${selectedBranch}: ${availableInBranch} ${product.unit || 'uds'}`
+    );
+    setTimeout(() => setSearchNotification(''), 4000);
   };
 
   const toggleDispatchLocation = (index) => {
@@ -693,7 +756,7 @@ export default function Ventas() {
       const otherBranches = getOtherBranchesStock(catalogItem, selectedBranch);
       const isInsufficient = requestedForSku > availableInBranch;
       const missing = isInsufficient ? Math.round((requestedForSku - availableInBranch) * 10000) / 10000 : 0;
-      const remainingAfter = Math.max(0, Math.round((availableInBranch - requestedForSku) * 10000) / 10000);
+      const remainingAfter = Math.round((availableInBranch - requestedForSku) * 10000) / 10000;
 
       if (isInsufficient && !insufficientMap.has(skuKey)) {
         insufficientMap.set(skuKey, {
@@ -703,6 +766,7 @@ export default function Ventas() {
           availableInBranch,
           totalStock,
           missing,
+          projectedAfter: remainingAfter,
           unit: catalogItem.unit || 'uds',
           notFound: false,
           otherBranches
@@ -725,10 +789,12 @@ export default function Ventas() {
       };
     });
 
+    const insufficientList = Array.from(insufficientMap.values());
     return {
       requestedBySku,
       lineStates,
-      insufficientItems: Array.from(insufficientMap.values()),
+      insufficientItems: insufficientList,
+      hasNotFoundSku: insufficientList.some(i => i.notFound),
       hasEmptySku: lineStates.some(s => s.emptySku)
     };
   }, [items, catalogBySku, selectedBranch]);
@@ -772,7 +838,8 @@ export default function Ventas() {
   const numericAmountReceived = parseFloat(amountReceived) || 0;
   const changeToGive = numericAmountReceived > totalCalc ? Math.round((numericAmountReceived - totalCalc) * 100) / 100 : 0;
 
-  const hasStockBlocker = stockValidation.insufficientItems.length > 0 || stockValidation.hasEmptySku;
+  const willSellInNegative = effectiveAllowNegative && !stockValidation.hasNotFoundSku && stockValidation.insufficientItems.length > 0;
+  const hasStockBlocker = stockValidation.hasEmptySku || stockValidation.hasNotFoundSku || (!effectiveAllowNegative && stockValidation.insufficientItems.length > 0);
 
   const handleCreateOrder = async (e) => {
     e.preventDefault();
@@ -786,11 +853,14 @@ export default function Ventas() {
       setOrderError('Hay partidas sin SKU asignado. Seleccione un SKU del catálogo o elimine las filas vacías.');
       return;
     }
-    if (stockValidation.insufficientItems.length > 0) {
+    if (stockValidation.hasNotFoundSku) {
+      const nf = stockValidation.insufficientItems.filter(i => i.notFound).map(i => i.sku).join(', ');
+      setOrderError(`SKU no registrado en el catálogo de inventario: ${nf}. Cree el SKU en Inventario [3] primero.`);
+      return;
+    }
+    if (!effectiveAllowNegative && stockValidation.insufficientItems.length > 0) {
       const detail = stockValidation.insufficientItems
-        .map(it => it.notFound
-          ? `${it.sku} (no existe en inventario)`
-          : `${it.sku}: solicita ${it.requested} ${it.unit}, disponible en ${selectedBranch}: ${it.availableInBranch} ${it.unit}`)
+        .map(it => `${it.sku}: solicita ${it.requested} ${it.unit}, disponible en ${selectedBranch}: ${it.availableInBranch} ${it.unit}`)
         .join(' | ');
       setOrderError(`No hay suficiente inventario en ${selectedBranch} para completar esta venta. ${detail}`);
       return;
@@ -843,23 +913,28 @@ export default function Ventas() {
           paymentMethod: finalPaymentMethod,
           amountReceived: finalAmountReceived,
           changeGiven: finalChangeGiven,
+          allowNegativeStock: effectiveAllowNegative,
           items: validatedItems
         })
       });
       const newOrd = await res.json();
       if (res.ok) {
+        const negNotice = newOrd.wentNegative
+          ? ' ⚠️ FACTURADA EN NEGATIVO: registrada en el Monitor de Regularización de Inventario [3] para ajuste al ingresar compra.'
+          : '';
         if (deliveryMode === 'mostrador') {
-          setActionMessage(`Venta de Mostrador ${newOrd.orderCode} registrada en ${selectedBranch} con estado ENTREGADO y descuento automático en Kardex.`);
+          setActionMessage(`Venta de Mostrador ${newOrd.orderCode} registrada en ${selectedBranch} con estado ENTREGADO y descuento automático en Kardex.${negNotice}`);
         } else if (deliveryMode === 'mixto') {
-          setActionMessage(`Despacho Mixto ${newOrd.orderCode} (${selectedBranch}): Mercancía ligera entregada en caja; bultos mayores enviados a Bodega y stock rebajado en Kardex.`);
+          setActionMessage(`Despacho Mixto ${newOrd.orderCode} (${selectedBranch}): Mercancía ligera entregada en caja; bultos mayores enviados a Bodega y stock rebajado en Kardex.${negNotice}`);
         } else if (deliveryMode === 'rampa_bodega') {
-          setActionMessage(`Entrega en Rampa de Bodega ${newOrd.orderCode} (${selectedBranch}): Toda la orden fue enviada a Bodega / WMS para retiro en rampa y stock rebajado en Kardex.`);
+          setActionMessage(`Entrega en Rampa de Bodega ${newOrd.orderCode} (${selectedBranch}): Toda la orden fue enviada a Bodega / WMS para retiro en rampa y stock rebajado en Kardex.${negNotice}`);
         } else {
-          setActionMessage(`Cotización ${newOrd.orderCode} creada exitosamente en ${selectedBranch}.`);
+          setActionMessage(`Cotización ${newOrd.orderCode} creada exitosamente en ${selectedBranch}.${effectiveAllowNegative && stockValidation.insufficientItems.length > 0 ? ' (Autorizada para descuento en negativo al confirmar/facturar).' : ''}`);
         }
-        setTimeout(() => setActionMessage(''), 7000);
+        setTimeout(() => setActionMessage(''), 9000);
         closeCreateModal();
         try {
+          window.dispatchEvent(new Event('nytex:data-sync'));
           const channel = new BroadcastChannel('nytex_sales_sync');
           channel.postMessage({ type: 'ORDER_CREATED', orderCode: newOrd.orderCode, time: Date.now() });
           channel.close();
@@ -905,13 +980,16 @@ export default function Ventas() {
   const handleConfirmOrder = async (orderCode) => {
     try {
       const res = await fetch(`/api/ventas/orders/${orderCode}/confirm`, {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ allowNegativeStock })
       });
       const result = await res.json();
       if (res.ok) {
         setActionMessage(result.message);
-        setTimeout(() => setActionMessage(''), 6000);
+        setTimeout(() => setActionMessage(''), 7000);
         try {
+          window.dispatchEvent(new Event('nytex:data-sync'));
           const channel = new BroadcastChannel('nytex_sales_sync');
           channel.postMessage({ type: 'ORDER_CONFIRMED', orderCode, time: Date.now() });
           channel.close();
@@ -929,7 +1007,9 @@ export default function Ventas() {
   const handleInvoiceOrder = async (orderCode) => {
     try {
       const res = await fetch(`/api/ventas/orders/${orderCode}/invoice`, {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ allowNegativeStock })
       });
       const result = await res.json();
       if (res.ok) {
@@ -1078,6 +1158,31 @@ export default function Ventas() {
               <i className="fas fa-trash-alt"></i>
               <span>Limpiar Ventas y Facturas</span>
             </button>
+            <button
+              type="button"
+              disabled={togglingNegative}
+              onClick={() => handleToggleGlobalNegativeStock(!allowNegativeStock)}
+              className={`px-3 py-1.5 rounded-md text-xs font-black shadow-xs transition flex items-center gap-1.5 border cursor-pointer ${
+                allowNegativeStock
+                  ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border-amber-400'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+              }`}
+              title="Permite facturar SKUs sin existencias cuando la mercadería física llega antes que la factura de compra"
+            >
+              <span>{allowNegativeStock ? '⚠️' : '🔒'}</span>
+              <span>{allowNegativeStock ? 'Venta en Negativo: ON' : 'Venta en Negativo: OFF'}</span>
+            </button>
+            {negativeSkusCount > 0 && (
+              <button
+                type="button"
+                onClick={goToNegativeInventoryMonitor}
+                className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 rounded-md text-xs font-black shadow-sm transition flex items-center gap-1.5 animate-pulse cursor-pointer"
+                title="Ver todos los SKUs facturados en negativo pendientes de ajuste al ingresar factura de compra"
+              >
+                <span>🔴</span>
+                <span>{negativeSkusCount} SKU{negativeSkusCount === 1 ? '' : 's'} en Negativo (-{negativePendingUnits})</span>
+              </button>
+            )}
             <button 
               onClick={() => navigate('/app/circuito-comercial')}
               className="bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-1.5 rounded-md text-xs font-bold shadow-sm transition"
@@ -1264,6 +1369,15 @@ export default function Ventas() {
                         {order.originCrmTitle && (
                           <span className="inline-block mt-1 text-[10px] bg-purple-50 text-purple-700 font-bold px-1.5 py-0.5 rounded border border-purple-200" title={`Generado desde Oportunidad CRM: ${order.originCrmTitle}`}>
                             CRM: {order.originCrmTitle.length > 25 ? order.originCrmTitle.substring(0, 25) + '...' : order.originCrmTitle}
+                          </span>
+                        )}
+                        {order.soldInNegative && (
+                          <span
+                            onClick={goToNegativeInventoryMonitor}
+                            className="inline-block mt-1 ml-1 text-[10px] font-sans bg-rose-100 text-rose-800 font-black px-1.5 py-0.5 rounded border border-rose-300 cursor-pointer hover:bg-rose-200"
+                            title="Orden facturada con SKU(s) en negativo — clic para ver indicador de regularización en Inventario [3]"
+                          >
+                            ⚠️ En Negativo
                           </span>
                         )}
                       </td>
@@ -1937,15 +2051,19 @@ export default function Ventas() {
                             key={p.sku}
                             onClick={() => handleAddCatalogItem(p)}
                             className={`p-2 rounded-md transition-colors flex items-center justify-between gap-3 group ${
-                              outOfStock
+                              outOfStock && !effectiveAllowNegative
                                 ? 'bg-rose-50/40 hover:bg-rose-50/80 cursor-not-allowed'
+                                : outOfStock && effectiveAllowNegative
+                                ? 'bg-amber-50/40 hover:bg-amber-50/90 cursor-pointer'
                                 : 'hover:bg-blue-50/80 cursor-pointer'
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <span className={`font-mono font-black text-xs px-2 py-0.5 rounded border shrink-0 ${
-                                outOfStock
+                                outOfStock && !effectiveAllowNegative
                                   ? 'text-rose-800 bg-rose-100 border-rose-200'
+                                  : outOfStock && effectiveAllowNegative
+                                  ? 'text-amber-900 bg-amber-100 border-amber-300'
                                   : 'text-blue-900 bg-blue-100 border-blue-200'
                               }`}>
                                 {p.sku}
@@ -1958,13 +2076,17 @@ export default function Ventas() {
                                   <span className="bg-gray-100 px-1.5 py-0.2 rounded text-gray-600 font-semibold">{p.category}</span>
                                   <span>•</span>
                                   <span className={`font-bold px-1.5 py-0.2 rounded border ${
-                                    outOfStock
+                                    branchQty < 0
+                                      ? 'bg-rose-600 text-white border-rose-700'
+                                      : outOfStock
                                       ? 'bg-rose-100 text-rose-800 border-rose-300'
                                       : lowStock
                                       ? 'bg-amber-100 text-amber-800 border-amber-300'
                                       : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                   }`}>
-                                    {outOfStock
+                                    {branchQty < 0
+                                      ? `🔴 Negativo en sucursal (${branchQty} ${p.unit || 'uds'})`
+                                      : outOfStock
                                       ? `Sin stock en sucursal (0 ${p.unit || 'uds'})`
                                       : `Sucursal: ${branchQty} ${p.unit || 'uds'}`}
                                   </span>
@@ -1996,24 +2118,34 @@ export default function Ventas() {
                               </div>
                               <button
                                 type="button"
-                                disabled={outOfStock || atLimit}
+                                disabled={!effectiveAllowNegative && (outOfStock || atLimit)}
                                 onClick={(e) => { e.stopPropagation(); handleAddCatalogItem(p); }}
                                 title={
-                                  outOfStock
-                                    ? `Sin existencias disponibles en ${selectedBranch}`
-                                    : atLimit
+                                  outOfStock && !effectiveAllowNegative
+                                    ? `Sin existencias disponibles en ${selectedBranch} (active Venta en Negativo para agregar)`
+                                    : atLimit && !effectiveAllowNegative
                                     ? `Ya agregó el máximo disponible (${branchQty}) en ${selectedBranch}`
+                                    : (outOfStock || atLimit) && effectiveAllowNegative
+                                    ? 'Agregar en negativo (pendiente de ingreso de compra)'
                                     : 'Agregar a la orden'
                                 }
                                 className={`px-2.5 py-1 text-xs font-bold rounded shadow-xs transition-transform whitespace-nowrap ${
-                                  outOfStock
+                                  (outOfStock || atLimit) && effectiveAllowNegative
+                                    ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 active:scale-95 cursor-pointer'
+                                    : outOfStock
                                     ? 'bg-rose-100 text-rose-600 border border-rose-200 cursor-not-allowed'
                                     : atLimit
                                     ? 'bg-amber-100 text-amber-700 border border-amber-200 cursor-not-allowed'
                                     : 'bg-blue-600 hover:bg-blue-700 text-white active:scale-95 cursor-pointer'
                                 }`}
                               >
-                                {outOfStock ? 'Sin stock' : atLimit ? 'Tope stock' : '+ Agregar'}
+                                {(outOfStock || atLimit) && effectiveAllowNegative
+                                  ? '⚠️ + En Negativo'
+                                  : outOfStock
+                                  ? 'Sin stock'
+                                  : atLimit
+                                  ? 'Tope stock'
+                                  : '+ Agregar'}
                               </button>
                             </div>
                           </div>
@@ -2204,11 +2336,19 @@ export default function Ventas() {
                                 </span>
                               ) : st.isInsufficient ? (
                                 <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-                                  <div className="text-rose-800 font-bold">
-                                    ⚠️ Inventario insuficiente en <span className="underline">{selectedBranch}</span>: solicita <span className="font-mono">{st.requestedForSku.toLocaleString('es-MX')}</span>, existencia actual: <span className="font-mono">{st.availableInBranch.toLocaleString('es-MX')} {st.unit}</span> (faltan <span className="font-mono">{st.missing.toLocaleString('es-MX')}</span>).
+                                  <div className={effectiveAllowNegative ? 'text-amber-900 font-bold' : 'text-rose-800 font-bold'}>
+                                    {effectiveAllowNegative ? (
+                                      <>
+                                        ⚠️ Venta en negativo autorizada en <span className="underline">{selectedBranch}</span>: solicita <span className="font-mono">{st.requestedForSku.toLocaleString('es-MX')}</span>, existencia actual: <span className="font-mono">{st.availableInBranch.toLocaleString('es-MX')} {st.unit}</span> → quedará en <span className="font-mono text-rose-700 font-black">{st.remainingAfter.toLocaleString('es-MX')} {st.unit}</span> (marcado para ajuste al ingresar compra).
+                                      </>
+                                    ) : (
+                                      <>
+                                        ⚠️ Inventario insuficiente en <span className="underline">{selectedBranch}</span>: solicita <span className="font-mono">{st.requestedForSku.toLocaleString('es-MX')}</span>, existencia actual: <span className="font-mono">{st.availableInBranch.toLocaleString('es-MX')} {st.unit}</span> (faltan <span className="font-mono">{st.missing.toLocaleString('es-MX')}</span>).
+                                      </>
+                                    )}
                                   </div>
                                   <div className="flex items-center flex-wrap gap-1.5">
-                                    {st.availableInBranch > 0 && (
+                                    {st.availableInBranch > 0 && !effectiveAllowNegative && (
                                       <button
                                         type="button"
                                         onClick={() => handleAdjustLineToMaxStock(idx, st.availableInBranch)}
@@ -2249,12 +2389,29 @@ export default function Ventas() {
                   </div>
                 </div>
 
-                {/* ALERTA CONSOLIDADA DE INVENTARIO INSUFICIENTE EN SUCURSAL */}
+                {/* ALERTA CONSOLIDADA DE INVENTARIO INSUFICIENTE / OPCIÓN FACTURAR EN NEGATIVO */}
                 {stockValidation.insufficientItems.length > 0 && (
-                  <div className="bg-rose-50 border-2 border-rose-400 rounded-xl p-3.5 text-xs text-rose-900 space-y-1.5 shadow-xs">
-                    <div className="font-extrabold text-rose-950 flex items-center gap-2">
-                      <span className="text-base">🚫</span>
-                      <span>No hay suficiente inventario en {selectedBranch} para realizar esta venta</span>
+                  <div className={`border-2 rounded-xl p-3.5 text-xs space-y-2 shadow-xs ${
+                    willSellInNegative
+                      ? 'bg-amber-50 border-amber-400 text-amber-950'
+                      : 'bg-rose-50 border-rose-400 text-rose-900'
+                  }`}>
+                    <div className={`font-extrabold flex items-center justify-between gap-2 flex-wrap ${
+                      willSellInNegative ? 'text-amber-950' : 'text-rose-950'
+                    }`}>
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">{willSellInNegative ? '⚠️' : '🚫'}</span>
+                        <span>
+                          {willSellInNegative
+                            ? `Facturación en Negativo Autorizada en ${selectedBranch} — Pendiente de Regularización por Compra`
+                            : `No hay suficiente inventario en ${selectedBranch} para realizar esta venta`}
+                        </span>
+                      </div>
+                      {allowNegativeStock && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                          Política Global Activa
+                        </span>
+                      )}
                     </div>
                     <ul className="list-disc pl-5 space-y-1 text-[11px]">
                       {stockValidation.insufficientItems.map(ins => (
@@ -2264,7 +2421,10 @@ export default function Ventas() {
                             <span>No existe en el catálogo de inventario (0 existencias en sucursal).</span>
                           ) : (
                             <span>
-                              Solicita <strong>{ins.requested.toLocaleString('es-MX')} {ins.unit}</strong>, pero la existencia actual en sucursal es <strong>{ins.availableInBranch.toLocaleString('es-MX')} {ins.unit}</strong> (faltan <strong>{ins.missing.toLocaleString('es-MX')} {ins.unit}</strong>).
+                              Solicita <strong>{ins.requested.toLocaleString('es-MX')} {ins.unit}</strong>, existencia actual: <strong>{ins.availableInBranch.toLocaleString('es-MX')} {ins.unit}</strong>
+                              {willSellInNegative
+                                ? <> → quedará en <strong className="text-rose-700 font-mono">{(ins.projectedAfter ?? (ins.availableInBranch - ins.requested)).toLocaleString('es-MX')} {ins.unit}</strong>.</>
+                                : <> (faltan <strong>{ins.missing.toLocaleString('es-MX')} {ins.unit}</strong>).</>}
                               {ins.otherBranches && ins.otherBranches.length > 0 && (
                                 <span className="text-indigo-800 font-semibold">
                                   {' '}Stock en otras sucursales: {ins.otherBranches.map(ob => `${ob.branch.split(' (')[0]} (${ob.stock})`).join(', ')}.
@@ -2275,9 +2435,34 @@ export default function Ventas() {
                         </li>
                       ))}
                     </ul>
-                    <p className="text-[11px] text-rose-700 font-semibold pt-0.5">
-                      Reduzca la cantidad solicitada, cambie de sucursal o registre una entrada en el Módulo de Inventario para continuar.
-                    </p>
+
+                    {!stockValidation.hasNotFoundSku && !allowNegativeStock && (
+                      <div className="pt-1.5 border-t border-rose-200 flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-[11px] font-bold text-slate-900 bg-white/90 px-2.5 py-1.5 rounded-lg border border-amber-400">
+                          <input
+                            type="checkbox"
+                            checked={orderAllowNegative}
+                            onChange={(e) => setOrderAllowNegative(e.target.checked)}
+                            className="w-4 h-4 accent-amber-600 cursor-pointer"
+                          />
+                          <span>Autorizar esta venta en negativo (mercadería ya recibida físicamente, pendiente factura de compra)</span>
+                        </label>
+                        <button
+                          type="button"
+                          disabled={togglingNegative}
+                          onClick={() => handleToggleGlobalNegativeStock(true)}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-black cursor-pointer transition"
+                        >
+                          Activar globalmente
+                        </button>
+                      </div>
+                    )}
+
+                    {willSellInNegative && (
+                      <p className="text-[11px] text-amber-900 font-semibold pt-0.5">
+                        Estos productos quedarán registrados automáticamente en el <strong>Indicador de SKUs Facturados en Negativo</strong> de <strong>[3] Inventario</strong> para ajustarse al ingresar la factura de compra o recepción en Bodega.
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -2311,6 +2496,8 @@ export default function Ventas() {
                     className={`px-5 py-2 text-sm text-white font-bold rounded-lg shadow-sm transition ${
                       items.length === 0 || hasStockBlocker || submittingOrder
                         ? 'bg-gray-400 cursor-not-allowed opacity-80'
+                        : willSellInNegative
+                        ? 'bg-amber-600 hover:bg-amber-700 cursor-pointer'
                         : deliveryMode === 'mostrador' 
                         ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer' 
                         : deliveryMode === 'mixto'
@@ -2326,6 +2513,10 @@ export default function Ventas() {
                       ? '🚫 Inventario Insuficiente en Sucursal'
                       : items.length === 0
                       ? 'Agregue al menos 1 producto'
+                      : willSellInNegative
+                      ? (deliveryMode === 'mostrador'
+                          ? '⚠️ Registrar Venta Mostrador en Negativo'
+                          : '⚠️ Registrar Orden en Negativo')
                       : deliveryMode === 'mostrador' 
                       ? '🏪 Registrar Venta Entregada en Caja' 
                       : deliveryMode === 'mixto'
