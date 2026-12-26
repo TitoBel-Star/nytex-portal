@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import SearchableSelect from '../components/SearchableSelect';
 
 const DEFAULT_CATALOG = [
   { sku: 'PT-TEL-101', name: 'Lote Producto Terminado Estándar Alfa', price: 1850, stock: 35, unit: 'rollos', category: 'Producto Terminado' },
@@ -545,21 +546,37 @@ export default function CxcView() {
               <form onSubmit={handleCreateDirectInvoice} className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Cliente Receptor (Business Partner)</label>
-                  <select
+                  <SearchableSelect
+                    options={
+                      partners.length > 0
+                        ? partners.map((p) => ({
+                            value: p.code,
+                            displayLabel: `${p.code} - ${p.name}`,
+                            title: p.name,
+                            code: p.code,
+                            meta: [`NIT/NRC: ${p.taxId || 'Genérico'}`],
+                            badge: p.paymentTerms || undefined,
+                            searchFields: [p.taxId, p.accountingCode]
+                          }))
+                        : [
+                            {
+                              value: 'CLI-001',
+                              displayLabel: 'CLI-001 - Moda Express S.A. de C.V.',
+                              title: 'Moda Express S.A. de C.V.',
+                              code: 'CLI-001',
+                              meta: []
+                            }
+                          ]
+                    }
                     value={clientCode}
-                    onChange={(e) => setClientCode(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                    required
-                  >
-                    {partners.map(p => (
-                      <option key={p.code} value={p.code}>
-                        {p.code} - {p.name} ({p.taxId || 'NIT/NRC Generico'})
-                      </option>
-                    ))}
-                    {partners.length === 0 && (
-                      <option value="CLI-001">CLI-001 - Moda Express S.A. de C.V.</option>
-                    )}
-                  </select>
+                    onChange={(val) => setClientCode(val)}
+                    placeholder="Escribir nombre, código o NIT del cliente..."
+                    hint="Escriba nombre, código o NIT"
+                    itemSingular="cliente"
+                    itemPlural="clientes"
+                    accent="blue"
+                    minDropdownWidth={380}
+                  />
                 </div>
 
                 {/* BUSCADOR RÁPIDO DE CATÁLOGO (SKU / DESCRIPCIÓN) CON PESTAÑAS */}

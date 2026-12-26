@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import DteKardexReceptionPanel from '../components/DteKardexReceptionPanel';
 import { AssembleKitModal, DismantleKitModal, KitHistoryModal } from '../components/InventoryKitsModals';
+import SearchableSelect from '../components/SearchableSelect';
 
 const DEFAULT_BRANCHES = [
   'Sucursal Central (San Salvador)',
@@ -1335,19 +1336,25 @@ export default function InventoryView() {
               <form onSubmit={handleInboundSubmit} className="space-y-4 text-sm">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Seleccionar SKU / Material</label>
-                  <select
-                    value={inboundItemId}
-                    onChange={(e) => setInboundItemId(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-sm focus:outline-none focus:border-blue-600"
-                  >
-                    <option value="">-- Seleccionar SKU --</option>
-                    {items.map(it => (
-                      <option key={it.id} value={it.id}>
-                        {it.sku} - {it.name} (Existencia actual: {it.stock} {it.unit})
-                      </option>
-                    ))}
-                  </select>
+                  <SearchableSelect
+                    options={items.map((it) => ({
+                      value: String(it.id),
+                      displayLabel: `${it.sku} - ${it.name}`,
+                      title: it.name,
+                      code: it.sku,
+                      meta: [`Existencia: ${it.stock} ${it.unit}`],
+                      badge: it.category || undefined,
+                      searchFields: [it.category, it.warehouse, it.location]
+                    }))}
+                    value={String(inboundItemId || '')}
+                    onChange={(val) => setInboundItemId(val)}
+                    placeholder="Escribir SKU, nombre o ubicación..."
+                    hint="Escriba SKU, nombre o almacén"
+                    itemSingular="artículo"
+                    itemPlural="artículos"
+                    accent="emerald"
+                    minDropdownWidth={380}
+                  />
                 </div>
 
                 <div>
@@ -1455,19 +1462,25 @@ export default function InventoryView() {
               <form onSubmit={handleOutboundSubmit} className="space-y-4 text-sm">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Seleccionar SKU / Material</label>
-                  <select
-                    value={outboundItemId}
-                    onChange={(e) => setOutboundItemId(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-800 text-sm focus:outline-none focus:border-rose-600"
-                  >
-                    <option value="">-- Seleccionar SKU --</option>
-                    {items.map(it => (
-                      <option key={it.id} value={it.id}>
-                        {it.sku} - {it.name} (Existencia actual: {it.stock} {it.unit})
-                      </option>
-                    ))}
-                  </select>
+                  <SearchableSelect
+                    options={items.map((it) => ({
+                      value: String(it.id),
+                      displayLabel: `${it.sku} - ${it.name}`,
+                      title: it.name,
+                      code: it.sku,
+                      meta: [`Existencia: ${it.stock} ${it.unit}`],
+                      badge: it.category || undefined,
+                      searchFields: [it.category, it.warehouse, it.location]
+                    }))}
+                    value={String(outboundItemId || '')}
+                    onChange={(val) => setOutboundItemId(val)}
+                    placeholder="Escribir SKU, nombre o ubicación..."
+                    hint="Escriba SKU, nombre o almacén"
+                    itemSingular="artículo"
+                    itemPlural="artículos"
+                    accent="rose"
+                    minDropdownWidth={380}
+                  />
                 </div>
 
                 <div>

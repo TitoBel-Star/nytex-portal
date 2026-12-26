@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import SearchableSelect from '../components/SearchableSelect';
 
 export default function CxpView() {
   const navigate = useNavigate();
@@ -625,21 +626,40 @@ export default function CxpView() {
                 {/* Proveedor */}
                 <div>
                   <label className="block font-bold text-gray-700 uppercase mb-1">Proveedor Emisor (Business Partner)</label>
-                  <select
+                  <SearchableSelect
+                    options={
+                      partners.length > 0
+                        ? partners.map((p) => ({
+                            value: p.code,
+                            displayLabel: `${p.code} - ${p.name}`,
+                            title: p.name,
+                            code: p.code,
+                            meta: [
+                              `NIT/NRC: ${p.taxId || 'Genérico'}`,
+                              p.bankName || 'Banco Registrado'
+                            ],
+                            badge: p.paymentTerms || undefined,
+                            searchFields: [p.taxId, p.bankName, p.accountingCode]
+                          }))
+                        : [
+                            {
+                              value: 'PRV-001',
+                              displayLabel: 'PRV-001 - Proveedora Industrial y Suministros Globales S.A.',
+                              title: 'Proveedora Industrial y Suministros Globales S.A.',
+                              code: 'PRV-001',
+                              meta: []
+                            }
+                          ]
+                    }
                     value={vendorCode}
-                    onChange={(e) => setVendorCode(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-red-500 focus:outline-none"
-                    required
-                  >
-                    {partners.map(p => (
-                      <option key={p.code} value={p.code}>
-                        {p.code} - {p.name} (NIT/NRC: {p.taxId || 'Generico'}) | {p.bankName || 'Banco Registrado'}
-                      </option>
-                    ))}
-                    {partners.length === 0 && (
-                      <option value="PRV-001">PRV-001 - Proveedora Industrial y Suministros Globales S.A.</option>
-                    )}
-                  </select>
+                    onChange={(val) => setVendorCode(val)}
+                    placeholder="Escribir nombre, código o NIT del proveedor..."
+                    hint="Escriba nombre, código o NIT"
+                    itemSingular="proveedor"
+                    itemPlural="proveedores"
+                    accent="red"
+                    minDropdownWidth={420}
+                  />
                 </div>
 
                 {/* Folio Factura y Certificación DTE - Ministerio de Hacienda */}
