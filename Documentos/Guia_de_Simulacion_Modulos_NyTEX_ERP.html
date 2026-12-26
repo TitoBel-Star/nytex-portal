@@ -579,17 +579,29 @@
 </ul>
 <h4 class="task-title">Tarea 3.2: Registrar Ajuste Manual de Inventario (Entrada / Salida / Merma)</h4>
 <ol class="task-steps">
-<li><strong>Acción inicial:</strong> Hacer clic en <strong><code>📥 ENTRADA / INGRESO DE STOCK</code></strong> (o en los botones de cada fila <strong><code>+ Entrada</code></strong> y <strong><code>- Merma</code></strong>).</li>
+<li><strong>Acción inicial:</strong> Hacer clic en <strong><code>📥 ENTRADA / INGRESO DE STOCK</code></strong> (o en los botones de cada fila <strong><code>+ Entrada</code></strong> y <strong><code>- Merma</code></strong>, que abre el modal <strong><code>Registro de Salida / Merma Operativa</code></strong>).</li>
 <li><strong>Campos a registrar en el modal:</strong></li>
 </ol>
 <ul class="custom-list sub-list">
-<li><strong>Artículo / SKU y Sucursal:</strong> Seleccionar <code>MP-HIL-501</code> y la sucursal a afectar.</li>
-<li><strong>Cantidad:</strong> Digitar <code>100</code>.</li>
-<li><strong>Motivo / Referencia:</strong> Seleccionar motivo (<em>Entrada Directa, Reconteo Físico Auditoría, Merma por Defecto de Calidad, Daño o Consumo Interno</em>).</li>
+<li><strong>Seleccionar SKU / Material y Sucursal:</strong> Seleccionar el SKU (ej. <code>MP-HIL-501</code> o <code>PT-TEL-101</code>) y la <strong><code>SUCURSAL ORIGEN / DESTINO</code></strong> a afectar (el recuadro informativo muestra la existencia disponible en esa sucursal y el total consolidado de la empresa).</li>
+<li><strong>Cantidad / Cantidad a Rebajar:</strong> Digitar las unidades a sumar o descontar (ej. <code>100</code> en entrada o <code>2</code> en salida/merma).</li>
+<li><strong><code>FOLIO / REFERENCIA</code> <em>(en Salida / Merma Operativa)</em>:</strong></li>
+</ul>
+<ul class="custom-list sub-list-2">
+<li><strong>Significado:</strong> Código o número del <strong>documento interno de respaldo</strong> que justifica la rebaja de inventario ante auditoría y queda grabado en la columna de referencia del <strong>Kardex</strong> (<code>SALIDA_MERMA</code>).</li>
+<li><strong>Qué se debe escribir:</strong> Un identificador corto del comprobante interno, por ejemplo:</li>
+<li><code>ACTA-MERMA-001</code> — Acta de merma, desecho o destrucción autorizada.</li>
+<li><code>REP-ROT-2026-04</code> — Reporte de rotura o daño físico en bodega.</li>
+<li><code>CONTEO-SS-DIC26</code> — Hoja de conteo físico / ajuste de inventario.</li>
+<li><code>VALE-MUESTRA-12</code> — Vale de salida interna o muestra comercial.</li>
+<li><strong>Opcionalidad:</strong> Si se deja vacío, NyTEX genera automáticamente un folio correlativo <code>AJ-SAL-XXXX</code> en el Kardex.</li>
+</ul>
+<ul class="custom-list sub-list">
+<li><strong><code>MOTIVO / CAUSA DE LA MERMA</code> (o Motivo de Entrada):</strong> Seleccionar el <em>porqué</em> del movimiento (<em>Entrada Directa, Merma por Defecto de Calidad / Desecho, Daño / Rotura, Ajuste Negativo por Conteo Físico / Faltante, Consumo Interno</em>). <strong>Buena práctica:</strong> usar <strong><code>MOTIVO / CAUSA</code></strong> para indicar <em>la razón</em> de la salida y <strong><code>FOLIO / REFERENCIA</code></strong> para indicar <em>el código de acta o reporte</em> que la respalda.</li>
 </ul>
 <ol class="task-steps" start="3">
 <li><strong>Acción de confirmación:</strong> Hacer clic en <strong><code>Confirmar Entrada en Almacén</code></strong> o <strong><code>Confirmar Salida / Merma</code></strong>.</li>
-<li><strong>Resultado en pantalla:</strong> El stock por sucursal y consolidado se actualiza en tiempo real y queda auditado en el modal <strong><code>📜 Kardex</code></strong> del SKU.</li>
+<li><strong>Resultado en pantalla:</strong> El stock por sucursal y consolidado se actualiza en tiempo real y queda auditado en el modal <strong><code>📜 Kardex</code></strong> del SKU junto con su <strong><code>Folio / Referencia</code></strong>.</li>
 <li><strong>Efecto de Integración:</strong> Genera en <strong>[12] Contabilidad</strong> la póliza de variación de existencias.</li>
 </ol>
 <h4 class="task-title">Tarea 3.3: Recepción Física y Validación 3-Way Match en Bodega (Órdenes de Compra OC-PO & DTEs)</h4>

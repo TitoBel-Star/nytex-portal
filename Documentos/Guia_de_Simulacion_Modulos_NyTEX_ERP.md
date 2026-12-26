@@ -238,13 +238,21 @@ En el panel del Workspace y en el Portal se integran accesos a:
    - Si se definió **Precio de Venta ($)**, los módulos **[1] Ventas**, **[2] CRM** y **[8] CxC** utilizan automáticamente ese precio real al cotizar o facturar el SKU.
 
 #### Tarea 3.2: Registrar Ajuste Manual de Inventario (Entrada / Salida / Merma)
-1. **Acción inicial:** Hacer clic en **`📥 ENTRADA / INGRESO DE STOCK`** (o en los botones de cada fila **`+ Entrada`** y **`- Merma`**).
+1. **Acción inicial:** Hacer clic en **`📥 ENTRADA / INGRESO DE STOCK`** (o en los botones de cada fila **`+ Entrada`** y **`- Merma`**, que abre el modal **`Registro de Salida / Merma Operativa`**).
 2. **Campos a registrar en el modal:**
-   - **Artículo / SKU y Sucursal:** Seleccionar `MP-HIL-501` y la sucursal a afectar.
-   - **Cantidad:** Digitar `100`.
-   - **Motivo / Referencia:** Seleccionar motivo (*Entrada Directa, Reconteo Físico Auditoría, Merma por Defecto de Calidad, Daño o Consumo Interno*).
+   - **Seleccionar SKU / Material y Sucursal:** Seleccionar el SKU (ej. `MP-HIL-501` o `PT-TEL-101`) y la **`SUCURSAL ORIGEN / DESTINO`** a afectar (el recuadro informativo muestra la existencia disponible en esa sucursal y el total consolidado de la empresa).
+   - **Cantidad / Cantidad a Rebajar:** Digitar las unidades a sumar o descontar (ej. `100` en entrada o `2` en salida/merma).
+   - **`FOLIO / REFERENCIA` *(en Salida / Merma Operativa)*:**
+     - **Significado:** Código o número del **documento interno de respaldo** que justifica la rebaja de inventario ante auditoría y queda grabado en la columna de referencia del **Kardex** (`SALIDA_MERMA`).
+     - **Qué se debe escribir:** Un identificador corto del comprobante interno, por ejemplo:
+       - `ACTA-MERMA-001` — Acta de merma, desecho o destrucción autorizada.
+       - `REP-ROT-2026-04` — Reporte de rotura o daño físico en bodega.
+       - `CONTEO-SS-DIC26` — Hoja de conteo físico / ajuste de inventario.
+       - `VALE-MUESTRA-12` — Vale de salida interna o muestra comercial.
+     - **Opcionalidad:** Si se deja vacío, NyTEX genera automáticamente un folio correlativo `AJ-SAL-XXXX` en el Kardex.
+   - **`MOTIVO / CAUSA DE LA MERMA` (o Motivo de Entrada):** Seleccionar el *porqué* del movimiento (*Entrada Directa, Merma por Defecto de Calidad / Desecho, Daño / Rotura, Ajuste Negativo por Conteo Físico / Faltante, Consumo Interno*). **Buena práctica:** usar **`MOTIVO / CAUSA`** para indicar *la razón* de la salida y **`FOLIO / REFERENCIA`** para indicar *el código de acta o reporte* que la respalda.
 3. **Acción de confirmación:** Hacer clic en **`Confirmar Entrada en Almacén`** o **`Confirmar Salida / Merma`**.
-4. **Resultado en pantalla:** El stock por sucursal y consolidado se actualiza en tiempo real y queda auditado en el modal **`📜 Kardex`** del SKU.
+4. **Resultado en pantalla:** El stock por sucursal y consolidado se actualiza en tiempo real y queda auditado en el modal **`📜 Kardex`** del SKU junto con su **`Folio / Referencia`**.
 5. **Efecto de Integración:** Genera en **[12] Contabilidad** la póliza de variación de existencias.
 
 #### Tarea 3.3: Recepción Física y Validación 3-Way Match en Bodega (Órdenes de Compra OC-PO & DTEs)
