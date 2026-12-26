@@ -271,7 +271,12 @@ En el panel del Workspace y en el Portal se integran accesos a:
 
 #### Tarea 3.3: Recepción Física y Validación 3-Way Match en Bodega (Órdenes de Compra OC-PO & DTEs)
 1. **Acción inicial:** Al ingresar a **[3] Inventario**, verificar el **banner de alerta ámbar** superior (o hacer clic en el botón **\`📦 RECEPCIONES BODEGA (OC & DTE)\`**) para abrir la **\`Bandeja de Recepciones Bodega\`**, donde se listan todas las órdenes de compra (\`REC-PO-...\`) y facturas DTE (\`REC-DTE-...\`) en estado \`Pendiente Bodega\`.
-2. **Abrir el modal de conteo físico desde la tarjeta pendiente:** En la parte derecha de cualquiera de las tarjetas de la bandeja (por ejemplo, \`REC-DTE-2026-0012-89\` o \`REC-PO-2026-...\`), hacer clic en el botón verde **\`📦 Confirmar Bodega & Kardex\`** (o **\`📦 Validar Conteo Físico OC\`** si se trata de una Orden de Compra).
+   - **¿Cómo hacer aparecer una Orden de Compra (\`OC-PO\`) si el indicador superior \`PENDIENTES DE BODEGA\` muestra \`0 OC-PO • X DTE\`?**
+     1. En la barra superior de **[3] Inventario**, hacer clic en **\`Ir a Compras [4]\`**.
+     2. En **[4] Compras**, ubicar una Orden de Compra aún no recibida — o crear una nueva con **\`+ NUEVA ORDEN DE COMPRA (PO)\`**.
+     3. En la fila de esa orden, hacer clic en el botón **\`📤 Enviar a Bodega (Validación Física)\`**.
+     4. La orden cambiará a estado **\`Pendiente Recepción Bodega\`** y mostrará el botón ámbar **\`📦 Validar en Bodega [3] ➔\`**; al pulsarlo regresas directo a esta bandeja con el contador en **\`1 OC-PO\`** y la tarjeta **\`REC-PO-...\`** lista para conteo físico.
+2. **Abrir el modal de conteo físico desde la tarjeta pendiente:** En la parte derecha de cualquiera de las tarjetas de la bandeja (por ejemplo, \`REC-PO-2026-...\` o \`REC-DTE-2026-0012-89\`), hacer clic en el botón verde **\`📦 Validar Conteo Físico OC\`** (si es una Orden de Compra \`OC-PO\`) o **\`📦 Confirmar Bodega & Kardex\`** (si es un documento \`DTE\`).
 3. **Captura del conteo físico real (dentro del modal \`Confirmación Física de Bodega & Homologación de Kardex\`):**
    - *Nota de ubicación:* Estos campos no se ven en la bandeja general; aparecen automáticamente en la parte superior del modal al hacer clic en el botón verde **\`📦 Confirmar Bodega & Kardex\`** (o **\`📦 Validar Conteo Físico OC\`** si es Orden de Compra) ubicado a la derecha de cada tarjeta (ej. \`REC-DTE-2026-0012-89\`).
    - *(Diferencia clave según tipo de documento — Entradas de Compra vs. Nota de Crédito \`DTE-05\`):*
@@ -283,7 +288,9 @@ En el panel del Workspace y en el Portal se integran accesos a:
    - En el recuadro gris de 3 columnas superior, verificar **\`RESPONSABLE DE BODEGA\`**, **\`ALMACÉN / BODEGA DESTINO\`** y documentar **\`OBSERVACIONES DE CONTEO FÍSICO\`** (ej. *"Cajas completas y selladas sin daños"*).
    - En cada partida, homologar el artículo mediante **\`🔗 Vincular a SKU Existente\`** utilizando el **buscador predictivo \`SKU INTERNO NYTEX *\`** (basta escribir cualquier letra, número o parte del nombre del producto para filtrar al instante y elegir con clic o \`↑ ↓ Enter\`) o pulsar **\`+ Crear SKU Nuevo en Catálogo\`**, definir el **\`FACTOR CONVERSIÓN (1 = N UNIDADES)\`** (ej. 1 fardo = 4 unidades internas) y dejar activa la casilla **\`Recordar homologación y factor para futuras compras\`** (o marcar \`Omitir esta línea\` si es flete/servicio no inventariable).
    - Confirmar la cantidad correspondiente (**\`CANT. FÍSICA RECIBIDA\`** en compras \`DTE-03/01/04\` y \`OC-PO\`, o **\`CANT. FÍSICA A DEVOLVER\`** mayor a \`0\` en devoluciones físicas \`DTE-05\`) y revisar la tarjeta derecha **\`IMPACTO EN KARDEX (CPP)\`**.
-4. **Acción de confirmación:** Hacer clic en el botón verde inferior **\`✅ Confirmar Recepción y Actualizar Kardex\`**.
+4. **Acción de confirmación:** Hacer clic en el botón verde inferior del modal:
+   - En **Órdenes de Compra (\`OC-PO\`):** **\`✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad\`**.
+   - En **Facturas / Documentos \`DTE\`:** **\`✅ Confirmar Recepción y Actualizar Kardex\`**.
 5. **Resultado en pantalla y Efecto de Integración:**
    - **En Órdenes de Compra (\`OC-PO\`):** Ingresa al **Kardex [3]** (recalculando CPP según Art. 142-A C.T.), provisiona **[9] CxP** y genera la póliza en **[12] Contabilidad** **exclusivamente por las unidades físicamente contadas**. Si faltaron unidades, la OC queda en estado \`Recepción Parcial (Backorder)\` para recibir posteriormente con **\`📥 Recibir Faltante Pendiente\`** o cerrar el saldo con **\`🚫 Cerrar Saldo Faltante OC\`**.
    - **En Facturas DTE (\`DTE-03/01\`):** Ingresa al Kardex solo lo recibido; si hubo faltante, reclasifica automáticamente el costo neto faltante a la cuenta puente \`1104-09 Reclamos a Proveedores\` en **[12] Contabilidad** y activa la retención \`En Disputa / Faltante\` en **[9] CxP** hasta entrega complementaria o cierre con Nota de Crédito (\`DTE-05\`).

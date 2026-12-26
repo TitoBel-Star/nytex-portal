@@ -607,7 +607,16 @@
 <h4 class="task-title">Tarea 3.3: Recepción Física y Validación 3-Way Match en Bodega (Órdenes de Compra OC-PO & DTEs)</h4>
 <ol class="task-steps">
 <li><strong>Acción inicial:</strong> Al ingresar a <strong>[3] Inventario</strong>, verificar el <strong>banner de alerta ámbar</strong> superior (o hacer clic en el botón <strong><code>📦 RECEPCIONES BODEGA (OC & DTE)</code></strong>) para abrir la <strong><code>Bandeja de Recepciones Bodega</code></strong>, donde se listan todas las órdenes de compra (<code>REC-PO-...</code>) y facturas DTE (<code>REC-DTE-...</code>) en estado <code>Pendiente Bodega</code>.</li>
-<li><strong>Abrir el modal de conteo físico desde la tarjeta pendiente:</strong> En la parte derecha de cualquiera de las tarjetas de la bandeja (por ejemplo, <code>REC-DTE-2026-0012-89</code> o <code>REC-PO-2026-...</code>), hacer clic en el botón verde <strong><code>📦 Confirmar Bodega & Kardex</code></strong> (o <strong><code>📦 Validar Conteo Físico OC</code></strong> si se trata de una Orden de Compra).</li>
+</ol>
+<ul class="custom-list sub-list">
+<li><strong>¿Cómo hacer aparecer una Orden de Compra (<code>OC-PO</code>) si el indicador superior <code>PENDIENTES DE BODEGA</code> muestra <code>0 OC-PO • X DTE</code>?</strong></li>
+</ul>
+<ol class="task-steps">
+<li>En la barra superior de <strong>[3] Inventario</strong>, hacer clic en <strong><code>Ir a Compras [4]</code></strong>.</li>
+<li>En <strong>[4] Compras</strong>, ubicar una Orden de Compra aún no recibida — o crear una nueva con <strong><code>+ NUEVA ORDEN DE COMPRA (PO)</code></strong>.</li>
+<li>En la fila de esa orden, hacer clic en el botón <strong><code>📤 Enviar a Bodega (Validación Física)</code></strong>.</li>
+<li>La orden cambiará a estado <strong><code>Pendiente Recepción Bodega</code></strong> y mostrará el botón ámbar <strong><code>📦 Validar en Bodega [3] ➔</code></strong>; al pulsarlo regresas directo a esta bandeja con el contador en <strong><code>1 OC-PO</code></strong> y la tarjeta <strong><code>REC-PO-...</code></strong> lista para conteo físico.</li>
+<li><strong>Abrir el modal de conteo físico desde la tarjeta pendiente:</strong> En la parte derecha de cualquiera de las tarjetas de la bandeja (por ejemplo, <code>REC-PO-2026-...</code> o <code>REC-DTE-2026-0012-89</code>), hacer clic en el botón verde <strong><code>📦 Validar Conteo Físico OC</code></strong> (si es una Orden de Compra <code>OC-PO</code>) o <strong><code>📦 Confirmar Bodega & Kardex</code></strong> (si es un documento <code>DTE</code>).</li>
 <li><strong>Captura del conteo físico real (dentro del modal <code>Confirmación Física de Bodega & Homologación de Kardex</code>):</strong></li>
 </ol>
 <ul class="custom-list sub-list">
@@ -629,7 +638,13 @@
 <li>Confirmar la cantidad correspondiente (<strong><code>CANT. FÍSICA RECIBIDA</code></strong> en compras <code>DTE-03/01/04</code> y <code>OC-PO</code>, o <strong><code>CANT. FÍSICA A DEVOLVER</code></strong> mayor a <code>0</code> en devoluciones físicas <code>DTE-05</code>) y revisar la tarjeta derecha <strong><code>IMPACTO EN KARDEX (CPP)</code></strong>.</li>
 </ul>
 <ol class="task-steps" start="4">
-<li><strong>Acción de confirmación:</strong> Hacer clic en el botón verde inferior <strong><code>✅ Confirmar Recepción y Actualizar Kardex</code></strong>.</li>
+<li><strong>Acción de confirmación:</strong> Hacer clic en el botón verde inferior del modal:</li>
+</ol>
+<ul class="custom-list sub-list">
+<li>En <strong>Órdenes de Compra (<code>OC-PO</code>):</strong> <strong><code>✅ Confirmar Conteo Físico → Kardex, CxP y Contabilidad</code></strong>.</li>
+<li>En <strong>Facturas / Documentos <code>DTE</code>:</strong> <strong><code>✅ Confirmar Recepción y Actualizar Kardex</code></strong>.</li>
+</ul>
+<ol class="task-steps" start="5">
 <li><strong>Resultado en pantalla y Efecto de Integración:</strong></li>
 </ol>
 <ul class="custom-list sub-list">
