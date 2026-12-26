@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [26] Configuración del Sistema & Seguridad</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 4: Enterprise (Industria 4.0, Analítica Avanzada e IA) • Área 7: Gobernanza y TI</div>
+    <div class="cover-title">Módulo [26] — NyTEX Configuración del Sistema & Seguridad</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Consola Central de Gobernanza y Ciberseguridad: Arquitectura Multi-Empresa, Control de Acceso RBAC, Autenticación 2FA, Bitácora Inmutable (Audit Trail) y Localización Fiscal
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 4: Enterprise (Industria 4.0, Analítica Avanzada e IA)<br/>
+      • <strong>Circuito Operativo:</strong> Security, Governance & Multi-Entity Administration<br/>
+      • <strong>Entidades Principales:</strong> Usuarios, Roles y Permisos (RBAC), Empresas del Holding, Sucursales, Políticas de Contraseñas, Sesiones Activas y Bitácora de Auditoría<br/>
+      • <strong>Rutas de Acceso:</strong> /app/seguridad, /app/circuito-fase4<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• Todos los 26 Módulos del ERP: Gobernanza transversal de autenticación, control de permisos y auditoría de eventos.<br/>• [12] Contabilidad / [1] Ventas / [3] Inventario: Configuración de parámetros fiscales, monedas de operación, tipos de cambio y política corporativa persistente '⚠️ Permitir Facturar SKUs en Negativo (Sin Existencias)' sincronizada en tiempo real.<br/>• [13] RRHH: Vinculación de usuarios del sistema con colaboradores activos en nómina.<br/>• [15] Process Suite: Definición de la jerarquía de puestos para delegaciones y suplencias de aprobación.<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [26] como Núcleo de Gobernanza de TI</li><li>2. Arquitectura de Ciberseguridad y Modelo de Control de Acceso Basado en Roles (RBAC)</li><li>3. Configuración Multi-Empresa y Multi-Moneda para Grupos Corporativos y Holdings</li><li>4. Procedimiento Operativo N° 1: Creación de Usuarios, Asignación de Roles y Políticas de Doble Factor (2FA)</li><li>5. Procedimiento Operativo N° 2: Definición Granular de Permisos por Botón, Menú y Campo de Datos</li><li>6. Procedimiento Operativo N° 3: Parametrización de Localización Fiscal y Régimen Tributario Regional</li><li>7. Procedimiento Operativo N° 4: Consulta, Filtrado y Auditoría Forense de la Bitácora Inmutable (Audit Trail)</li><li>8. Procedimiento Operativo N° 5: Bloqueo de Sesiones Sospechosas, Restricción por IP y Cierre Forzoso</li><li>9. Matriz de Integración Universal con Todo el Ecosistema NyTEX</li><li>10. Cumplimiento de Estándares Internacionales ISO 27001, SOC 2 y Protección Patrimonial de TI</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [26]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX CONFIGURACIÓN DEL SISTEMA & SEGURIDAD</strong><br/>
+    El Módulo [26] NyTEX Configuración del Sistema & Seguridad es el centro de comando de TI y gobernanza de todo el ERP. Establece las 'leyes de la física' y los controles de ciberseguridad bajo los cuales operan los demás 25 módulos. Permite administrar estructuras multi-empresa (holdings con múltiples razones sociales compartiendo un mismo catálogo), políticas cambiarias multimoneda y el modelo de control de acceso RBAC más estricto del mercado.<br/><br/>Registra de forma inmutable cada inicio de sesión, cambio de precio, anulación o modificación de datos en una bitácora forense que nadie —ni siquiera los administradores— puede borrar o alterar.
+  </div>
+  <p>La seguridad empresarial no consiste solo en poner contraseñas: se trata de garantizar que el cajero no pueda ver los costos de compra, que el vendedor no pueda modificar precios sin permiso, y que nadie pueda exportar bases de datos desde fuera de las oficinas de la empresa. NyTEX Seguridad permite restringir accesos por dirección IP autorizada y horarios laborales.<br/><br/>Asimismo, si ocurre una fuga de información o una alteración de saldos, el Audit Trail identifica en milisegundos quién fue el usuario, desde qué máquina se conectó, qué dato modificó y cómo estaba el valor antes y después del cambio.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [26]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    Prescindir de la consola de configuración y seguridad avanzada produce:<br/>1. Desastres de seguridad: Empleados con permisos excesivos robando información confidencial de clientes y márgenes.<br/>2. Hackeos y accesos no autorizados por falta de autenticación de dos factores (2FA) y políticas de contraseñas débiles.<br/>3. Imposibilidad de administrar varias razones sociales sin tener que comprar sistemas separados y duplicar catálogos.<br/>4. Cero capacidad de investigación forense ante sospechas de fraude interno por falta de bitácora inmutable de eventos.
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>Como cimiento y escudo protector de NyTEX Enterprise, este módulo garantiza la integridad, confidencialidad y disponibilidad permanente de todos los datos transaccionales de la organización.</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------+
+|                     CIRCUITO DE CIBERSEGURIDAD Y GOBERNANZA                             |
++-----------------------------------------------------------------------------------------+
+|  LOGIN USUARIO ➔ [26] AUTENTICACIÓN 2FA ➔ [26] PERMISOS RBAC ➔ [26] AUDIT TRAIL FORENSE |
+|   - Usuario y contraseña    - Token temporal móvil    - Permisos granulares   - Registro inmutable|
+|   - Validación IP / Horario - Verificación identidad  - Pantallas autorizadas - Antes y después   |
++-----------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La consola de Seguridad y Configuración (/app/configuracion y /app/seguridad) presenta tarjetas de control: Usuarios Activos en el Sistema, Intentos de Acceso Fallidos Hoy, Sesiones Conectadas en Vivo y Eventos Auditados en las Últimas 24 Horas. Incluye pestañas: [Localización Fiscal y Divisas / Parámetros Operativos] (donde reside el interruptor persistente '⚠️ Permitir Facturar SKUs en Negativo (Sin Existencias)' sincronizado con [1] Ventas y [3] Inventario), [Usuarios y Roles], [Empresas del Holding], [Políticas de Acceso] y [Audit Trail Forense].</p>
+  <table>
+    <thead><tr><th>Métrica de Ciberseguridad</th><th>Fórmula / Indicador</th><th>Objetivo de Seguridad</th></tr></thead>
+    <tbody><tr><td>Adopción de Doble Factor (2FA)</td><td>(Usuarios con 2FA Activo / Total Usuarios) * 100</td><td>Meta directiva: 100% obligatorio para directivos, compras y finanzas</td></tr><tr><td>Intentos Fallidos de Acceso</td><td>Count(Logins rechazados en últimas 24h)</td><td>Detección inmediata de ataques de fuerza bruta o suplantación</td></tr><tr><td>Usuarios con Permisos Huérfanos</td><td>Count(Cuentas activas de empleados dados de baja)</td><td>Meta 0%; revocación inmediata coordinada con [13] RRHH</td></tr><tr><td>Eventos de Auditoría Registrados</td><td>Millones de logs inmutables almacenados</td><td>Garantía de trazabilidad forense para auditorías internacionales</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Creación de Usuario, Asignación de Rol y Activación de 2FA</h2>
+            <div class="callout callout-info">
+              <strong>PRINCIPIO DEL MENOR PRIVILEGIO</strong><br/>
+              Cada usuario debe recibir únicamente los permisos estrictamente indispensables para desempeñar su puesto de trabajo.
+            </div>
+            <p>El oficial de seguridad da de alta una cuenta corporativa vinculada a un empleado de [13] RRHH.</p><ol class='step-list'><li>Hacer clic en [+ NUEVO USUARIO DEL SISTEMA] en /app/seguridad.</li><li>Vincular con el Colaborador registrado en [13] RRHH para asociar la identidad física.</li><li>Definir el Nombre de Usuario y Correo Electrónico Institucional.</li><li>Asignar el Rol Operativo (ej: 'Vendedor Senior', 'Contador General', 'Auditor').</li><li>Marcar la casilla [x] Obligatorio Doble Factor de Autenticación (Google Authenticator / SMS).</li><li>Establecer la política de horario permitido (ej: Lunes a Viernes de 07:00 a 19:00).</li><li>Presionar [Generar Credenciales y Enviar Enlace Seguro]. El usuario configurará su contraseña en su primer acceso.</li></ol><h2>5. Procedimiento Operativo N° 2: Consulta y Auditoría Forense en la Bitácora Inmutable (Audit Trail)</h2><p>Investigación detallada de cambios en registros críticos (precios, pólizas o inventarios):<br/>• La bitácora captura Usuario, IP, Fecha/Hora exacta, Módulo, Acción y Valores Anteriores/Nuevos.<br/>• Permite reconstruir cualquier alteración sospechosa con valor probatorio legal.</p><ol class='step-list'><li>Seleccionar la pestaña [Audit Trail Forense].</li><li>Filtrar por Módulo (ej: [1] Ventas), Acción (ej: 'Modificación de Precio') o Usuario sospechoso.</li><li>Definir el rango de fechas a investigar.</li><li>Hacer clic sobre el evento auditado para abrir la vista comparativa 'Diff'.</li><li>Observar el cambio: Campo 'Precio_Unitario', Valor Anterior: '$150.00', Valor Nuevo: '$100.00', Autorizó: 'Supervisor López'.</li><li>Exportar el acta de auditoría forense con firma criptográfica del sistema para el comité disciplinario.</li></ol>
+
+  <h1>6. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [26] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>[26] Seguridad</td><td>Autenticación Exitosa</td><td>Cualquier Módulo</td><td>Habilita pantallas y permisos específicos según el rol asignado.</td></tr><tr><td>Cualquier Módulo</td><td>Modificación o Borrado</td><td>[26] Seguridad</td><td>Asienta registro forense inmutable con valores antes y después.</td></tr><tr><td>[13] RRHH</td><td>Baja de Personal</td><td>[26] Seguridad</td><td>Desactiva inmediatamente credenciales y sesiones abiertas del usuario.</td></tr><tr><td>[26] Seguridad</td><td>Parámetros Fiscales</td><td>[12] Contabilidad</td><td>Fija tasas de IVA, retenciones y monedas de curso legal.</td></tr><tr><td>[26] Configuración</td><td>Política 'Permitir Facturar SKUs en Negativo'</td><td>[1] Ventas & [3] Inventario</td><td>Habilita o bloquea globalmente la venta sin existencias previas y sincroniza en tiempo real vía BroadcastChannel con el Monitor de Regularización.</td></tr></tbody>
+  </table>
+
+  <h1>7. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>Gobernanza absoluta: La bitácora de auditoría reside en una partición de solo lectura (WORM — Write Once, Read Many). Ningún usuario, incluyendo el Director de TI o el Superadministrador, tiene permisos técnicos para borrar renglones del log.</p>
+  <table>
+    <thead><tr><th>Rol de TI</th><th>Permisos Operativos</th><th>Restricciones de Gobernanza</th></tr></thead>
+    <tbody><tr><td>Administrador de Seguridad</td><td>Crear Cuentas, Asignar Roles, Gestionar 2FA</td><td>No puede realizar transacciones comerciales ni contables.</td></tr><tr><td>Oficial de Cumplimiento</td><td>Auditoría Total de Bitácoras Forenses</td><td>Inspecciona el apego a políticas de seguridad sin editar datos.</td></tr><tr><td>Director de TI (CTO)</td><td>Configurar Parámetros Multi-Empresa y Servidores</td><td>Máxima responsabilidad técnica sobre la infraestructura.</td></tr><tr><td>Auditor Externo</td><td>Certificar Inmutabilidad de Logs (ISO / SOC 2)</td><td>Valida la integridad de las defensas y controles internos.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Cero contraseñas compartidas: Prohibido que dos colaboradores utilicen la misma cuenta de usuario del ERP.<br/>2. Bloqueo inmediato tras baja: Al registrar la salida de un colaborador en RRHH, su usuario debe desactivarse en milisegundos.<br/>3. Bitácora inmutable e intocable: Cualquier intento de manipular los archivos de auditoría generará alarma crítica a la Dirección.
+  </div>
+
+</body>
+</html>

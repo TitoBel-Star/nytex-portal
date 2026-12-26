@@ -319,7 +319,7 @@
 </ul>
 <ul class="custom-list sub-list">
 <li><strong>4 KPIs en vivo:</strong> <em>Total Facturado</em>, <em>Órdenes Totales</em>, <em>En Flujo (WMS / Logística)</em> y <em>Cotizaciones Abiertas</em>.</li>
-<li><strong>Botones superiores:</strong> <strong><code>Actualizar</code></strong>, <strong><code>Limpiar Ventas y Facturas</code></strong>, <strong><code>⚡ Monitor Trazabilidad O2C</code></strong> y <strong><code>+ NUEVA ORDEN / COTIZACIÓN</code></strong>.</li>
+<li><strong>Botones superiores:</strong> <strong><code>Actualizar</code></strong>, <strong><code>Limpiar Ventas y Facturas</code></strong>, interruptor global <strong><code>🔒 Venta en Negativo: OFF / ⚠️ Venta en Negativo: ON</code></strong>, indicador rojo en vivo <strong><code>🔴 N SKU(s) en Negativo (-X)</code></strong> (aparece automáticamente cuando hay SKUs vendidos sin existencias pendientes de ajuste), <strong><code>⚡ Monitor Trazabilidad O2C</code></strong> y <strong><code>+ NUEVA ORDEN / COTIZACIÓN</code></strong>.</li>
 <li><strong>Filtros y buscador:</strong> Pestañas rápidas (<code>Todas</code>, <code>Cotizaciones</code>, <code>En Proceso</code>, <code>Entregadas</code>, <code>Canceladas</code>) + buscador instantáneo (<code>🔍 Buscar folio, cliente, SKU...</code>) que filtra por folio, cliente, código BP, factura, plazo/medio de pago, SKU, sucursal u origen CRM (<code>CRM: ...</code>). Sincronización automática cada 6 segundos, al volver al foco de la ventana y vía <code>BroadcastChannel('nytex_sales_sync')</code> (sin sobrescribir el formulario mientras el modal está abierto).</li>
 </ul>
 <div class="table-responsive"><table class="data-table">
@@ -421,10 +421,34 @@
 </ul>
 <h4 class="task-title">Tarea 1.5: Anulación Individual (<code>✕ Anular</code>) y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)</h4>
 <ol class="task-steps">
-<li><strong>Anulación individual:</strong> En cualquier orden aún no facturada, hacer clic en <strong><code>✕ Anular</code></strong> y confirmar. La orden cambia a <strong><code>Cancelada</code></strong>, <strong>reintegra automáticamente el inventario</strong> a la sucursal en <strong>[3] Inventario</strong> (si ya había sido descontado) y cancela la tarea asociada en <strong>[17] WMS</strong>. Las órdenes ya facturadas bloquean la anulación directa y requieren Nota de Crédito en CxC.</li>
+<li><strong>Anulación individual:</strong> En cualquier orden aún no facturada, hacer clic en <strong><code>✕ Anular</code></strong> y confirmar. La orden cambia a <strong><code>Cancelada</code></strong>, <strong>reintegra automáticamente el inventario</strong> a la sucursal en <strong>[3] Inventario</strong> (si ya había sido descontado, cerrando automáticamente cualquier pendiente de stock negativo) y cancela la tarea asociada en <strong>[17] WMS</strong>. Las órdenes ya facturadas bloquean la anulación directa y requieren Nota de Crédito en CxC.</li>
 <li><strong>Limpieza total para reiniciar demostraciones:</strong> En la barra superior del módulo, pulsar <strong><code>Limpiar Ventas y Facturas</code></strong> (<code>POST /api/ventas/orders/clear-all</code>) y confirmar el diálogo de seguridad.</li>
 <li><strong>Resultado y control:</strong> Elimina las órdenes de venta, facturas CxC, tareas WMS, guías de Logística y pólizas de ventas/facturación dejando el módulo en <code>$0.00</code> / <code>0</code> órdenes, <strong>preservando intactos Inventario, Business Partners, Empleados y Configuración</strong>, y notificando en vivo a <strong>[2] CRM</strong> (donde se habilita el botón de respaldo <strong><code>Reenviar a Módulo 2</code></strong> si se requiere regenerar un pedido).</li>
 </ol>
+<h4 class="task-title">Tarea 1.6: Facturación de SKUs en Negativo (Sin Existencias) y Enlace al Monitor de Regularización [3]</h4>
+<div class="note-box"><strong>Caso de uso:</strong> Cuando la mercadería llega físicamente a bodega/tienda antes de que Compras registre la factura DTE del proveedor, permite facturar sin detener caja dejando trazabilidad exacta para regularización automática al ingresar la compra.</div>
+<ol class="task-steps">
+<li><strong>Activar la política (2 modalidades):</strong></li>
+</ol>
+<ul class="custom-list sub-list">
+<li><strong>Global (persistente):</strong> Pulsar en la cabecera de <strong>[1] Ventas</strong> el interruptor <strong><code>🔒 Venta en Negativo: OFF</code></strong> para pasarlo a <strong><code>⚠️ Venta en Negativo: ON</code></strong> (también disponible en <strong>[3] Inventario</strong> → Monitor de Negativos y en <strong>[26] Configuración</strong> → <em>Divisas y Parámetros Operativos</em>).</li>
+<li><strong>Puntual por orden (sin activar globalmente):</strong> Dentro del modal <strong><code>+ NUEVA ORDEN / COTIZACIÓN</code></strong>, al seleccionar un SKU sin existencias marcar la casilla <strong><code>Autorizar esta venta en negativo</code></strong> dentro del cuadro de alerta.</li>
+</ul>
+<ol class="task-steps" start="2">
+<li><strong>Agregar SKU sin existencias y registrar la venta:</strong></li>
+</ol>
+<ul class="custom-list sub-list">
+<li>Buscar el SKU agotado en el catálogo y pulsar el botón ámbar <strong><code>⚠️ + En Negativo</code></strong>; el modal muestra la proyección negativa (ej. <code>0 → -5</code>) y el aviso <strong><code>Facturación en Negativo Autorizada</code></strong>.</li>
+<li>Confirmar con <strong><code>⚠️ Registrar Venta Mostrador en Negativo</code></strong> (o <strong><code>⚠️ Registrar Orden en Negativo</code></strong>) y emitir la factura con <strong><code>🧾 Facturar ➔ CxC</code></strong>.</li>
+</ul>
+<ol class="task-steps" start="3">
+<li><strong>Resultado en pantalla y Efecto de Integración:</strong></li>
+</ol>
+<ul class="custom-list sub-list">
+<li>La orden queda marcada con la insignia <strong><code>⚠️ En Negativo</code></strong> y el stock de la sucursal baja al saldo real negativo (ej. <code>-5 unidades</code>) con movimiento <code>SALIDA_VENTA_NEGATIVO</code> en Kardex <strong>[3]</strong>.</li>
+<li>Se enciende inmediatamente el badge rojo <strong><code>🔴 N SKU(s) en Negativo (-X)</code></strong> en la cabecera de <strong>[1] Ventas</strong> y <strong>[4] Compras</strong>; al pulsarlo abre el <strong>Monitor de Productos Facturados en Negativo</strong> en <strong>[3] Inventario</strong> con el folio <code>SO-2026-...</code> y <code>FAC-2026-...</code> ya enlazados.</li>
+<li>Al ingresar posteriormente la factura DTE, Orden de Compra (<code>PO</code>) o entrada directa en bodega, el stock negativo se compensa automáticamente (ej. <code>-5 + 12 = +7</code>), el CPP adopta el costo real de compra y el evento pasa al <strong><code>✅ Historial de Regularizaciones</code></strong>.</li>
+</ul>
 <hr class="divider" />
 <h3 class="module-title">[2] MÓDULO DE CRM (Embudo Comercial, Omnicanalidad & Oportunidades)</h3>
 <ul class="custom-list">
@@ -718,6 +742,22 @@
 <li><strong>Indicadores permanentes de cada promoción:</strong> Verificar el resumen <strong>Armadas</strong>, <strong>Vendidas</strong>, <strong>En Stock</strong>, <strong>Desarmadas (Devueltas)</strong>, <strong>Costo Unit.</strong> y <strong>P. Venta</strong>; pulsar <strong><code>▾ Ver Receta y Bitácora</code></strong> para inspeccionar todos los SKUs que integraron la canasta y los folios cronológicos <code>KIT-ARM-...</code> / <code>KIT-DES-...</code>.</li>
 <li><strong>Relanzar en futuras promociones con 1 clic:</strong> Hacer clic en <strong><code>🔄 Reutilizar Receta</code></strong> sobre cualquier canasta histórica (activa o eliminada) para precargar automáticamente todos sus SKUs y cantidades en el modal <strong><code>Armar Kit / Canasta</code></strong>, ajustar el nuevo código/temporada y armar la nueva campaña en segundos.</li>
 </ol>
+<h4 class="task-title">Tarea 3.7: Indicador de Productos Facturados en Negativo y Regularización Automática al Ingresar Compra / DTE (<code>🔴 FACTURADOS EN NEGATIVO</code>)</h4>
+<ol class="task-steps">
+<li><strong>Abrir el Monitor de Negativos:</strong> En <strong>[3] Inventario</strong>, hacer clic en el botón carmesí <strong><code>🔴 FACTURADOS EN NEGATIVO (N)</code></strong>, en el banner rojo de alerta, en la 5ª tarjeta KPI <strong><code>Facturados en Negativo</code></strong> o directamente en el badge rojo <strong><code>🔴 N SKU(s) en Negativo (-X)</code></strong> visible en la cabecera de <strong>[1] Ventas</strong> y <strong>[4] Compras</strong> (también puede filtrarse la tabla con <strong><code>🔴 Solo Stock Negativo</code></strong>).</li>
+<li><strong>Inspeccionar SKUs y Facturas pendientes:</strong> En la pestaña <strong><code>🔴 SKUs en Negativo Pendientes de Ajuste</code></strong>, verificar el saldo negativo real por sucursal (ej. <code>-5 unidades</code>), las órdenes y facturas que lo originaron (<code>SO-2026-XXX</code> / <code>FAC-2026-XXXX</code>) y el costo estimado al momento de la venta.</li>
+<li><strong>Regularizar automáticamente al ingresar la compra (3 caminos):</strong></li>
+</ol>
+<ul class="custom-list sub-list">
+<li><strong>Vía Factura DTE o Orden de Compra (PO):</strong> Pulsar <strong><code>📥 Ajustar con Factura / OC</code></strong> para confirmar el conteo físico en la <em>Bandeja de Recepciones Bodega</em> (o resolver un faltante pendiente).</li>
+<li><strong>Vía Entrada Directa en Almacén:</strong> Pulsar <strong><code>➕ Ingreso Directo (+déficit)</code></strong> para precargar SKU, sucursal y unidades exactas a regularizar y pulsar <strong><code>Confirmar Entrada en Almacén</code></strong>.</li>
+</ul>
+<ol class="task-steps" start="4">
+<li><strong>Resultado automático y auditoría:</strong></li>
+</ol>
+<ul class="custom-list sub-list">
+<li>El sistema compensa el stock desde el valor negativo real (ej. <code>-5 + 12 = +7</code>), adopta limpiamente el costo real de compra en el <strong>CPP</strong> cuando el saldo previo era <code><= 0</code>, registra entregas parciales como <code>Parcialmente Regularizado</code> y al saldar el 100% traslada el evento a <strong><code>✅ Historial de Regularizaciones</code></strong> detallando documento regularizador (<code>PO</code> / <code>DTE</code>), costo estimado vs. costo real y variación de costo, con trazabilidad completa en <strong><code>📜 Kardex</code></strong>.</li>
+</ul>
 <hr class="divider" />
 <h3 class="module-title">[4] MÓDULO DE COMPRAS & ABASTECIMIENTO (Procure-to-Pay)</h3>
 <ul class="custom-list">
@@ -774,7 +814,8 @@
 <li><strong>Efecto de Integración Automatizada (disparado exclusivamente al confirmar Bodega [3]):</strong></li>
 </ol>
 <ul class="custom-list sub-list">
-<li><strong>[3] Inventario:</strong> Incrementa el Kardex únicamente por las unidades físicamente recibidas y recalcula el Costo Promedio Ponderado (CPP).</li>
+<li><strong>[3] Inventario:</strong> Incrementa el Kardex únicamente por las unidades físicamente recibidas, recalcula el Costo Promedio Ponderado (CPP) y <strong>regulariza automáticamente</strong> cualquier saldo previo en negativo (<code>NegativeStockAdjustment</code>) adoptando el costo real de compra.</li>
+<li><em>(Indicador en cabecera de <strong>[4] Compras</strong>: cuando existen productos vendidos en negativo pendientes de ingreso, se muestra el badge rojo <strong><code>🔴 N SKU(s) en Negativo (-X)</code></strong> con acceso directo al Monitor de <strong>[3] Inventario</strong> para priorizar su OC o DTE).</em></li>
 <li><strong>[9] CxP:</strong> Genera automáticamente la cuenta por pagar (<code>CXP-YYYY-XXX</code>) con <strong>saldo íntegro pendiente de pago</strong> por lo recibido (<code>Al Corriente</code> si es Crédito; <code>Por Vencer</code> con etiqueta <code>Contado (Pago Inmediato)</code> si es Contado). Nunca se marca <code>Liquidada</code> sin dispersión real en Tesorería [10].</li>
 <li><strong>[12] Contabilidad:</strong> Emite la <strong>Póliza de Provisión de Compra (Diario)</strong> cuadrada al centavo (<code>DEBE 1106-01 + 1108-01 / HABER 2101-01-XX</code> subcuenta del proveedor). La <strong>Póliza de Egreso</strong> se genera únicamente al ejecutar <strong><code>💳 Programar Pago</code></strong> en <strong>[9] CxP / [10] Tesorería</strong>.</li>
 <li><strong>[4] Compras:</strong> Actualiza la PO a <strong><code>Recibida en Almacén</code></strong> (o <strong><code>Recibida Parcial (Con Faltante)</code></strong> si faltaron unidades; si Bodega rechaza/omite la recepción, la PO regresa limpiamente a <strong><code>Aprobada</code></strong>).</li>
@@ -1496,6 +1537,7 @@
 <li><strong>Autoridad Tributaria:</strong> <code>Ministerio de Hacienda / Dirección General de Impuestos Internos (MH / DGII)</code>.</li>
 <li><strong>Régimen Fiscal:</strong> <code>Régimen General / Mediano Contribuyente</code></li>
 <li><strong>Tipo de Cambio:</strong> Moneda de curso legal USD ($) con tasa de cambio 1.00.</li>
+<li><strong>Parámetros Operativos — Facturación en Negativo:</strong> Casilla persistente <strong><code>⚠️ Permitir Facturar SKUs en Negativo (Sin Existencias)</code></strong> (desactivada por defecto); al activarse y guardar, habilita globalmente la venta sin stock previo sincronizada al instante con <strong>[1] Ventas</strong> y el Monitor de Regularización en <strong>[3] Inventario</strong>.</li>
 </ul>
 <ol class="task-steps" start="2">
 <li><strong>Acción de confirmación:</strong> Hacer clic en el botón negro <strong><code>Guardar y Auditar Cambios</code></strong>.</li>

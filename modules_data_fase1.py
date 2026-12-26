@@ -18,7 +18,7 @@ FASE1_MODULES = [
         "routes": "/app/ventas, /app/circuito-fase1",
         "interconnections_summary": (
             "• [2] CRM: Recepción automática de cotizaciones aprobadas (SO-XXXX) y retorno en tiempo real al facturar (Facturar ➔ CxC): marca la tarjeta del CRM con la etiqueta ✓ Facturada (FAC-XXXX) y la mueve automáticamente a la columna Facturado del Kanban.\n"
-            "• [3] Inventario: Descuento inmediato de existencias físicas y reserva de stock comprometido.\n"
+            "• [3] Inventario: Descuento inmediato de existencias físicas por sucursal; cuando se habilita la opción 'Facturar SKUs en Negativo', permite vender sin existencias previas registrando automáticamente cada evento en el Monitor de Regularización de Inventario Negativo (/app/inventario?tab=negativos) para ajuste automático al ingresar la factura de compra.\n"
             "• [17] WMS: Disparo automático de la orden de preparación (Picking y Packing) al confirmar pedido.\n"
             "• [7] Logística: Disparo automático de Orden de Embarque, Guía de Remisión y Hoja de Ruta para pedidos con entrega a domicilio.\n"
             "• [8] CxC: Generación de cuenta por cobrar, plazo de crédito y exigibilidad de pago al facturar.\n"
@@ -32,34 +32,39 @@ FASE1_MODULES = [
             "5. Procedimiento Operativo N° 2: Confirmación de Pedido y Disparo Automático a WMS [17]",
             "6. Procedimiento Operativo N° 3: Facturación Electrónica (DTE), Generación de CxC [8] y Sincronización a CRM [2]",
             "7. Procedimiento Operativo N° 4: Tratamiento de Ventas de Mostrador y Clientes sin Registro Previo",
-            "8. Procedimiento Operativo N° 5: Anulaciones y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)",
-            "9. Matriz de Integración e Interconexión con [2] CRM, [3] Inventario, [17] WMS, [7] Logística, [8] CxC y [12] Contabilidad",
-            "10. Gobernanza Comercial, Segregación de Funciones (SoD) y Reglas de Auditoría"
+            "8. Procedimiento Operativo N° 5: Facturación de SKUs en Negativo (Sin Existencias) y Enlace al Monitor de Regularización [3]",
+            "9. Procedimiento Operativo N° 6: Anulaciones y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)",
+            "10. Matriz de Integración e Interconexión con [2] CRM, [3] Inventario, [17] WMS, [7] Logística, [8] CxC y [12] Contabilidad",
+            "11. Gobernanza Comercial, Segregación de Funciones (SoD) y Reglas de Auditoría"
         ],
         "executive_summary": (
             "El Módulo [1] NyTEX Ventas & Facturación es el motor generador de ingresos de la empresa. Gestiona de manera centralizada "
             "el ciclo de ventas desde el primer contacto formal (cotización) hasta la conversión en pedido en firme y la posterior "
             "emisión del comprobante fiscal (Factura electrónica / DTE).\n\n"
             "Al operar como núcleo de la Fase 1: Starter, permite una venta fluida tanto para clientes corporativos con crédito como "
-            "para transacciones ágiles de mostrador (público en general), coordinando de forma automática a los almacenes y a la contabilidad."
+            "para transacciones ágiles de mostrador (público en general), coordinando de forma automática a los almacenes y a la contabilidad. "
+            "Además, incorpora un control auditable de Facturación en Negativo (desactivado por defecto) para atender escenarios operativos "
+            "donde la mercadería llega físicamente a bodega antes que la factura de compra, garantizando su regularización automática posterior."
         ),
         "purpose_detail": (
             "En la operación diaria, el personal de ventas necesita responder con agilidad a las cotizaciones de los clientes sin "
             "vender productos agotados ni aplicar precios incorrectos. El Módulo [1] resuelve esto integrando el catálogo en tiempo real con "
             "[3] Inventario, permitiendo consultar existencias disponibles en múltiples bodegas al momento de digitar cada partida.\n\n"
-            "Asimismo, elimina la duplicidad de captura: una vez que el cliente aprueba la cotización, con un solo clic el documento se transforma "
-            "en Pedido Confirmado, enviando la notificación de despacho a [17] WMS y preparando la factura en [8] Cuentas por Cobrar."
+            "Cuando la operación requiere despachar producto físicamente recibido en tienda antes de que Compras registre la factura DTE del proveedor, "
+            "la política opcional 'Venta en Negativo' (global o autorizada por orden) permite facturar sin bloquear caja y encola de forma automática "
+            "cada SKU negativo en el Monitor de Regularización de [3] Inventario. Asimismo, elimina la duplicidad de captura transformando cotizaciones "
+            "en Pedidos Confirmados hacia [17] WMS y facturas electrónicas en [8] CxC con un solo clic."
         ),
         "without_module_impact": (
             "Si la empresa no opera con el Módulo de Ventas centralizado:\n"
-            "1. Venta a ciegas: Los vendedores comercializan productos sin stock, generando retrasos, quejas y cancelaciones costosas.\n"
+            "1. Venta a ciegas: Los vendedores comercializan productos sin stock ni trazabilidad, generando retrasos, quejas y descuadres sin control de regularización.\n"
             "2. Fugas de dinero y errores de precio: Cotizaciones manuales en Excel con márgenes erróneos o descuentos no autorizados.\n"
             "3. Facturación desfasada: Retrasos de días entre la entrega del producto y la emisión de la factura, retrasando el flujo de caja.\n"
             "4. Descuadre contable: El departamento de contabilidad debe capturar manualmente las pólizas de ventas, acumulando rezagos de semanas."
         ),
         "ecosystem_context": (
             "Dentro del circuito Order-to-Cash (O2C), el Módulo de Ventas actúa como el gatillo iniciador. Recibe oportunidades del CRM "
-            "o solicitudes directas de clientes, compromete stock físico y orquesta la entrega logística y la cobranza financiera."
+            "o solicitudes directas de clientes, compromete o descuenta stock físico (incluyendo control auditado de stock negativo cuando está autorizado) y orquesta la entrega logística y la cobranza financiera."
         ),
         "circuit_diagram": (
             "+-----------------------------------------------------------------------------------------+\n"
@@ -67,14 +72,16 @@ FASE1_MODULES = [
             "+-----------------------------------------------------------------------------------------+\n"
             "|  [1] COTIZACIÓN / ORDEN  -->  [17] SURTIDO WMS  -->  [7] LOGÍSTICA / RUTA  -->  [1] FACTURACIÓN  -->  [8] CxC / [12] POLIZA |\n"
             "|   - Seleccionar Cliente        - Picking Lector RF    - Timbrado DTE        - Cuenta x Cobrar   |\n"
-            "|   - Partidas de SKUs           - Packing y Guía       - Rebaja Kardex [3]   - Póliza de Diario  |\n"
+            "|   - Partidas de SKUs / Neg.    - Packing y Guía       - Rebaja Kardex [3]   - Póliza de Diario  |\n"
             "+-----------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
             "La pantalla principal de NyTEX Ventas (/app/ventas) cuenta con una barra superior de KPIs en vivo (Total Facturado, Órdenes Totales, En Flujo WMS/Logística y Cotizaciones Abiertas), "
-            "filtros rápidos (Todas, Cotizaciones, En Proceso, Entregadas, Canceladas), buscador por folio/cliente/SKU y cuatro acciones superiores: "
-            "[Actualizar], [🗑️ Limpiar Ventas y Facturas], [⚡ Monitor Trazabilidad O2C] y [+ NUEVA ORDEN / COTIZACIÓN]. "
-            "La tabla operativa despliega Folio (incluyendo origen CRM si aplica), Cliente, Términos y Pago, Total USD, Estado Operativo, Facturación CxC y Botones de Acción Rápida (Detalle, Ticket, Confirmar ➔ WMS, Entrega Bodega, 🧾 Facturar ➔ CxC y Anular)."
+            "filtros rápidos (Todas, Cotizaciones, En Proceso, Entregadas, Canceladas), buscador por folio/cliente/SKU y controles superiores: "
+            "[Actualizar], [🗑️ Limpiar Ventas y Facturas], el interruptor global [🔒 Venta en Negativo: OFF / ⚠️ Venta en Negativo: ON], "
+            "el indicador rojo en vivo [🔴 N SKU(s) en Negativo (-X)] (visible automáticamente cuando existen productos vendidos sin stock pendientes de compra, enlazado directo a [3] Inventario), "
+            "[⚡ Monitor Trazabilidad O2C] y [+ NUEVA ORDEN / COTIZACIÓN]. "
+            "La tabla operativa despliega Folio (incluyendo origen CRM y etiqueta '⚠️ En Negativo' cuando aplica), Cliente, Términos y Pago, Total USD, Estado Operativo, Facturación CxC y Botones de Acción Rápida (Detalle, Ticket, Confirmar ➔ WMS, Entrega Bodega, 🧾 Facturar ➔ CxC y Anular)."
         ),
         "kpi_table": {
             "widths": [2.2, 1.8, 2.5],
@@ -82,6 +89,7 @@ FASE1_MODULES = [
             "data": [
                 ["Ventas del Mes", "Σ Facturas Emitidas (Mes)", "Control de cumplimiento de cuota comercial del periodo"],
                 ["Pedidos Pendientes", "Count(Órdenes en Proceso)", "Monitoreo del cuello de botella en surtido y despacho"],
+                ["SKUs en Negativo (Badge Vivo)", "Count(SKUs con stock < 0) / (-Unidades)", "Alerta en cabecera de productos facturados sin compra previa pendientes de regularizar en [3] Inventario"],
                 ["Tasa de Conversión", "(Cotizaciones Vendidas / Total) * 100", "Efectividad del equipo de ventas al cerrar propuestas"],
                 ["Ticket Promedio", "Total Venta / Número de Facturas", "Medición de volumen y venta cruzada por transacción"]
             ]
@@ -90,8 +98,8 @@ FASE1_MODULES = [
             {
                 "title": "Captura de Nueva Cotización y Búsqueda Predictiva de SKUs",
                 "callout": {
-                    "title": "REGLA OPERATIVA DE COTIZACIONES",
-                    "text": "Toda cotización tiene una vigencia predeterminada de 15 días. Si el cliente no confirma en dicho periodo, el sistema libera la reserva preventiva de existencias.",
+                    "title": "REGLA OPERATIVA DE COTIZACIONES Y STOCK POR SUCURSAL",
+                    "text": "Toda cotización valida existencias en tiempo real en la sucursal seleccionada. Si un SKU está agotado, el sistema bloquea la venta por defecto ('Sin stock'), salvo que se active la política de 'Venta en Negativo' (global o puntual para la orden).",
                     "bg": "F0FDF4", "border": "10B981"
                 },
                 "description": (
@@ -99,29 +107,29 @@ FASE1_MODULES = [
                 ),
                 "steps": [
                     "Hacer clic en el botón [+ NUEVA ORDEN / COTIZACIÓN] en la esquina superior derecha.",
-                    "Seleccionar el Cliente en el menú desplegable. En Fase 1 (Starter), se seleccionan clientes precargados o el comodín BP-GEN (Venta Mostrador).",
-                    "Ingresar la Dirección de Entrega y los Términos de Pago (Contado, Crédito 15 días, Crédito 30 días).",
-                    "En la cuadrícula de partidas, escribir el nombre o código del producto. El buscador predictivo mostrará la existencia actual en bodega y el precio de lista.",
-                    "Especificar la cantidad solicitada. El sistema calculará automáticamente Subtotal, IVA (13% / 16%) y Total.",
-                    "Hacer clic en [Guardar como Cotización]. El sistema generará el folio oficial COT-XXXX."
+                    "Seleccionar la Sucursal de Venta y el Cliente en el buscador predictivo. Para público general, elegir BP-GEN (Venta Mostrador).",
+                    "Ingresar la Dirección de Entrega (en Logística) y los Términos de Pago (Contado / Anticipado, Crédito 15 días, Crédito 30 días).",
+                    "En el buscador del catálogo, escribir el nombre o código del producto. Se mostrará la existencia actual en la sucursal seleccionada y el precio de lista.",
+                    "Especificar la cantidad solicitada. El sistema calculará automáticamente Subtotal, IVA (13%) y Total.",
+                    "Hacer clic en el botón de confirmación según modalidad ([Registrar Cotización], [🏪 Registrar Venta Entregada en Caja], [📦 Registrar Despacho Mixto] o [🏭 Registrar Entrega en Rampa de Bodega])."
                 ],
                 "table": {
                     "widths": [1.8, 1.4, 3.3],
                     "headers": ["Campo del Formulario", "Tipo de Dato", "Validación y Regla de Negocio"],
                     "data": [
-                        ["Cliente", "Selector", "Obligatorio. Valida si el cliente tiene crédito bloqueado por morosidad."],
-                        ["Términos de Pago", "Selector", "Define la fecha de vencimiento al momento de facturar."],
-                        ["SKU / Producto", "Buscador Predictivo", "Muestra existencias reales disponibles; alerta si cantidad excede stock."],
-                        ["Descuento (%)", "Numérico", "Máximo 10% para vendedores estándar; requiere supervisor si es mayor."]
+                        ["Cliente", "Buscador Predictivo", "Obligatorio. Filtra letra a letra por nombre, código BP o NIT; carga dirección registrada."],
+                        ["Términos de Pago", "Selector", "Define la fecha de vencimiento automática al emitir la factura CxC [8]."],
+                        ["SKU / Producto", "Buscador Predictivo", "Muestra existencias reales por sucursal; bloquea si falta stock o habilita '⚠️ + En Negativo' si la política está activa."],
+                        ["Modalidad de Despacho", "Selector", "Logística (cotización), Mostrador (rebaja inmediata), Mixto o Rampa de Bodega."]
                     ]
                 },
-                "technical_box": "POST /api/ventas/ordenes\nPayload: { \"clienteId\": \"CLI-1002\", \"terminoPago\": \"CREDITO_30\", \"partidas\": [{\"sku\": \"SKU-001\", \"cantidad\": 10, \"precio\": 45.00}] }\nResponse: 201 Created -> { \"ordenId\": \"OV-2026-0891\", \"estado\": \"COTIZACION\" }"
+                "technical_box": "POST /api/ventas/orders\nPayload: { \"clientCode\": \"BP-001\", \"branch\": \"Sucursal Central (San Salvador)\", \"deliveryMode\": \"mostrador\", \"allowNegativeStock\": true, \"items\": [{\"sku\": \"SKU-001\", \"quantity\": 5, \"unitPrice\": 45.00}] }\nResponse: 201 Created -> { \"orderCode\": \"SO-2026-0891\", \"soldInNegative\": true }"
             },
             {
                 "title": "Confirmación de Pedido y Disparo a WMS [17]",
                 "callout": {
                     "title": "COMPROMISO DE STOCK EN FIRME",
-                    "text": "Al presionar Confirmar, el stock pasa de 'Disponible' a 'Comprometido'. Ningún otro vendedor podrá vender esas unidades.",
+                    "text": "Al presionar Confirmar, el stock de la sucursal se descuenta en Kardex [3] y se emite la orden de surtido hacia [17] WMS. Si la orden fue autorizada para venta en negativo, registra el déficit exacto en el Monitor de Regularización.",
                     "bg": "EFF6FF", "border": "3B82F6"
                 },
                 "description": (
@@ -130,16 +138,16 @@ FASE1_MODULES = [
                 "steps": [
                     "Ubicar la cotización en la lista de órdenes bajo el filtro [Cotizaciones].",
                     "Hacer clic en el botón de acción [⚡ Confirmar ➔ WMS].",
-                    "El sistema valida en milisegundos que aún exista stock suficiente en el almacén asignado.",
-                    "El estado cambia inmediatamente a 'En Proceso' y se emite la orden de preparación digital hacia [17] WMS.",
+                    "El sistema valida en milisegundos las existencias en la sucursal asignada (o aplica la autorización de venta en negativo si corresponde).",
+                    "El estado cambia inmediatamente a 'En Preparación WMS' y se emite la orden de preparación digital hacia [17] WMS.",
                     "Se imprime o envía por correo la confirmación de pedido al cliente con fecha estimada de entrega."
                 ]
             },
             {
                 "title": "Facturación Electrónica (DTE / CFDI), Generación de CxC [8] y Sincronización con CRM [2]",
                 "callout": {
-                    "title": "TIMBRADO, PÓLIZA CONTABLE Y CIERRE AUTOMÁTICO EN CRM",
-                    "text": "La emisión de la factura (🧾 Facturar ➔ CxC) es irreversible: genera el folio FAC-XXXX en [8] CxC, asienta la póliza automática en [12] Contabilidad y, si la orden proviene de [2] CRM, etiqueta la tarjeta como ✓ Facturada y la traslada automáticamente a la columna Facturado del tablero Kanban.",
+                    "title": "TIMBRADO, PÓLIZA CONTABLE, ENLACE NEGATIVO Y CIERRE AUTOMÁTICO EN CRM",
+                    "text": "La emisión de la factura (🧾 Facturar ➔ CxC) genera el folio FAC-XXXX en [8] CxC, asienta la póliza automática en [12] Contabilidad, enlaza el número de factura oficial a cualquier evento pendiente en el Monitor de Stock Negativo [3] y, si la orden proviene de [2] CRM, etiqueta la tarjeta como ✓ Facturada y la traslada a la columna Facturado.",
                     "bg": "FEF2F2", "border": "DC2626"
                 },
                 "description": (
@@ -149,6 +157,7 @@ FASE1_MODULES = [
                     "Ubicar la orden (propia o recibida desde [2] CRM) en la tabla de Ventas.",
                     "Hacer clic en el botón morado [🧾 Facturar ➔ CxC].",
                     "El motor de NyTEX emite el folio fiscal FAC-2026-XXXX, registra la cuenta por cobrar en [8] CxC y asienta la Póliza de Diario en [12] Contabilidad.",
+                    "Si la orden incluía SKUs vendidos en negativo, el sistema asocia automáticamente el folio FAC-2026-XXXX al registro pendiente en [3] Inventario → Monitor de Negativos.",
                     "Automáticamente el sistema notifica al CRM (vía servidor y canal en vivo) para colocar la etiqueta verde [✓ Facturada] y mover la oportunidad a la columna [Facturado]."
                 ]
             },
@@ -156,16 +165,45 @@ FASE1_MODULES = [
                 "title": "Tratamiento de Ventas de Mostrador (Público General)",
                 "description": (
                     "Para ventas de piso o mostrador sin registro de cliente previo:",
-                    "• Se selecciona el socio comodín: BP-GEN (Público en General / Venta Mostrador).\n"
-                    "• Términos de pago: Contado / Efectivo / Tarjeta.\n"
-                    "• La venta se liquida de inmediato, ingresando a caja de [10] Tesorería y cerrando el ciclo sin saldo pendiente en [8] CxC."
+                    "• Se selecciona el socio comodín: BP-GEN (Público en General / Venta Mostrador) y modalidad '🏪 Entrega Inmediata en Caja / Mostrador'.\n"
+                    "• Términos de pago: Contado / Anticipado con selector de medio de pago (Efectivo con cálculo de vuelto, Tarjeta POS, Transferencia o Cheque).\n"
+                    "• El stock de la sucursal se descuenta inmediatamente en Kardex [3] y la orden nace en estado 'Entregado'."
                 ),
                 "steps": [
-                    "Abrir formulario de orden y seleccionar BP-GEN.",
+                    "Abrir formulario de orden, elegir modalidad '🏪 Entrega Inmediata en Caja / Mostrador' y cliente BP-GEN.",
                     "Agregar los productos entregados al momento al comprador.",
-                    "Seleccionar método de pago inmediato (Efectivo / Tarjeta).",
-                    "Hacer clic en [Facturar y Cobrar Mostrador]. El ticket/factura se imprime y el stock se rebaja al instante."
+                    "Seleccionar método de pago inmediato (Efectivo / Tarjeta / Transferencia / Cheque) e ingresar monto recibido si es Efectivo.",
+                    "Hacer clic en [🏪 Registrar Venta Entregada en Caja] (o [⚠️ Registrar Venta Mostrador en Negativo] si algún SKU tiene stock en 0 con política habilitada). El ticket se imprime y el stock se rebaja al instante."
                 ]
+            },
+            {
+                "title": "Facturación de SKUs en Negativo (Sin Existencias) y Enlace al Monitor de Regularización [3]",
+                "callout": {
+                    "title": "OPERACIÓN CONTINUA CON TRAZABILIDAD 100% AUDITABLE",
+                    "text": "Cuando la mercadería física llega antes a tienda o bodega que la factura de compra DTE del proveedor, la opción 'Facturar en Negativo' evita detener la facturación. Todo SKU facturado sin existencias queda señalado automáticamente en rojo en Ventas [1], Compras [4] e Inventario [3] y se regulariza solo al ingresar la compra.",
+                    "bg": "FFFBEB", "border": "D97706"
+                },
+                "description": (
+                    "NyTEX conserva por defecto el bloqueo estricto contra sobreventa (OFF), pero ofrece dos mecanismos controlados para autorizar facturación en negativo cuando la operación lo amerita:"
+                ),
+                "steps": [
+                    "Opción A — Activación Global (persistente en base de datos): En la cabecera de [1] Ventas, pulsar el interruptor [🔒 Venta en Negativo: OFF] para cambiarlo a [⚠️ Venta en Negativo: ON] (también puede activarse/desactivarse desde [3] Inventario → Monitor de Negativos o [26] Configuración → Divisas y Parámetros Operativos; el cambio se sincroniza al instante en todos los módulos).",
+                    "Opción B — Autorización Puntual por Orden (manteniendo el modo global OFF): Dentro del modal [+ NUEVA ORDEN / COTIZACIÓN], al detectar un SKU sin stock suficiente aparece el cuadro de alerta con la casilla [☑ Autorizar esta venta en negativo (mercadería ya recibida físicamente, factura de compra pendiente)] y un botón opcional para activar la política globalmente.",
+                    "Selección de SKUs sin existencia: Con la política activa (global o puntual), los productos agotados o en saldo negativo del catálogo habilitan el botón ámbar [⚠️ + En Negativo], mostrando la proyección negativa (ej. 0 → -5 unidades) y el aviso ámbar 'Facturación en Negativo Autorizada'.",
+                    "Registro y Facturación: Pulsar [⚠️ Registrar Venta Mostrador en Negativo] (o [⚠️ Registrar Orden en Negativo]) y luego emitir la factura con [🧾 Facturar ➔ CxC]. El sistema descuenta el stock real de la sucursal a negativo (ej. -5), asienta el movimiento 'SALIDA_VENTA_NEGATIVO' en Kardex [3], marca la fila con la insignia [⚠️ En Negativo] y registra el evento enlazado al folio FAC-2026-XXXX.",
+                    "Seguimiento y Ajuste Automático: En la cabecera de [1] Ventas y [4] Compras aparece inmediatamente el indicador rojo parpadeante [🔴 N SKU(s) en Negativo (-X)]. Al hacer clic se abre el Monitor de Regularización en [3] Inventario; en cuanto ingrese la factura DTE, Orden de Compra (PO) o entrada directa en bodega, el stock negativo se compensa automáticamente (ej. -5 + 12 = +7) y el registro pasa al Historial de Regularizaciones."
+                ],
+                "table": {
+                    "widths": [1.8, 1.5, 3.2],
+                    "headers": ["Escenario", "Comportamiento del Sistema", "Trazabilidad y Regularización"],
+                    "data": [
+                        ["Política Global OFF (por defecto)", "Bloquea guardar/confirmar/facturar (HTTP 400 INSUFFICIENT_STOCK).", "Protege contra sobreventa accidental; permite excepción puntual mediante casilla en el modal."],
+                        ["Política Global ON o Autorizada en Orden", "Permite agregar '⚠️ + En Negativo' y facturar dejando stock real negativo por sucursal.", "Crea registro NegativeStockAdjustment + Kardex SALIDA_VENTA_NEGATIVO + badge rojo en [1], [3] y [4]."],
+                        ["Anulación de Orden en Negativo (no facturada)", "Al pulsar [✕ Anular], reintegra el stock a la sucursal.", "Cierra automáticamente el evento pendiente en el Monitor de Negativos."],
+                        ["Ingreso posterior de Factura DTE / OC-PO / Entrada", "Suma desde el saldo negativo real (ej. -5 + 12 = +7) y adopta el costo real de compra en CPP.", "Marca el evento como 'Regularizado' (o 'Parcialmente Regularizado') con variación de costo en [3] Inventario."]
+                    ]
+                },
+                "technical_box": "PATCH /api/ventas/negative-stock-setting\nPayload: { \"allowNegativeStock\": true }\nGET /api/inventario/negative-stock-report -> { \"summary\": { \"negativeSkusCount\": 1, \"totalNegativeUnits\": 5 }, \"negativeItems\": [...], \"regularizedHistory\": [...] }"
             },
             {
                 "title": "Anulación Individual y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)",
@@ -176,7 +214,7 @@ FASE1_MODULES = [
                 },
                 "description": (
                     "Para depurar órdenes no facturadas o dejar completamente limpio el módulo tras ciclos de demostración y pruebas:",
-                    "• Anulación individual: en cualquier orden aún no facturada, presionar [✕ Anular] para cancelar la orden y su tarea WMS asociada.\n"
+                    "• Anulación individual: en cualquier orden aún no facturada, presionar [✕ Anular] para cancelar la orden, reintegrar su stock en [3] Inventario (cerrando automáticamente cualquier pendiente de stock negativo) y anular su tarea WMS asociada.\n"
                     "• Limpieza total: en la barra superior del módulo, presionar [🗑️ Limpiar Ventas y Facturas] (ejecuta POST /api/ventas/orders/clear-all) para eliminar todas las órdenes de venta, facturas CxC, tareas WMS, despachos y pólizas generadas por ventas/facturación, reiniciando la correlatividad a SO-2026-001 y FAC-2026-0001."
                 ),
                 "steps": [
@@ -187,21 +225,21 @@ FASE1_MODULES = [
             }
         ],
         "governance_text": (
-            "El Módulo de Ventas exige segregación de funciones entre quienes cotizan, quienes autorizan descuentos especiales "
-            "y quienes facturan fiscalmente. Ningún usuario puede anular una factura sin la clave de supervisión comercial."
+            "El Módulo de Ventas exige segregación de funciones entre quienes cotizan, quienes autorizan descuentos especiales o "
+            "ventas en negativo, y quienes facturan fiscalmente. Ningún usuario puede anular una factura sin la clave de supervisión comercial."
         ),
         "rbac_table": {
             "widths": [1.8, 1.6, 3.1],
             "headers": ["Rol Operativo", "Nivel de Permisos", "Restricciones de Gobernanza"],
             "data": [
                 ["Vendedor / Asesor", "Crear Cotizaciones, Consultar Stock", "No puede modificar precios mínimos ni autorizar crédito."],
-                ["Supervisor Comercial", "Aprobar Descuentos, Liberar Pedidos", "Autoriza excepciones comerciales y pedidos por encima del límite."],
+                ["Supervisor Comercial", "Aprobar Descuentos, Autorizar Venta en Negativo, Liberar Pedidos", "Autoriza excepciones comerciales y supervisa el cierre de SKUs negativos en [3] Inventario."],
                 ["Cajero / Facturador", "Emitir Facturas DTE, Cobrar Mostrador", "No puede alterar cantidades ni partidas ya aprobadas."],
-                ["Auditor / Administrador", "Acceso Total y Registro Inmutable", "Visualiza bitácora completa de eventos en /app/seguridad."]
+                ["Auditor / Administrador", "Acceso Total y Registro Inmutable", "Visualiza bitácora completa de eventos y regularizaciones de stock negativo en /app/seguridad."]
             ]
         },
         "golden_rules": (
-            "1. Cero ventas en negativo: El sistema bloqueará cualquier confirmación si la existencia física es menor a la requerida.\n"
+            "1. Control estricto de existencias con excepción auditable: Por defecto el sistema bloquea toda venta sin stock (OFF). Si se habilita 'Facturar en Negativo' (ON o por orden) por llegada anticipada de mercadería, cada SKU queda marcado obligatoriamente en el Monitor de Regularización de [3] Inventario hasta ingresar su factura de compra.\n"
             "2. Descuentos auditados: Cualquier descuento que supere la matriz permitida requerirá código de autorización gerencial.\n"
             "3. Facturación sincronizada: No se emitirán facturas fiscales sin orden previa aprobada o registro de caja liquidado."
         ),
@@ -211,11 +249,12 @@ FASE1_MODULES = [
             "data": [
                 ["[2] CRM", "Compra de SKUs / Ganado", "[1] Ventas", "Crea automáticamente la Orden de Venta (SO-XXXX) en estado Cotización lista para facturación."],
                 ["[1] Ventas", "Facturar ➔ CxC", "[2] CRM", "Marca la oportunidad con la etiqueta ✓ Facturada (FAC-XXXX) y la mueve automáticamente a la columna Facturado."],
+                ["[1] Ventas", "Venta/Facturación en Negativo", "[3] Inventario & [4] Compras", "Rebaja saldo real a negativo (SALIDA_VENTA_NEGATIVO), enciende badge rojo en [1]/[3]/[4] y registra evento para ajuste automático al recibir la compra."],
                 ["[1] Ventas", "Confirmar Pedido (Bodega)", "[17] WMS", "Crea orden de picking; aparta stock físico en almacén."],
                 ["[1] Ventas", "Confirmar Pedido (A Domicilio)", "[7] Logística", "Genera orden de embarque, asigna camión, chofer y programa hoja de ruta vehicular."],
                 ["[7] Logística", "Confirmar Entrega en Destino", "[1] Ventas", "Actualiza la orden comercial al estado Entregado con acuse de recibo."],
                 ["[1] Ventas", "Facturar ➔ CxC", "[8] CxC", "Registra saldo deudor a nombre del cliente con fecha de vencimiento."],
-                ["[1] Ventas", "Facturar ➔ CxC", "[3] Inventario", "Descarga unidades del Kardex permanente valorizado."],
+                ["[1] Ventas", "Facturar ➔ CxC", "[3] Inventario", "Descarga unidades del Kardex permanente valorizado y enlaza FAC-XXXX si existía saldo negativo."],
                 ["[1] Ventas", "Facturar ➔ CxC", "[12] Contabilidad", "Póliza automática: Cargo a Clientes, Abono a Ventas e IVA Débito."]
             ]
         }
@@ -228,67 +267,73 @@ FASE1_MODULES = [
         "phase_dir": "Fase 1 Starter",
         "macro_area": "Área 2: Cadena de Suministro",
         "circuit": "Inventory-to-Supply / Kardex Valued (CPP Art. 142-A C.T.)",
-        "subtitle": "Control Integral de Existencias Multialmacén, Bandeja de Recepciones Físicas de Bodega (OC de Compras & Facturas DTE), Homologación de SKUs, Kardex y Costeo Promedio Ponderado",
-        "entities": "Artículos (SKUs), Almacenes y Sucursales, Bandeja de Recepciones Bodega (OC-PO & DTE), Homologaciones de Proveedor, Movimientos de Kardex y Ajustes",
-        "routes": "/app/inventario, /app/inventario?tab=recepciones, /app/circuito-fase1",
+        "subtitle": "Control Integral de Existencias Multialmacén, Bandeja de Recepciones Físicas de Bodega (OC de Compras & Facturas DTE), Monitor de Productos Facturados en Negativo con Regularización Automática, Homologación de SKUs, Kardex y Costeo Promedio Ponderado",
+        "entities": "Artículos (SKUs), Almacenes y Sucursales, Bandeja de Recepciones Bodega (OC-PO & DTE), Monitor de Stock Negativo (NegativeStockAdjustment), Homologaciones de Proveedor, Movimientos de Kardex y Ajustes",
+        "routes": "/app/inventario, /app/inventario?tab=recepciones, /app/inventario?tab=negativos, /app/circuito-fase1",
         "interconnections_summary": (
-            "• [4] Compras: Recibe en la bandeja '📦 RECEPCIONES BODEGA (OC & DTE)' las Órdenes de Compra enviadas por Compras para conteo físico obligatorio antes de afectar stock, CxP o Contabilidad.\n"
-            "• [1] Ventas: Consulta en tiempo real de stock disponible por sucursal y descargo automático por ventas facturadas.\n"
-            "• [9] CxP y [12] Contabilidad: Al confirmar el conteo físico de una OC en Bodega, dispara automáticamente el pasivo en CxP [9] y la póliza contable cuadrada [12] únicamente por las unidades realmente recibidas; en facturas DTE con faltante activa cuenta puente 1104-09 y retención en CxP.\n"
+            "• [4] Compras: Recibe en la bandeja '📦 RECEPCIONES BODEGA (OC & DTE)' las Órdenes de Compra enviadas por Compras para conteo físico obligatorio antes de afectar stock, CxP o Contabilidad, y alerta en cabecera cuando existen SKUs facturados en negativo pendientes de ingreso de compra.\n"
+            "• [1] Ventas: Consulta en tiempo real de stock disponible por sucursal, descargo automático por ventas facturadas y captura en vivo de toda venta autorizada en negativo (SALIDA_VENTA_NEGATIVO) en el Monitor de Regularización (/app/inventario?tab=negativos).\n"
+            "• [9] CxP y [12] Contabilidad: Al confirmar el conteo físico de una OC en Bodega, dispara automáticamente el pasivo en CxP [9], regulariza cualquier saldo negativo pendiente adoptando el costo real de compra en CPP, y asienta la póliza contable cuadrada [12] únicamente por las unidades realmente recibidas; en facturas DTE con faltante activa cuenta puente 1104-09 y retención en CxP.\n"
             "• [17] WMS: Sincronización de ubicaciones físicas (racks, pasillos) con el saldo contable del Kardex."
         ),
         "toc": [
             "1. Definición, Objetivos y Función del Módulo [3] en la Cadena de Suministro",
             "2. Estructura del Kardex Permanente, Existencias por Sucursal y Costeo Promedio Ponderado (CPP)",
-            "3. Estructura de Pantallas, Alerta de Recepciones Pendientes y Semáforo de Existencias",
+            "3. Estructura de Pantallas, Alerta de Recepciones Pendientes, Indicador de SKUs Negativos y Semáforo de Existencias",
             "4. Procedimiento Operativo N° 1: Validación Física en Bodega de Compras (OC-PO / DTE-03) vs. Notas de Crédito (DTE-05)",
             "5. Procedimiento Operativo N° 2: Manejo de Recepciones Parciales, Faltantes y Entregas Complementarias (3-Way Match)",
-            "6. Procedimiento Operativo N° 3: Alta de SKUs (Precio Venta, Stock Mín./Máx.), Carga Masiva CSV y Kits/Canastas Promocionales",
-            "7. Matriz de Integración con [4] Compras, [1] Ventas, [9] CxP, [12] Contabilidad y [17] WMS",
-            "8. Gobernanza, Segregación de Funciones en Bodega y Reglas de Oro"
+            "6. Procedimiento Operativo N° 3: Indicador de Productos Facturados en Negativo y Regularización Automática al Ingresar Compra / DTE",
+            "7. Procedimiento Operativo N° 4: Alta de SKUs (Precio Venta, Stock Mín./Máx.), Carga Masiva CSV y Kits/Canastas Promocionales",
+            "8. Matriz de Integración con [4] Compras, [1] Ventas, [9] CxP, [12] Contabilidad y [17] WMS",
+            "9. Gobernanza, Segregación de Funciones en Bodega y Reglas de Oro"
         ],
         "executive_summary": (
             "El Módulo [3] NyTEX Inventario & Control de Stock es la columna vertebral de la custodia física y valorizada "
             "de las mercancías, materias primas y suministros de la organización. Garantiza que cada unidad física existente "
             "en las bodegas y sucursales tenga un reflejo exacto en el Kardex y en los libros contables.\n\n"
-            "Incorpora la Bandeja Unificada de Recepciones de Bodega (OC & DTE), donde el Jefe de Bodega realiza el conteo "
-            "físico obligatorio tanto de las Órdenes de Compra enviadas desde [4] Compras como de las Facturas DTE recibidas "
-            "en el Buzón Fiscal compartido, recalculando automáticamente el Costo Promedio Ponderado (CPP) y controlando faltantes."
+            "Incorpora la Bandeja Unificada de Recepciones de Bodega (OC & DTE) —donde el Jefe de Bodega realiza el conteo "
+            "físico obligatorio tanto de las Órdenes de Compra enviadas desde [4] Compras como de las Facturas DTE del Buzón Fiscal— "
+            "y el Monitor Ejecutivo de Productos Facturados en Negativo, que concentra todos los SKUs vendidos sin existencias previas "
+            "en [1] Ventas y ejecuta el ajuste automático de existencias y CPP en cuanto ingresa la factura de compra o recepción en bodega."
         ),
         "purpose_detail": (
             "Sin una validación física previa en bodega, las empresas sufren de 'stock fantasma': productos que el sistema "
             "asume recibidos al 100% aunque el proveedor entregó incompleto o con daños.\n\n"
             "En NyTEX, ninguna Orden de Compra suma existencias hasta que Bodega [3] confirma las cantidades realmente contadas. "
             "Además, el módulo calcula el Costo Promedio Ponderado (Art. 142-A C.T.), memoriza homologaciones de código proveedor "
-            "y factores de empaque (ej. fardo F-4 = ×4 unidades) y sincroniza al instante con [9] CxP y [12] Contabilidad."
+            "y factores de empaque (ej. fardo F-4 = ×4 unidades), rastrea en tiempo real los SKUs facturados en negativo para "
+            "regularizarlos automáticamente contra cada nueva compra (sin distorsionar el CPP), y sincroniza al instante con [9] CxP y [12] Contabilidad."
         ),
         "without_module_impact": (
-            "La ausencia de un control de inventarios con recepción física validada provoca:\n"
+            "La ausencia de un control de inventarios con recepción física validada y seguimiento de negativos provoca:\n"
             "1. Existencias fantasma al sumar automáticamente compras incompletas sin conteo en andén.\n"
-            "2. Mermas y robo hormiga no detectados por falta de trazabilidad inmutable en el Kardex.\n"
-            "3. Paros de surtido o producción por discrepancias entre el stock físico y el computarizado.\n"
+            "2. Ventas sin compra previa que se pierden de vista y dejan descuadres permanentes en stock y costos.\n"
+            "3. Mermas y robo hormiga no detectados por falta de trazabilidad inmutable en el Kardex.\n"
             "4. Descuadre entre el inventario físico y las cuentas contables 1105/1106 en [12] Contabilidad."
         ),
         "ecosystem_context": (
             "El módulo actúa como guardián físico entre [4] Compras, la manufactura ([5] Producción), la operación en piso ([17] WMS) "
-            "y la comercialización ([1] Ventas), asegurando que solo las unidades validadas físicamente impacten el Kardex y el balance financiero."
+            "y la comercialización ([1] Ventas), asegurando que solo las unidades validadas físicamente impacten el Kardex y que todo "
+            "SKU facturado en negativo se concilie automáticamente contra su factura o recepción de compra."
         ),
         "circuit_diagram": (
-            "+-----------------------------------------------------------------------------------------------+\n"
-            "|               CICLO INTEGRAL DE INVENTARIOS Y RECEPCIÓN FÍSICA EN BODEGA [3]                  |\n"
-            "+-----------------------------------------------------------------------------------------------+\n"
-            "|  [4] COMPRAS / BUZÓN DTE ➔ [3] BANDEJA BODEGA (OC & DTE) ➔ [3] KARDEX (CPP) ➔ [9] CxP / [12]  |\n"
-            "|   - Envía OC-PO o DTE       - Conteo físico real            - Solo lo recibido  - Póliza exacta|\n"
-            "|   - Sin alterar stock aún   - Detecta faltante / backorder  - Recalcula CPP     - Cuadre $0.00 |\n"
-            "+-----------------------------------------------------------------------------------------------+"
+            "+--------------------------------------------------------------------------------------------------+\n"
+            "|        CICLO INTEGRAL DE INVENTARIOS, RECEPCIÓN BODEGA [3] Y REGULARIZACIÓN DE NEGATIVOS         |\n"
+            "+--------------------------------------------------------------------------------------------------+\n"
+            "|  [4] COMPRAS / BUZÓN DTE ➔ [3] BANDEJA BODEGA (OC & DTE) ➔ [3] KARDEX (CPP) ➔ [9] CxP / [12]     |\n"
+            "|   - Envía OC-PO o DTE       - Conteo físico real            - Compensa negativos (-5 + 12 = +7)   |\n"
+            "|   - Badge SKUs Negativos    - Detecta faltante / backorder  - Adopta CPP real + Historial Ajuste |\n"
+            "+--------------------------------------------------------------------------------------------------+"
         ),
         "screen_structure": (
             "La vista principal de Inventarios (/app/inventario) muestra en cabecera la insignia oficial 'Módulo [3] NyTEX Inventario & Control de Stock' "
             "y los accesos rápidos: [⚡ Monitor Abastecimiento & Planta], [Ir a Compras [4]], [Ir a Producción [5]], [📊 EXPORTAR CSV], "
-            "el botón destacado [📦 RECEPCIONES BODEGA (OC & DTE)] (con contador parpadeante cuando hay entregas pendientes), [📂 CARGA BATCH (CSV)], "
-            "[📥 ENTRADA / INGRESO DE STOCK] y [+ NUEVO SKU / PRODUCTO].\n\n"
-            "Cuando existen Órdenes de Compra o DTE esperando conteo físico, el sistema despliega además una barra de alerta ámbar justo encima "
-            "del tablero con el botón [📦 Abrir Bandeja de Recepción Física ➔], asegurando que ninguna descarga pase desapercibida."
+            "el botón destacado [📦 RECEPCIONES BODEGA (OC & DTE)] (con contador parpadeante cuando hay entregas pendientes), "
+            "el botón carmesí [🔴 FACTURADOS EN NEGATIVO (N)] (que abre el Monitor de Regularización de Stock Negativo), "
+            "[📂 CARGA BATCH (CSV)], [📥 ENTRADA / INGRESO DE STOCK], [📜 HISTORIAL KITS], [🧺 ARMAR KIT / CANASTA] y [+ NUEVO SKU / PRODUCTO].\n\n"
+            "El tablero superior incluye 5 tarjetas KPI interactivas —incluyendo la 5ª tarjeta roja [Facturados en Negativo]— y el filtro de estado "
+            "[🔴 Solo Stock Negativo] en la tabla del catálogo, resaltando en rojo los saldos negativos totales y por sucursal. "
+            "Cuando existen Órdenes de Compra/DTE esperando conteo físico o SKUs facturados en negativo, se despliegan banners de alerta dedicados justo encima del catálogo."
         ),
         "kpi_table": {
             "widths": [2.2, 1.8, 2.5],
@@ -296,8 +341,9 @@ FASE1_MODULES = [
             "data": [
                 ["Exactitud de Registro (ERI)", "(Items Correctos / Items Auditados) * 100", "Meta > 98% de coincidencia entre conteo físico y Kardex"],
                 ["Recepciones Pendientes Bodega", "Count(OC-PO + DTE en 'Pendiente Bodega')", "Descargas esperando validación física el mismo día"],
+                ["Facturados en Negativo", "Count(SKUs con stock < 0) / (-Unidades Déficit)", "Control inmediato de productos vendidos antes de registrar su factura de compra"],
                 ["Faltantes Abiertos (3-Way Match)", "Count(Recepciones 'Parcial (Con Faltante)')", "Seguimiento de entregas complementarias o cierre con DTE-05"],
-                ["Valorización Total (CPP)", "Σ (Existencia Física * Costo Promedio Ponderado)", "Cuadre exacto al centavo contra cuenta de Inventario en [12]"]
+                ["Valorización Total (CPP)", "Σ (Max(0, Existencia) * Costo Promedio Ponderado)", "Cuadre exacto al centavo contra cuenta de Inventario en [12] sin distorsión por negativos"]
             ]
         },
         "procedures": [
@@ -348,6 +394,34 @@ FASE1_MODULES = [
                 ]
             },
             {
+                "title": "Indicador de Productos Facturados en Negativo y Regularización Automática al Ingresar Compra / DTE",
+                "callout": {
+                    "title": "REGULARIZACIÓN AUTOMÁTICA FIFO AL INGRESAR COMPRA, DTE O ENTRADA EN BODEGA",
+                    "text": "Todo SKU vendido o facturado sin existencias previas en [1] Ventas aparece automáticamente en el botón carmesí '🔴 FACTURADOS EN NEGATIVO (N)', en la 5ª tarjeta KPI y en el filtro '🔴 Solo Stock Negativo'. Al recibir la factura DTE, Orden de Compra (OC-PO) o entrada directa en almacén, el sistema compensa el saldo negativo exacto (ej. -5 + 12 = +7), adopta el costo real de compra en CPP sin distorsiones y registra la variación de costo en el historial.",
+                    "bg": "FFF1F2", "border": "E11D48"
+                },
+                "description": (
+                    "Control integral para monitorear en tiempo real los productos facturados en negativo (cuando la mercadería física llegó antes que la factura del proveedor) y auditar su regularización automática:"
+                ),
+                "steps": [
+                    "Acceder al Monitor de Negativos en [3] Inventario pulsando el botón superior [🔴 FACTURADOS EN NEGATIVO (N)], la alerta roja superior [🔴 Ver Monitor de SKUs en Negativo ➔], la 5ª tarjeta KPI [Facturados en Negativo] o desde los badges rojos en vivo en la cabecera de [1] Ventas y [4] Compras.",
+                    "En el panel superior del Monitor revisar los 4 KPIs ejecutivos: 'SKUs en Negativo Ahora', 'Unidades por Regularizar (-X)', 'Ventas Pendientes de Ajuste' y 'Ajustes Regularizados (con Variación de Costo USD)'. Desde allí mismo también se puede alternar el permiso global [⚠️ Facturar en Negativo: ACTIVADO / 🔒 DESACTIVADO].",
+                    "En la sub-pestaña [🔴 SKUs en Negativo Pendientes de Ajuste], inspeccionar cada producto con su saldo negativo total y por sucursal (ej. Sucursal Central: -5 unidades) y la tabla de Órdenes / Facturas exactas (SO-2026-XXX y FAC-2026-XXXX) que originaron el déficit junto con el costo estimado al vender.",
+                    "Regularización automática (3 vías posibles): (A) Pulsar [📥 Ajustar con Factura / OC] para confirmar en 'Recepciones Bodega' la factura DTE-03/01 o la Orden de Compra (PO) del proveedor; (B) Resolver una entrega de faltante pendiente ('Recibir Faltante Pendiente'); o (C) Pulsar [➕ Ingreso Directo (+déficit)] para precargar automáticamente el modal de entrada con el SKU, sucursal y cantidad exacta a regularizar.",
+                    "Resultado automático y auditoría: El motor FIFO prioriza la sucursal afectada, suma desde el saldo negativo real (ej. -5 + 12 = +7), cambia el estado de 'Stock Negativo' a 'Óptimo'/'Bajo Stock', actualiza el CPP limpiamente al costo real de compra (al venir de stock <= 0), marca entregas parciales como 'Parcialmente Regularizado' y al cubrir el 100% mueve el registro a la sub-pestaña [✅ Historial de Regularizaciones] con el documento regularizador (PO/DTE), costo estimado vs. costo real y trazabilidad en [📜 Kardex] (SALIDA_VENTA_NEGATIVO → ENTRADA_COMPRA_PO / ENTRADA_DTE)."
+                ],
+                "table": {
+                    "widths": [1.7, 1.5, 3.3],
+                    "headers": ["Evento / Estado", "Efecto en Stock y CPP", "Registro en Monitor y Kardex"],
+                    "data": [
+                        ["Venta / Factura en Negativo ([1] Ventas)", "Stock baja a negativo real por sucursal (ej. 0 → -5); estado 'Stock Negativo'.", "Kardex SALIDA_VENTA_NEGATIVO + pendiente en Monitor con SO-XXXX y FAC-XXXX enlazada."],
+                        ["Ingreso Parcial (ej. +2 de -5)", "Stock pasa de -5 → -3; sigue en 'Stock Negativo'.", "Evento actualizado a 'Parcialmente Regularizado' (regularizedQty: 2, pendingQty: 3)."],
+                        ["Ingreso Total vía OC-PO / DTE / Directo (ej. +10 @ $2.50)", "Stock pasa de -3 → +7 ('Óptimo'); CPP adopta $2.50 limpio sin distorsión.", "Evento pasa a 'Regularizado' en Historial con documento origen y variación de costo."],
+                        ["Anulación de Orden en Negativo no facturada", "Reintegra stock a la sucursal (ej. -4 → 0).", "Cierra automáticamente el pendiente en el Monitor de Negativos."]
+                    ]
+                }
+            },
+            {
                 "title": "Alta de Artículos (SKUs), Carga Masiva CSV, Ajustes y Kits/Canastas Promocionales",
                 "callout": {
                     "title": "ESTANDARIZACIÓN DE CÓDIGOS, PRECIOS Y TRAZABILIDAD DE CANASTAS MULTI-SKU",
@@ -394,16 +468,17 @@ FASE1_MODULES = [
         "golden_rules": (
             "1. Cero ingresos sin conteo físico: Toda OC enviada desde [4] Compras debe confirmarse en '📦 RECEPCIONES BODEGA (OC & DTE)' tras verificar físicamente la descarga.\n"
             "2. Kardex inmutable: Ningún movimiento puede borrarse; toda corrección genera contra-asiento auditable.\n"
-            "3. Distinguir compras (DTE-03/OC-PO) de Notas de Crédito (DTE-05): En entradas de compra nunca usar 'Omitir línea' para faltantes — digitar '0' en 'Cant. Física Recibida' para activar el 3-Way Match. En cambio, en Notas de Crédito DTE-05 por descuentos generales no físicos (ej. 'DCTO.POR VOLUMEN EN COMPRA'), usar [🚫 Omitir Recepción Completa] para no crear SKUs falsos, o [💲 Solo Descuento] si ajusta el CPP de un SKU existente."
+            "3. Distinguir compras (DTE-03/OC-PO) de Notas de Crédito (DTE-05): En entradas de compra nunca usar 'Omitir línea' para faltantes — digitar '0' en 'Cant. Física Recibida' para activar el 3-Way Match. En cambio, en Notas de Crédito DTE-05 por descuentos generales no físicos (ej. 'DCTO.POR VOLUMEN EN COMPRA'), usar [🚫 Omitir Recepción Completa] para no crear SKUs falsos, o [💲 Solo Descuento] si ajusta el CPP de un SKU existente.\n"
+            "4. Regularización oportuna de SKUs en negativo: Todo artículo facturado sin stock en [1] Ventas permanece visible en rojo en '🔴 FACTURADOS EN NEGATIVO' hasta ingresar su factura de compra (DTE/OC) o entrada en almacén, momento en que el stock y el CPP se regularizan automáticamente."
         ),
         "integration_table": {
             "widths": [1.4, 1.8, 1.3, 2.0],
             "headers": ["Módulo Origen", "Evento Disparador", "Módulo Destino", "Impacto Operativo y Contable"],
             "data": [
                 ["[4] Compras", "Enviar OC a Bodega", "[3] Inventario", "Encola la OC en 'Pendiente Bodega' (REC-PO-...) sin alterar stock ni contabilidad aún."],
-                ["[3] Inventario", "Confirmar Conteo Físico OC", "[9] CxP & [12] Contab.", "Suma solo lo contado al Kardex (CPP), crea CxP exacta y póliza cuadrada; si falta mercancía deja backorder."],
-                ["[4] / [12] Buzón DTE", "DTE Inventariable Contabilizado", "[3] Inventario", "Encola recepción DTE en Bodega; al detectar faltante activa cuenta 1104-09 y retención en CxP [9]."],
-                ["[1] Ventas", "Facturación / Despacho", "[3] Inventario", "Disminuye existencias físicas por sucursal en Kardex y registra costo de venta."],
+                ["[3] Inventario", "Confirmar Conteo Físico OC", "[9] CxP & [12] Contab.", "Suma solo lo contado al Kardex (CPP), regulariza automáticamente SKUs en negativo, crea CxP exacta y póliza cuadrada; si falta mercancía deja backorder."],
+                ["[4] / [12] Buzón DTE", "DTE Inventariable Contabilizado", "[3] Inventario", "Encola recepción DTE en Bodega; al confirmar regulariza SKUs negativos y si detecta faltante activa cuenta 1104-09 y retención en CxP [9]."],
+                ["[1] Ventas", "Facturación / Despacho (Normal o en Negativo)", "[3] Inventario", "Disminuye existencias físicas por sucursal en Kardex; si queda < 0 enciende el Monitor de Negativos y enlaza FAC-XXXX para ajuste automático al ingresar la compra."],
                 ["[17] WMS", "Picking y Alistamiento", "[3] Inventario", "Sincroniza la preparación en rampa o domicilio con el stock disponible."]
             ]
         }
@@ -482,6 +557,7 @@ FASE1_MODULES = [
         "screen_structure": (
             "La pantalla principal (/app/compras o dentro del Workspace Integrado) presenta la insignia oficial 'Módulo [4] NyTEX Compras & Abastecimiento', "
             "accesos rápidos que preservan la barra lateral del Workspace hacia [📦 Recepciones Bodega [3]] (con contador de órdenes esperando conteo), "
+            "el indicador rojo en vivo [🔴 N SKU(s) en Negativo (-X)] (visible automáticamente cuando existen productos facturados sin stock en [1] Ventas que requieren ingreso prioritario de compra/DTE, enlazado directo al Monitor de [3] Inventario), "
             "[Ver CxP Proveedores [9]], [Ver Contabilidad [12]] y el botón azul [+ NUEVA ORDEN DE COMPRA (PO)].\n\n"
             "Debajo de la cabecera se organizan dos pestañas operativas sincronizadas en vivo:\n"
             "• Pestaña 1 — [🛒 Órdenes de Compra (PO)]: 4 tarjetas KPI (Órdenes Emitidas, En Tránsito / Bodega, Validadas en Almacén y Monto Total Compras), "

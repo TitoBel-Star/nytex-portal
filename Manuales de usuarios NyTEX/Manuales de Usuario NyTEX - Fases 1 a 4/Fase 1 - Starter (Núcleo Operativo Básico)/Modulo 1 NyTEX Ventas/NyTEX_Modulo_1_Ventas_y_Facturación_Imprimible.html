@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>ERP NyTEX — Módulo [1] Ventas & Facturación</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+    :root {
+      --primary: #0A2540;
+      --secondary: #006EAD;
+      --accent: #D97706;
+      --success: #059669;
+      --danger: #DC2626;
+      --text: #1E293B;
+      --text-muted: #64748B;
+      --bg-light: #F8FAFC;
+      --border: #E2E8F0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 9.2pt;
+      background-color: #FFFFFF;
+      padding: 0;
+    }
+
+    .cover-container {
+      padding: 35px 25px;
+      border-bottom: 4px solid var(--secondary);
+      margin-bottom: 25px;
+    }
+    .cover-badge {
+      display: inline-block;
+      background: #E0F2FE;
+      color: #0369A1;
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+    }
+    .cover-title {
+      font-size: 22pt;
+      font-weight: 900;
+      color: var(--primary);
+      margin-bottom: 8px;
+    }
+    .cover-sub {
+      font-size: 11pt;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 20px;
+    }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: 6px;
+      margin: 14px 0;
+      font-size: 9pt;
+      line-height: 1.5;
+    }
+    .callout-info { background: #F0F9FF; border-left: 4px solid #0284C7; }
+    .callout-success { background: #F0FDF4; border-left: 4px solid #10B981; }
+    .callout-warning { background: #FFFBEB; border-left: 4px solid #D97706; }
+    .callout-danger { background: #FEF2F2; border-left: 4px solid #DC2626; }
+
+    h1 {
+      font-size: 14pt;
+      color: var(--primary);
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 6px;
+      margin-top: 25px;
+      margin-bottom: 12px;
+      page-break-after: avoid;
+    }
+    h2 {
+      font-size: 11.5pt;
+      color: var(--secondary);
+      margin-top: 18px;
+      margin-bottom: 8px;
+      page-break-after: avoid;
+    }
+    p {
+      margin-bottom: 10px;
+      text-align: justify;
+    }
+
+    .code-box {
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: 'JetBrains Mono', Consolas, monospace;
+      font-size: 8.2pt;
+      padding: 12px;
+      border-radius: 6px;
+      margin: 12px 0;
+      white-space: pre-wrap;
+      overflow-x: auto;
+      border-left: 4px solid var(--secondary);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 14px 0;
+      font-size: 8.8pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background-color: var(--primary);
+      color: #FFFFFF;
+      font-weight: 700;
+      padding: 8px 10px;
+      text-align: left;
+      border: 1px solid #334155;
+    }
+    td {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    tr:nth-child(even) { background-color: var(--bg-light); }
+
+    .step-list {
+      margin-left: 20px;
+      margin-bottom: 12px;
+    }
+    .step-list li {
+      margin-bottom: 6px;
+      padding-left: 4px;
+    }
+    .toc-list {
+      margin-left: 20px;
+      list-style-type: decimal;
+      font-weight: 600;
+      color: var(--primary);
+      margin-bottom: 20px;
+    }
+    .toc-list li {
+      margin-bottom: 4px;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="cover-container">
+    <div class="cover-badge">Fase 1: Starter (Núcleo Operativo Básico) • Área 1: Dirección Comercial</div>
+    <div class="cover-title">Módulo [1] — NyTEX Ventas & Facturación</div>
+    <div class="cover-sub">
+      <strong>Manual de Usuario Oficial y Guía Operativa Integral Tarea por Tarea</strong><br/>
+      Gestión del Ciclo Comercial Completo: Cotizaciones, Pedidos en Firme, Facturación Electrónica DTE, Descuento Automático de Stock y Pólizas Contables
+    </div>
+
+    <div class="callout callout-info">
+      <strong>FICHA TÉCNICA DE IMPLEMENTACIÓN EMPRESARIAL</strong><br/>
+      • <strong>Ecosistema:</strong> ERP NyTEX Versión 4.0<br/>
+      • <strong>Fase de Implementación:</strong> Fase 1: Starter (Núcleo Operativo Básico)<br/>
+      • <strong>Circuito Operativo:</strong> Order-to-Cash (O2C) / Lead-to-Order (L2O)<br/>
+      • <strong>Entidades Principales:</strong> Cotizaciones, Órdenes de Venta (OV-XXXX), Facturas CFDI / DTE, Clientes y Líneas de Pedido<br/>
+      • <strong>Rutas de Acceso:</strong> /app/ventas, /app/circuito-fase1<br/>
+      • <strong>Módulos Interconectados:</strong><br/>• [2] CRM: Recepción automática de cotizaciones aprobadas (SO-XXXX) y retorno en tiempo real al facturar (Facturar ➔ CxC): marca la tarjeta del CRM con la etiqueta ✓ Facturada (FAC-XXXX) y la mueve automáticamente a la columna Facturado del Kanban.<br/>• [3] Inventario: Descuento inmediato de existencias físicas por sucursal; cuando se habilita la opción 'Facturar SKUs en Negativo', permite vender sin existencias previas registrando automáticamente cada evento en el Monitor de Regularización de Inventario Negativo (/app/inventario?tab=negativos) para ajuste automático al ingresar la factura de compra.<br/>• [17] WMS: Disparo automático de la orden de preparación (Picking y Packing) al confirmar pedido.<br/>• [7] Logística: Disparo automático de Orden de Embarque, Guía de Remisión y Hoja de Ruta para pedidos con entrega a domicilio.<br/>• [8] CxC: Generación de cuenta por cobrar, plazo de crédito y exigibilidad de pago al facturar.<br/>• [12] Contabilidad: Asiento automático de Póliza de Diario/Ingreso (Ingresos por Ventas, IVA Débito y Costo de Venta).<br/>
+      • <strong>Fecha de Emisión:</strong> Noviembre 2026 • Consultores NyT S.A. de C.V.
+    </div>
+  </div>
+
+  <div class="page-break"></div>
+
+  <h1>Índice de Contenido General</h1>
+  <ol class="toc-list">
+    <li>1. Definición, Objetivos y Función del Módulo [1] en el Ecosistema Comercial</li><li>2. Ubicación en el Macrocircuito Order-to-Cash (O2C)</li><li>3. Estructura de Pantallas, Vistas Operativas, Barra de Acciones y Tarjetas KPI</li><li>4. Procedimiento Operativo N° 1: Captura de Nueva Cotización y Búsqueda Predictiva de SKUs</li><li>5. Procedimiento Operativo N° 2: Confirmación de Pedido y Disparo Automático a WMS [17]</li><li>6. Procedimiento Operativo N° 3: Facturación Electrónica (DTE), Generación de CxC [8] y Sincronización a CRM [2]</li><li>7. Procedimiento Operativo N° 4: Tratamiento de Ventas de Mostrador y Clientes sin Registro Previo</li><li>8. Procedimiento Operativo N° 5: Facturación de SKUs en Negativo (Sin Existencias) y Enlace al Monitor de Regularización [3]</li><li>9. Procedimiento Operativo N° 6: Anulaciones y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)</li><li>10. Matriz de Integración e Interconexión con [2] CRM, [3] Inventario, [17] WMS, [7] Logística, [8] CxC y [12] Contabilidad</li><li>11. Gobernanza Comercial, Segregación de Funciones (SoD) y Reglas de Auditoría</li>
+  </ol>
+
+  <h1>1. Definición, Objetivos y Función del Módulo [1]</h1>
+  <div class="callout callout-success">
+    <strong>PROPÓSITO Y VALOR ESTRATÉGICO: NYTEX VENTAS & FACTURACIÓN</strong><br/>
+    El Módulo [1] NyTEX Ventas & Facturación es el motor generador de ingresos de la empresa. Gestiona de manera centralizada el ciclo de ventas desde el primer contacto formal (cotización) hasta la conversión en pedido en firme y la posterior emisión del comprobante fiscal (Factura electrónica / DTE).<br/><br/>Al operar como núcleo de la Fase 1: Starter, permite una venta fluida tanto para clientes corporativos con crédito como para transacciones ágiles de mostrador (público en general), coordinando de forma automática a los almacenes y a la contabilidad. Además, incorpora un control auditable de Facturación en Negativo (desactivado por defecto) para atender escenarios operativos donde la mercadería llega físicamente a bodega antes que la factura de compra, garantizando su regularización automática posterior.
+  </div>
+  <p>En la operación diaria, el personal de ventas necesita responder con agilidad a las cotizaciones de los clientes sin vender productos agotados ni aplicar precios incorrectos. El Módulo [1] resuelve esto integrando el catálogo en tiempo real con [3] Inventario, permitiendo consultar existencias disponibles en múltiples bodegas al momento de digitar cada partida.<br/><br/>Cuando la operación requiere despachar producto físicamente recibido en tienda antes de que Compras registre la factura DTE del proveedor, la política opcional 'Venta en Negativo' (global o autorizada por orden) permite facturar sin bloquear caja y encola de forma automática cada SKU negativo en el Monitor de Regularización de [3] Inventario. Asimismo, elimina la duplicidad de captura transformando cotizaciones en Pedidos Confirmados hacia [17] WMS y facturas electrónicas en [8] CxC con un solo clic.</p>
+
+  <h2>¿Qué ocurre si una empresa no adquiere o no utiliza el Módulo [1]?</h2>
+  <div class="callout callout-warning">
+    <strong>ANÁLISIS DE IMPACTO Y RIESGOS OPERATIVOS POR NO IMPLEMENTACIÓN</strong><br/>
+    Si la empresa no opera con el Módulo de Ventas centralizado:<br/>1. Venta a ciegas: Los vendedores comercializan productos sin stock ni trazabilidad, generando retrasos, quejas y descuadres sin control de regularización.<br/>2. Fugas de dinero y errores de precio: Cotizaciones manuales en Excel con márgenes erróneos o descuentos no autorizados.<br/>3. Facturación desfasada: Retrasos de días entre la entrega del producto y la emisión de la factura, retrasando el flujo de caja.<br/>4. Descuadre contable: El departamento de contabilidad debe capturar manualmente las pólizas de ventas, acumulando rezagos de semanas.
+  </div>
+
+  <h1>2. Mapa Comparativo de Circuitos y Ecosistema de Módulos NyTEX</h1>
+  <p>Dentro del circuito Order-to-Cash (O2C), el Módulo de Ventas actúa como el gatillo iniciador. Recibe oportunidades del CRM o solicitudes directas de clientes, compromete o descuenta stock físico (incluyendo control auditado de stock negativo cuando está autorizado) y orquesta la entrega logística y la cobranza financiera.</p>
+  <pre class="code-box">+-----------------------------------------------------------------------------------------+
+|                     CIRCUITO OPERATIVO ORDER-TO-CASH (O2C)                              |
++-----------------------------------------------------------------------------------------+
+|  [1] COTIZACIÓN / ORDEN  -->  [17] SURTIDO WMS  -->  [7] LOGÍSTICA / RUTA  -->  [1] FACTURACIÓN  -->  [8] CxC / [12] POLIZA |
+|   - Seleccionar Cliente        - Picking Lector RF    - Timbrado DTE        - Cuenta x Cobrar   |
+|   - Partidas de SKUs / Neg.    - Packing y Guía       - Rebaja Kardex [3]   - Póliza de Diario  |
++-----------------------------------------------------------------------------------------+</pre>
+
+  <h1>3. Estructura de Pantallas, Vistas Operativas y Tablero de Control (KPIs)</h1>
+  <p style="margin-bottom: 8px; line-height: 1.55;">La pantalla principal de NyTEX Ventas (/app/ventas) cuenta con una barra superior de KPIs en vivo (Total Facturado, Órdenes Totales, En Flujo WMS/Logística y Cotizaciones Abiertas), filtros rápidos (Todas, Cotizaciones, En Proceso, Entregadas, Canceladas), buscador por folio/cliente/SKU y controles superiores: [Actualizar], [🗑️ Limpiar Ventas y Facturas], el interruptor global [🔒 Venta en Negativo: OFF / ⚠️ Venta en Negativo: ON], el indicador rojo en vivo [🔴 N SKU(s) en Negativo (-X)] (visible automáticamente cuando existen productos vendidos sin stock pendientes de compra, enlazado directo a [3] Inventario), [⚡ Monitor Trazabilidad O2C] y [+ NUEVA ORDEN / COTIZACIÓN]. La tabla operativa despliega Folio (incluyendo origen CRM y etiqueta '⚠️ En Negativo' cuando aplica), Cliente, Términos y Pago, Total USD, Estado Operativo, Facturación CxC y Botones de Acción Rápida (Detalle, Ticket, Confirmar ➔ WMS, Entrega Bodega, 🧾 Facturar ➔ CxC y Anular).</p>
+  <table>
+    <thead><tr><th>Indicador KPI</th><th>Fórmula / Valor</th><th>Propósito Operativo</th></tr></thead>
+    <tbody><tr><td>Ventas del Mes</td><td>Σ Facturas Emitidas (Mes)</td><td>Control de cumplimiento de cuota comercial del periodo</td></tr><tr><td>Pedidos Pendientes</td><td>Count(Órdenes en Proceso)</td><td>Monitoreo del cuello de botella en surtido y despacho</td></tr><tr><td>SKUs en Negativo (Badge Vivo)</td><td>Count(SKUs con stock < 0) / (-Unidades)</td><td>Alerta en cabecera de productos facturados sin compra previa pendientes de regularizar en [3] Inventario</td></tr><tr><td>Tasa de Conversión</td><td>(Cotizaciones Vendidas / Total) * 100</td><td>Efectividad del equipo de ventas al cerrar propuestas</td></tr><tr><td>Ticket Promedio</td><td>Total Venta / Número de Facturas</td><td>Medición de volumen y venta cruzada por transacción</td></tr></tbody>
+  </table>
+
+  <h2>4. Procedimiento Operativo N° 1: Captura de Nueva Cotización y Búsqueda Predictiva de SKUs</h2>
+            <div class="callout callout-info">
+              <strong>REGLA OPERATIVA DE COTIZACIONES Y STOCK POR SUCURSAL</strong><br/>
+              Toda cotización valida existencias en tiempo real en la sucursal seleccionada. Si un SKU está agotado, el sistema bloquea la venta por defecto ('Sin stock'), salvo que se active la política de 'Venta en Negativo' (global o puntual para la orden).
+            </div>
+            <p>El vendedor inicia el proceso comercial capturando los requerimientos del cliente en el formulario oficial de orden.</p><ol class='step-list'><li>Hacer clic en el botón [+ NUEVA ORDEN / COTIZACIÓN] en la esquina superior derecha.</li><li>Seleccionar la Sucursal de Venta y el Cliente en el buscador predictivo. Para público general, elegir BP-GEN (Venta Mostrador).</li><li>Ingresar la Dirección de Entrega (en Logística) y los Términos de Pago (Contado / Anticipado, Crédito 15 días, Crédito 30 días).</li><li>En el buscador del catálogo, escribir el nombre o código del producto. Se mostrará la existencia actual en la sucursal seleccionada y el precio de lista.</li><li>Especificar la cantidad solicitada. El sistema calculará automáticamente Subtotal, IVA (13%) y Total.</li><li>Hacer clic en el botón de confirmación según modalidad ([Registrar Cotización], [🏪 Registrar Venta Entregada en Caja], [📦 Registrar Despacho Mixto] o [🏭 Registrar Entrega en Rampa de Bodega]).</li></ol>
+            <table>
+              <thead><tr><th>Campo del Formulario</th><th>Tipo de Dato</th><th>Validación y Regla de Negocio</th></tr></thead>
+              <tbody><tr><td>Cliente</td><td>Buscador Predictivo</td><td>Obligatorio. Filtra letra a letra por nombre, código BP o NIT; carga dirección registrada.</td></tr><tr><td>Términos de Pago</td><td>Selector</td><td>Define la fecha de vencimiento automática al emitir la factura CxC [8].</td></tr><tr><td>SKU / Producto</td><td>Buscador Predictivo</td><td>Muestra existencias reales por sucursal; bloquea si falta stock o habilita '⚠️ + En Negativo' si la política está activa.</td></tr><tr><td>Modalidad de Despacho</td><td>Selector</td><td>Logística (cotización), Mostrador (rebaja inmediata), Mixto o Rampa de Bodega.</td></tr></tbody>
+            </table>
+            <pre class='code-box'>POST /api/ventas/orders
+Payload: { "clientCode": "BP-001", "branch": "Sucursal Central (San Salvador)", "deliveryMode": "mostrador", "allowNegativeStock": true, "items": [{"sku": "SKU-001", "quantity": 5, "unitPrice": 45.00}] }
+Response: 201 Created -> { "orderCode": "SO-2026-0891", "soldInNegative": true }</pre><h2>5. Procedimiento Operativo N° 2: Confirmación de Pedido y Disparo a WMS [17]</h2>
+            <div class="callout callout-info">
+              <strong>COMPROMISO DE STOCK EN FIRME</strong><br/>
+              Al presionar Confirmar, el stock de la sucursal se descuenta en Kardex [3] y se emite la orden de surtido hacia [17] WMS. Si la orden fue autorizada para venta en negativo, registra el déficit exacto en el Monitor de Regularización.
+            </div>
+            <p>Cuando el cliente aprueba la propuesta formal, la orden debe transformarse en Pedido en Firme para surtido.</p><ol class='step-list'><li>Ubicar la cotización en la lista de órdenes bajo el filtro [Cotizaciones].</li><li>Hacer clic en el botón de acción [⚡ Confirmar ➔ WMS].</li><li>El sistema valida en milisegundos las existencias en la sucursal asignada (o aplica la autorización de venta en negativo si corresponde).</li><li>El estado cambia inmediatamente a 'En Preparación WMS' y se emite la orden de preparación digital hacia [17] WMS.</li><li>Se imprime o envía por correo la confirmación de pedido al cliente con fecha estimada de entrega.</li></ol><h2>6. Procedimiento Operativo N° 3: Facturación Electrónica (DTE / CFDI), Generación de CxC [8] y Sincronización con CRM [2]</h2>
+            <div class="callout callout-info">
+              <strong>TIMBRADO, PÓLIZA CONTABLE, ENLACE NEGATIVO Y CIERRE AUTOMÁTICO EN CRM</strong><br/>
+              La emisión de la factura (🧾 Facturar ➔ CxC) genera el folio FAC-XXXX en [8] CxC, asienta la póliza automática en [12] Contabilidad, enlaza el número de factura oficial a cualquier evento pendiente en el Monitor de Stock Negativo [3] y, si la orden proviene de [2] CRM, etiqueta la tarjeta como ✓ Facturada y la traslada a la columna Facturado.
+            </div>
+            <p>Al completarse el surtido o acordarse el despacho, se procede a emitir el comprobante tributario definitivo.</p><ol class='step-list'><li>Ubicar la orden (propia o recibida desde [2] CRM) en la tabla de Ventas.</li><li>Hacer clic en el botón morado [🧾 Facturar ➔ CxC].</li><li>El motor de NyTEX emite el folio fiscal FAC-2026-XXXX, registra la cuenta por cobrar en [8] CxC y asienta la Póliza de Diario en [12] Contabilidad.</li><li>Si la orden incluía SKUs vendidos en negativo, el sistema asocia automáticamente el folio FAC-2026-XXXX al registro pendiente en [3] Inventario → Monitor de Negativos.</li><li>Automáticamente el sistema notifica al CRM (vía servidor y canal en vivo) para colocar la etiqueta verde [✓ Facturada] y mover la oportunidad a la columna [Facturado].</li></ol><h2>7. Procedimiento Operativo N° 4: Tratamiento de Ventas de Mostrador (Público General)</h2><p>Para ventas de piso o mostrador sin registro de cliente previo:<br/>• Se selecciona el socio comodín: BP-GEN (Público en General / Venta Mostrador) y modalidad '🏪 Entrega Inmediata en Caja / Mostrador'.<br/>• Términos de pago: Contado / Anticipado con selector de medio de pago (Efectivo con cálculo de vuelto, Tarjeta POS, Transferencia o Cheque).<br/>• El stock de la sucursal se descuenta inmediatamente en Kardex [3] y la orden nace en estado 'Entregado'.</p><ol class='step-list'><li>Abrir formulario de orden, elegir modalidad '🏪 Entrega Inmediata en Caja / Mostrador' y cliente BP-GEN.</li><li>Agregar los productos entregados al momento al comprador.</li><li>Seleccionar método de pago inmediato (Efectivo / Tarjeta / Transferencia / Cheque) e ingresar monto recibido si es Efectivo.</li><li>Hacer clic en [🏪 Registrar Venta Entregada en Caja] (o [⚠️ Registrar Venta Mostrador en Negativo] si algún SKU tiene stock en 0 con política habilitada). El ticket se imprime y el stock se rebaja al instante.</li></ol><h2>8. Procedimiento Operativo N° 5: Facturación de SKUs en Negativo (Sin Existencias) y Enlace al Monitor de Regularización [3]</h2>
+            <div class="callout callout-info">
+              <strong>OPERACIÓN CONTINUA CON TRAZABILIDAD 100% AUDITABLE</strong><br/>
+              Cuando la mercadería física llega antes a tienda o bodega que la factura de compra DTE del proveedor, la opción 'Facturar en Negativo' evita detener la facturación. Todo SKU facturado sin existencias queda señalado automáticamente en rojo en Ventas [1], Compras [4] e Inventario [3] y se regulariza solo al ingresar la compra.
+            </div>
+            <p>NyTEX conserva por defecto el bloqueo estricto contra sobreventa (OFF), pero ofrece dos mecanismos controlados para autorizar facturación en negativo cuando la operación lo amerita:</p><ol class='step-list'><li>Opción A — Activación Global (persistente en base de datos): En la cabecera de [1] Ventas, pulsar el interruptor [🔒 Venta en Negativo: OFF] para cambiarlo a [⚠️ Venta en Negativo: ON] (también puede activarse/desactivarse desde [3] Inventario → Monitor de Negativos o [26] Configuración → Divisas y Parámetros Operativos; el cambio se sincroniza al instante en todos los módulos).</li><li>Opción B — Autorización Puntual por Orden (manteniendo el modo global OFF): Dentro del modal [+ NUEVA ORDEN / COTIZACIÓN], al detectar un SKU sin stock suficiente aparece el cuadro de alerta con la casilla [☑ Autorizar esta venta en negativo (mercadería ya recibida físicamente, factura de compra pendiente)] y un botón opcional para activar la política globalmente.</li><li>Selección de SKUs sin existencia: Con la política activa (global o puntual), los productos agotados o en saldo negativo del catálogo habilitan el botón ámbar [⚠️ + En Negativo], mostrando la proyección negativa (ej. 0 → -5 unidades) y el aviso ámbar 'Facturación en Negativo Autorizada'.</li><li>Registro y Facturación: Pulsar [⚠️ Registrar Venta Mostrador en Negativo] (o [⚠️ Registrar Orden en Negativo]) y luego emitir la factura con [🧾 Facturar ➔ CxC]. El sistema descuenta el stock real de la sucursal a negativo (ej. -5), asienta el movimiento 'SALIDA_VENTA_NEGATIVO' en Kardex [3], marca la fila con la insignia [⚠️ En Negativo] y registra el evento enlazado al folio FAC-2026-XXXX.</li><li>Seguimiento y Ajuste Automático: En la cabecera de [1] Ventas y [4] Compras aparece inmediatamente el indicador rojo parpadeante [🔴 N SKU(s) en Negativo (-X)]. Al hacer clic se abre el Monitor de Regularización en [3] Inventario; en cuanto ingrese la factura DTE, Orden de Compra (PO) o entrada directa en bodega, el stock negativo se compensa automáticamente (ej. -5 + 12 = +7) y el registro pasa al Historial de Regularizaciones.</li></ol>
+            <table>
+              <thead><tr><th>Escenario</th><th>Comportamiento del Sistema</th><th>Trazabilidad y Regularización</th></tr></thead>
+              <tbody><tr><td>Política Global OFF (por defecto)</td><td>Bloquea guardar/confirmar/facturar (HTTP 400 INSUFFICIENT_STOCK).</td><td>Protege contra sobreventa accidental; permite excepción puntual mediante casilla en el modal.</td></tr><tr><td>Política Global ON o Autorizada en Orden</td><td>Permite agregar '⚠️ + En Negativo' y facturar dejando stock real negativo por sucursal.</td><td>Crea registro NegativeStockAdjustment + Kardex SALIDA_VENTA_NEGATIVO + badge rojo en [1], [3] y [4].</td></tr><tr><td>Anulación de Orden en Negativo (no facturada)</td><td>Al pulsar [✕ Anular], reintegra el stock a la sucursal.</td><td>Cierra automáticamente el evento pendiente en el Monitor de Negativos.</td></tr><tr><td>Ingreso posterior de Factura DTE / OC-PO / Entrada</td><td>Suma desde el saldo negativo real (ej. -5 + 12 = +7) y adopta el costo real de compra en CPP.</td><td>Marca el evento como 'Regularizado' (o 'Parcialmente Regularizado') con variación de costo en [3] Inventario.</td></tr></tbody>
+            </table>
+            <pre class='code-box'>PATCH /api/ventas/negative-stock-setting
+Payload: { "allowNegativeStock": true }
+GET /api/inventario/negative-stock-report -> { "summary": { "negativeSkusCount": 1, "totalNegativeUnits": 5 }, "negativeItems": [...], "regularizedHistory": [...] }</pre><h2>9. Procedimiento Operativo N° 6: Anulación Individual y Limpieza Total de Ventas y Facturas (Reinicio de Pruebas)</h2>
+            <div class="callout callout-info">
+              <strong>CONTROL DE LIMPIEZA TOTAL (AMBIENTES DE PRUEBA / DEMO)</strong><br/>
+              El botón [🗑️ Limpiar Ventas y Facturas] exige confirmación explícita y reinicia únicamente Ventas, CxC, tareas WMS, despachos y pólizas de facturación a cero ($0.00 / 0 órdenes), preservando intactos Inventario, Business Partners, Empleados y Configuración.
+            </div>
+            <p>Para depurar órdenes no facturadas o dejar completamente limpio el módulo tras ciclos de demostración y pruebas:<br/>• Anulación individual: en cualquier orden aún no facturada, presionar [✕ Anular] para cancelar la orden, reintegrar su stock en [3] Inventario (cerrando automáticamente cualquier pendiente de stock negativo) y anular su tarea WMS asociada.<br/>• Limpieza total: en la barra superior del módulo, presionar [🗑️ Limpiar Ventas y Facturas] (ejecuta POST /api/ventas/orders/clear-all) para eliminar todas las órdenes de venta, facturas CxC, tareas WMS, despachos y pólizas generadas por ventas/facturación, reiniciando la correlatividad a SO-2026-001 y FAC-2026-0001.</p><ol class='step-list'><li>Para cancelar una sola orden no facturada, pulsar [✕ Anular] en su fila.</li><li>Para limpiar todas las ventas y facturaciones acumuladas, pulsar [🗑️ Limpiar Ventas y Facturas] en la barra superior.</li><li>Confirmar el diálogo de seguridad; el sistema limpia Ventas, CxC, WMS y Despachos y registra el evento en la bitácora de auditoría.</li></ol>
+
+  <h1>10. Matriz de Integración e Interconexión con los Demás Módulos</h1>
+  <p>El Módulo [1] interactúa de forma continua y automatizada a través de la arquitectura orientada a eventos y transacciones atómicas del ERP NyTEX:</p>
+  <table>
+    <thead><tr><th>Módulo Origen</th><th>Evento Disparador</th><th>Módulo Destino</th><th>Impacto Operativo y Contable</th></tr></thead>
+    <tbody><tr><td>[2] CRM</td><td>Compra de SKUs / Ganado</td><td>[1] Ventas</td><td>Crea automáticamente la Orden de Venta (SO-XXXX) en estado Cotización lista para facturación.</td></tr><tr><td>[1] Ventas</td><td>Facturar ➔ CxC</td><td>[2] CRM</td><td>Marca la oportunidad con la etiqueta ✓ Facturada (FAC-XXXX) y la mueve automáticamente a la columna Facturado.</td></tr><tr><td>[1] Ventas</td><td>Venta/Facturación en Negativo</td><td>[3] Inventario & [4] Compras</td><td>Rebaja saldo real a negativo (SALIDA_VENTA_NEGATIVO), enciende badge rojo en [1]/[3]/[4] y registra evento para ajuste automático al recibir la compra.</td></tr><tr><td>[1] Ventas</td><td>Confirmar Pedido (Bodega)</td><td>[17] WMS</td><td>Crea orden de picking; aparta stock físico en almacén.</td></tr><tr><td>[1] Ventas</td><td>Confirmar Pedido (A Domicilio)</td><td>[7] Logística</td><td>Genera orden de embarque, asigna camión, chofer y programa hoja de ruta vehicular.</td></tr><tr><td>[7] Logística</td><td>Confirmar Entrega en Destino</td><td>[1] Ventas</td><td>Actualiza la orden comercial al estado Entregado con acuse de recibo.</td></tr><tr><td>[1] Ventas</td><td>Facturar ➔ CxC</td><td>[8] CxC</td><td>Registra saldo deudor a nombre del cliente con fecha de vencimiento.</td></tr><tr><td>[1] Ventas</td><td>Facturar ➔ CxC</td><td>[3] Inventario</td><td>Descarga unidades del Kardex permanente valorizado y enlaza FAC-XXXX si existía saldo negativo.</td></tr><tr><td>[1] Ventas</td><td>Facturar ➔ CxC</td><td>[12] Contabilidad</td><td>Póliza automática: Cargo a Clientes, Abono a Ventas e IVA Débito.</td></tr></tbody>
+  </table>
+
+  <h1>11. Gobernanza, Segregación de Funciones (SoD) y Mejores Prácticas</h1>
+  <p>El Módulo de Ventas exige segregación de funciones entre quienes cotizan, quienes autorizan descuentos especiales o ventas en negativo, y quienes facturan fiscalmente. Ningún usuario puede anular una factura sin la clave de supervisión comercial.</p>
+  <table>
+    <thead><tr><th>Rol Operativo</th><th>Nivel de Permisos</th><th>Restricciones de Gobernanza</th></tr></thead>
+    <tbody><tr><td>Vendedor / Asesor</td><td>Crear Cotizaciones, Consultar Stock</td><td>No puede modificar precios mínimos ni autorizar crédito.</td></tr><tr><td>Supervisor Comercial</td><td>Aprobar Descuentos, Autorizar Venta en Negativo, Liberar Pedidos</td><td>Autoriza excepciones comerciales y supervisa el cierre de SKUs negativos en [3] Inventario.</td></tr><tr><td>Cajero / Facturador</td><td>Emitir Facturas DTE, Cobrar Mostrador</td><td>No puede alterar cantidades ni partidas ya aprobadas.</td></tr><tr><td>Auditor / Administrador</td><td>Acceso Total y Registro Inmutable</td><td>Visualiza bitácora completa de eventos y regularizaciones de stock negativo en /app/seguridad.</td></tr></tbody>
+  </table>
+
+  <div class="callout callout-danger">
+    <strong>REGLAS DE ORO OPERATIVAS Y AUDITORÍA INMUTABLE</strong><br/>
+    1. Control estricto de existencias con excepción auditable: Por defecto el sistema bloquea toda venta sin stock (OFF). Si se habilita 'Facturar en Negativo' (ON o por orden) por llegada anticipada de mercadería, cada SKU queda marcado obligatoriamente en el Monitor de Regularización de [3] Inventario hasta ingresar su factura de compra.<br/>2. Descuentos auditados: Cualquier descuento que supere la matriz permitida requerirá código de autorización gerencial.<br/>3. Facturación sincronizada: No se emitirán facturas fiscales sin orden previa aprobada o registro de caja liquidado.
+  </div>
+
+</body>
+</html>
